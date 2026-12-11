@@ -1,0 +1,110 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+
+import { uiText } from '@/lib/i18n';
+import { useAuth } from '@/lib/useAuth';
+
+export function UserMenu({ locale = 'en' }: { locale?: string }) {
+  const t = uiText(locale);
+  const { user, isLoading, signOut } = useAuth();
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  /*
+   * Close on an outside click via a document listener rather than a
+   * `fixed inset-0` overlay.
+   *
+   * The header uses `backdrop-blur`, and an element with backdrop-filter
+   * becomes the containing block for fixed-position descendants — so that
+   * overlay covered the header box instead of the viewport, and sat over the
+   * menu's own items. `pointerdown` also fires before `click`, so the menu
+   * closes before a stray click lands anywhere else.
+   */
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    function handlePointerDown(event: PointerEvent): void {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent): void {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  if (isLoading) {
+    return <span className="text-xs text-foam-300/40">…</span>;
+  }
+
+  if (!user) {
+    return (
+      <Link
+        href="/login"
+        className="rounded-full border border-abyss-700 bg-abyss-900 px-2.5 py-1 text-xs text-foam-300 transition hover:border-signal-teal/50 hover:text-signal-teal"
+      >
+        {t('signIn')}
+      </Link>
+    );
+  }
+
+  const initial = user.displayName.trim().charAt(0).toUpperCase() || '?';
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((previous) => !previous)}
+        className="flex h-7 w-7 items-center justify-center rounded-full bg-signal-teal text-xs font-semibold text-abyss-950 transition hover:brightness-110"
+        title={user.displayName}
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        {initial}
+      </button>
+
+      {open ? (
+        <>
+          {/* Leaflet's panes run to z-index 600, so the menu must clear them. */}
+          <div className="absolute right-0 z-[2000] mt-2 w-56 rounded-xl border border-abyss-700 bg-abyss-900 p-1.5 shadow-xl">
+            <div className="border-b border-abyss-800 px-2.5 py-2">
+              <p className="truncate text-sm text-foam-100">{user.displayName}</p>
+              <p className="truncate text-[11px] text-foam-300/50">{user.email}</p>
+            </div>
+            <Link
+              href="/dashboard"
+              onClick={() => setOpen(false)}
+              className="block rounded-lg px-2.5 py-1.5 text-xs text-foam-300 transition hover:bg-abyss-800 hover:text-foam-100"
+            >
+              {t('dashboardHistory')}
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                signOut();
+                setOpen(false);
+              }}
+              className="block w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-signal-coral transition hover:bg-abyss-800"
+            >
+              {t('signOut')}
+            </button>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}

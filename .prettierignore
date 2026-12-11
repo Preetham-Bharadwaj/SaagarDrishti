@@ -1,0 +1,10 @@
+node_modules
+dist
+.next
+coverage
+*.tsbuildinfo
+package-lock.json
+next-env.d.ts
+
+# Prettier has no SQL parser; schema files are formatted by hand.
+*.sql

@@ -1,0 +1,234 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+/**
+ * Loads environment variables, most specific file first.  dotenv never
+ * overwrites a variable that is already set, so real process environment
+ * (Docker, Render, CI) always wins over the files.
+ */
+function loadEnvFiles(): void {
+  // Works from both `src/config` (tsx) and `dist/config` (compiled): both sit
+  // one directory below the package root.
+  const packageRoot = resolve(__dirname, '../..');
+  const repoRoot = resolve(packageRoot, '../..');
+
+  for (const file of [resolve(packageRoot, '.env'), resolve(repoRoot, '.env')]) {
+    if (existsSync(file)) {
+      dotenv.config({ path: file });
+    }
+  }
+}
+
+loadEnvFiles();
+
+/**
+ * Zod 4 applies `.default()` to the *output* of a transform, so defaults for
+ * these fields are written as booleans rather than strings.
+ */
+const booleanString = z.enum(['true', 'false']).transform((value) => value === 'true');
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+
+  API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  API_HOST: z.string().min(1).default('0.0.0.0'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+
+  /** Comma-separated list of browser origins allowed to call this API. */
+  CORS_ORIGINS: z.string().default('http://localhost:3000'),
+
+  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(120),
+
+  /** Enable only when the API genuinely sits behind a reverse proxy. */
+  TRUST_PROXY: booleanString.default(false),
+
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  DATABASE_SSL: booleanString.default(false),
+  // Minimum of 2: a single connection can deadlock when a transaction and a
+  // nested read are in flight at the same time.
+  DATABASE_POOL_MAX: z.coerce.number().int().min(2).max(100).default(10),
+
+  // --- Authentication ------------------------------------------------------
+  // Signs session tokens. Required in production; development falls back to a
+  // fixed throwaway value so a fresh clone runs without setup.
+  JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters').optional(),
+  JWT_EXPIRES_IN: z.string().min(2).default('7d'),
+
+  // --- Language model (optional) -------------------------------------------
+  // Without a key the platform runs fully on its deterministic rule-based
+  // planner and response writer. Nothing else degrades.
+  GEMINI_API_KEY: z.string().min(1).optional(),
+  // Google's model line moves quickly. The `-latest` alias tracks the current
+  // stable Flash model; override it with any id your key can reach.
+  // `npm run models:list` prints exactly what your key is allowed to use.
+  GEMINI_MODEL: z.string().min(1).default('gemini-flash-latest'),
+  GEMINI_TIMEOUT_MS: z.coerce.number().int().positive().default(20_000),
+  /*
+   * Cap on rendered output. This is NOT a style budget — it is the point at
+   * which an answer gets cut off mid-sentence.
+   *
+   * It was 1024, which is ample for English and far too small for an Indian
+   * script: Kannada, Malayalam and Devanagari cost several times more tokens
+   * per character than Latin text, so a full go/no-go brief translated into
+   * Kannada ran past the cap and lost the trailing caveats — including the
+   * mandatory SAFETY_DISCLAIMER. Never tighten this without checking a long
+   * regional-language answer still ends with its warning lines.
+   */
+  GEMINI_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().default(4096),
+
+  // --- External marine data sources ----------------------------------------
+  OPEN_METEO_MARINE_URL: z.string().url().default('https://marine-api.open-meteo.com/v1/marine'),
+  OPEN_METEO_FORECAST_URL: z.string().url().default('https://api.open-meteo.com/v1/forecast'),
+  IMD_API_BASE: z.string().url().default('https://api.imd.gov.in/api/v1'),
+  /*
+   * IMD's API now requires BOTH an `x-api-key` and an `Authorization: Bearer <JWT>`
+   * header (it answers `{"error":"API key missing"}` / `"Invalid or expired JWT
+   * token"` otherwise). A key + token come from registering at
+   * https://api.imd.gov.in/public/register.php — which needs a government email
+   * (gov.in, nic.in, …). Unset by default; when unset the IMD sources report
+   * `unavailable` rather than inventing weather. See docs/DATA_SOURCES.md.
+   */
+  IMD_API_KEY: z.string().min(1).optional(),
+  IMD_AUTH_TOKEN: z.string().min(1).optional(),
+  SACHET_CAP_FEED_URL: z
+    .string()
+    .url()
+    .default('https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml'),
+
+  /*
+   * INCOIS endpoints are deliberately unset by default.
+   *
+   * The PFZ GeoServer host could not be confirmed as a stable public contract,
+   * and the service is known to return 503 intermittently. Rather than ship a
+   * guessed URL that silently fails, the PFZ Agent reports the advisory as
+   * unavailable until these are configured. See docs/DATA_SOURCES.md.
+   */
+  INCOIS_PFZ_WFS_URL: z.string().url().optional(),
+  INCOIS_PFZ_LAYER: z.string().min(1).default('PFZ_Automation:pfzlines'),
+  INCOIS_ERDDAP_BASE: z.string().url().optional(),
+  /** ERDDAP griddap dataset id supplying chlorophyll-a, when one is available. */
+  INCOIS_CHLOROPHYLL_DATASET: z.string().min(1).optional(),
+
+  /*
+   * Tide — unset by default. No free, India-wide tide-prediction API with a
+   * confirmed stable public contract was found while this was built (NOAA's
+   * is US-only; Stormglass/WorldTides are commercial, key-gated services this
+   * project has not verified against). Rather than guess, the Ocean Data
+   * Agent reports tide as explicitly unavailable until a real, verified
+   * source is configured here. See docs/DATA_SOURCES.md.
+   */
+  TIDE_API_BASE: z.string().url().optional(),
+  TIDE_API_KEY: z.string().min(1).optional(),
+
+  // --- Fetching behaviour --------------------------------------------------
+  EXTERNAL_TIMEOUT_MS: z.coerce.number().int().positive().default(12_000),
+  EXTERNAL_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  /** Default cache lifetime for external responses, in seconds. */
+  CACHE_TTL_SECONDS: z.coerce.number().int().positive().default(900),
+  /** How often the background poller refreshes official alerts, in seconds. 0 disables it. */
+  ALERT_POLL_INTERVAL_SECONDS: z.coerce.number().int().min(0).default(900),
+});
+
+const parsed = EnvSchema.safeParse(process.env);
+
+if (!parsed.success) {
+  const issues = parsed.error.issues
+    .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)
+    .join('\n');
+
+  // Thrown before the logger exists, so this writes straight to stderr.
+  console.error(`Invalid environment configuration:\n${issues}\n`);
+  console.error('Copy .env.example to .env at the repository root and fill it in.');
+  process.exit(1);
+}
+
+const raw = parsed.data;
+
+export const env = {
+  nodeEnv: raw.NODE_ENV,
+  isProduction: raw.NODE_ENV === 'production',
+  isDevelopment: raw.NODE_ENV === 'development',
+
+  port: raw.API_PORT,
+  host: raw.API_HOST,
+  logLevel: raw.LOG_LEVEL,
+  trustProxy: raw.TRUST_PROXY,
+
+  corsOrigins: raw.CORS_ORIGINS.split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0),
+
+  rateLimit: {
+    windowMs: raw.RATE_LIMIT_WINDOW_MS,
+    max: raw.RATE_LIMIT_MAX,
+  },
+
+  database: {
+    url: raw.DATABASE_URL,
+    ssl: raw.DATABASE_SSL,
+    poolMax: raw.DATABASE_POOL_MAX,
+  },
+
+  auth: {
+    /**
+     * Production refuses to start without a real secret: a predictable signing
+     * key would let anyone mint a token for any account.
+     */
+    jwtSecret: (() => {
+      if (raw.JWT_SECRET !== undefined) {
+        return raw.JWT_SECRET;
+      }
+      if (raw.NODE_ENV === 'production') {
+        console.error(
+          'JWT_SECRET is required in production. Generate one with:\n' +
+            "  node -e \"console.log(require('crypto').randomBytes(48).toString('base64url'))\"",
+        );
+        process.exit(1);
+      }
+      return 'saagardrishti-development-only-secret-do-not-use-in-production';
+    })(),
+    expiresIn: raw.JWT_EXPIRES_IN,
+    usingDevelopmentSecret: raw.JWT_SECRET === undefined,
+  },
+
+  gemini: {
+    apiKey: raw.GEMINI_API_KEY ?? null,
+    model: raw.GEMINI_MODEL,
+    timeoutMs: raw.GEMINI_TIMEOUT_MS,
+    maxOutputTokens: raw.GEMINI_MAX_OUTPUT_TOKENS,
+    get enabled(): boolean {
+      return raw.GEMINI_API_KEY !== undefined;
+    },
+  },
+
+  sources: {
+    openMeteoMarineUrl: raw.OPEN_METEO_MARINE_URL,
+    openMeteoForecastUrl: raw.OPEN_METEO_FORECAST_URL,
+    imdApiBase: raw.IMD_API_BASE.replace(/\/+$/, ''),
+    imdApiKey: raw.IMD_API_KEY ?? null,
+    imdAuthToken: raw.IMD_AUTH_TOKEN ?? null,
+    sachetFeedUrl: raw.SACHET_CAP_FEED_URL,
+    incoisPfzWfsUrl: raw.INCOIS_PFZ_WFS_URL ?? null,
+    incoisPfzLayer: raw.INCOIS_PFZ_LAYER,
+    incoisErddapBase: raw.INCOIS_ERDDAP_BASE?.replace(/\/+$/, '') ?? null,
+    incoisChlorophyllDataset: raw.INCOIS_CHLOROPHYLL_DATASET ?? null,
+    tideApiBase: raw.TIDE_API_BASE?.replace(/\/+$/, '') ?? null,
+    tideApiKey: raw.TIDE_API_KEY ?? null,
+  },
+
+  fetching: {
+    timeoutMs: raw.EXTERNAL_TIMEOUT_MS,
+    retries: raw.EXTERNAL_RETRIES,
+    cacheTtlSeconds: raw.CACHE_TTL_SECONDS,
+  },
+
+  alerts: {
+    pollIntervalSeconds: raw.ALERT_POLL_INTERVAL_SECONDS,
+  },
+} as const;
+
+export type Env = typeof env;

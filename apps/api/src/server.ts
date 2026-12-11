@@ -1,0 +1,95 @@
+import type { Server } from 'node:http';
+
+import { createApp } from './app';
+import { env } from './config/env';
+import { checkDatabaseHealth, closePool } from './db/pool';
+import { startAlertPoller, stopAlertPoller } from './jobs/alertPoller';
+import { logger } from './utils/logger';
+
+const SHUTDOWN_TIMEOUT_MS = 10_000;
+
+async function start(): Promise<void> {
+  const app = createApp();
+
+  const server: Server = app.listen(env.port, env.host, () => {
+    logger.info(
+      { host: env.host, port: env.port, env: env.nodeEnv },
+      `SaagarDrishti API listening on http://${env.host}:${env.port}`,
+    );
+  });
+
+  server.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code === 'EADDRINUSE') {
+      logger.fatal({ port: env.port }, 'Port is already in use — set API_PORT to a free port');
+    } else {
+      logger.fatal({ err: error }, 'HTTP server error');
+    }
+    process.exit(1);
+  });
+
+  // Reported, never fatal: the API still serves /health while the DB is down.
+  const health = await checkDatabaseHealth();
+  if (health.database === 'up' && health.postgis === 'up') {
+    logger.info({ postgis: health.postgisVersion }, 'Database ready');
+  } else if (health.database === 'up') {
+    logger.warn('Connected to PostgreSQL, but the PostGIS extension is missing — run migrations');
+  } else {
+    logger.warn('Database unreachable — start it with "npm run db:up", then "npm run db:migrate"');
+  }
+
+  // Only poll once the database can actually store what comes back.
+  if (health.database === 'up') {
+    startAlertPoller();
+  } else {
+    logger.warn('Alert poller not started: the database is unreachable');
+  }
+
+  let shuttingDown = false;
+
+  const shutdown = (signal: NodeJS.Signals): void => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+    logger.info({ signal }, 'Shutting down');
+    stopAlertPoller();
+
+    // Hard stop if connections refuse to drain.
+    const timer = setTimeout(() => {
+      logger.error('Graceful shutdown timed out — forcing exit');
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS);
+    timer.unref();
+
+    server.close((closeError) => {
+      if (closeError) {
+        logger.error({ err: closeError }, 'Error while closing the HTTP server');
+      }
+      closePool()
+        .catch((poolError: unknown) => {
+          logger.error({ err: poolError }, 'Error while closing the database pool');
+        })
+        .finally(() => {
+          clearTimeout(timer);
+          process.exit(closeError ? 1 : 0);
+        });
+    });
+  };
+
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+
+  process.on('unhandledRejection', (reason) => {
+    logger.error({ err: reason }, 'Unhandled promise rejection');
+  });
+
+  process.on('uncaughtException', (error) => {
+    logger.fatal({ err: error }, 'Uncaught exception — exiting');
+    process.exit(1);
+  });
+}
+
+start().catch((error: unknown) => {
+  logger.fatal({ err: error }, 'Failed to start the API');
+  process.exit(1);
+});

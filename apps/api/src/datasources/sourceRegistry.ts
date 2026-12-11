@@ -1,0 +1,102 @@
+import type { SourceRef, SourceStatus } from '@saagardrishti/shared';
+
+/** Every external provider the platform may quote, declared in one place. */
+export const SOURCE_DEFINITIONS = {
+  'open-meteo-marine': {
+    name: 'Open-Meteo Marine Forecast',
+    url: 'https://open-meteo.com/en/docs/marine-weather-api',
+  },
+  'open-meteo-forecast': {
+    name: 'Open-Meteo Weather Forecast',
+    url: 'https://open-meteo.com/en/docs',
+  },
+  'imd-cyclone': {
+    name: 'IMD Cyclone Warning',
+    url: 'https://mausam.imd.gov.in/',
+  },
+  'imd-marine-bulletin': {
+    name: 'IMD Sea Area & Coastal Bulletin',
+    url: 'https://mausam.imd.gov.in/',
+  },
+  'imd-port-warning': {
+    name: 'IMD Port Warning',
+    url: 'https://mausam.imd.gov.in/',
+  },
+  'ndma-sachet': {
+    name: 'NDMA SACHET Disaster Alerts (CAP)',
+    url: 'https://sachet.ndma.gov.in/',
+  },
+  'incois-pfz': {
+    name: 'INCOIS Potential Fishing Zone Advisory',
+    url: 'https://incois.gov.in/MarineFisheries/PfzAdvisory',
+  },
+  'incois-erddap': {
+    name: 'INCOIS ERDDAP Ocean Data',
+    url: 'https://incois.gov.in/',
+  },
+  tide: {
+    name: 'Tide predictions',
+    url: 'https://github.com/',
+  },
+  'saagardrishti-db': {
+    name: 'SaagarDrishti reference dataset',
+    url: 'https://github.com/',
+  },
+} as const satisfies Record<string, { name: string; url: string }>;
+
+export type SourceId = keyof typeof SOURCE_DEFINITIONS;
+
+export interface BuildSourceRefInput {
+  id: SourceId;
+  status: SourceStatus;
+  retrievedAt?: Date | string | null;
+  note?: string;
+}
+
+export function buildSourceRef(input: BuildSourceRefInput): SourceRef {
+  const definition = SOURCE_DEFINITIONS[input.id];
+  const retrieved =
+    input.retrievedAt == null
+      ? null
+      : input.retrievedAt instanceof Date
+        ? input.retrievedAt
+        : new Date(input.retrievedAt);
+
+  const retrievedValid = retrieved !== null && !Number.isNaN(retrieved.getTime());
+
+  return {
+    id: input.id,
+    name: definition.name,
+    url: definition.url,
+    status: input.status,
+    retrievedAt: retrievedValid ? retrieved.toISOString() : null,
+    ageSeconds: retrievedValid
+      ? Math.max(0, Math.round((Date.now() - retrieved.getTime()) / 1000))
+      : null,
+    ...(input.note === undefined ? {} : { note: input.note }),
+  };
+}
+
+/** Collapses duplicates, keeping the freshest reference for each source. */
+export function mergeSourceRefs(refs: SourceRef[]): SourceRef[] {
+  const byId = new Map<string, SourceRef>();
+  const rank: Record<SourceStatus, number> = { live: 2, cached: 1, unavailable: 0 };
+
+  for (const ref of refs) {
+    const existing = byId.get(ref.id);
+    if (!existing) {
+      byId.set(ref.id, ref);
+      continue;
+    }
+    const better =
+      rank[ref.status] > rank[existing.status] ||
+      (rank[ref.status] === rank[existing.status] &&
+        (ref.ageSeconds ?? Number.MAX_SAFE_INTEGER) <
+          (existing.ageSeconds ?? Number.MAX_SAFE_INTEGER));
+    if (better) {
+      byId.set(ref.id, ref);
+    }
+  }
+
+  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+}

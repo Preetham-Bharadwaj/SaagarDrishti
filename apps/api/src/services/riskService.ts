@@ -1,0 +1,223 @@
+import type { AgentFindings, RiskAssessment, RiskFactor, RiskLevel } from '@saagardrishti/shared';
+import { RISK_ORDER, WAVE_THRESHOLDS_M, WIND_THRESHOLDS_KMH } from '@saagardrishti/shared';
+
+/**
+ * Hazard scoring.
+ *
+ * Three rules shape this module, and all three are deliberate:
+ *
+ *  1. The overall level is the WORST factor, never an average. Averaging lets a
+ *     calm sea hide a cyclone.
+ *  2. A missing input never improves the score. If waves are unknown the
+ *     assessment is marked incomplete rather than quietly reported as low.
+ *  3. The advice text never tells anyone it is safe to sail. It describes the
+ *     conditions and points at the authority whose call it actually is.
+ */
+
+function levelFrom(value: number, thresholds: readonly [number, number, number]): RiskLevel {
+  const [moderate, high, severe] = thresholds;
+  if (value >= severe) {
+    return 'severe';
+  }
+  if (value >= high) {
+    return 'high';
+  }
+  if (value >= moderate) {
+    return 'moderate';
+  }
+  return 'low';
+}
+
+function worst(levels: RiskLevel[]): RiskLevel {
+  const known = levels.filter((level) => level !== 'unknown');
+  if (known.length === 0) {
+    return 'unknown';
+  }
+  return known.reduce((a, b) => (RISK_ORDER[b] > RISK_ORDER[a] ? b : a));
+}
+
+const ADVICE: Readonly<Record<RiskLevel, string>> = {
+  low: 'Conditions in the data available look manageable for a day trip. Confirm against the current IMD bulletin and your harbour authority before sailing.',
+  moderate:
+    'Conditions are marginal. Small and non-mechanised craft should be cautious, and everyone should confirm the current IMD bulletin before sailing.',
+  high: 'Conditions are poor. Official guidance in situations like this is normally to stay ashore. Do not sail on this assessment alone — check the current IMD bulletin.',
+  severe:
+    'Dangerous conditions. Official advice in situations like this is to remain in harbour and secure your boat. Follow IMD and your harbour authority.',
+  unknown:
+    'There is not enough data to assess conditions at this position. Treat that as a reason for caution and rely on the official IMD bulletin.',
+};
+
+export interface RiskInput extends AgentFindings {
+  /** Alerts already filtered to those near the user. */
+  nearbyAlerts?: AgentFindings['alerts'];
+}
+
+export function assessRisk(input: RiskInput): RiskAssessment {
+  const factors: RiskFactor[] = [];
+  let missingInputs = 0;
+
+  // --- Significant wave height --------------------------------------------
+  const maxWave = input.marine?.summary.maxWaveHeightM ?? null;
+  if (maxWave !== null) {
+    factors.push({
+      id: 'wave_height',
+      label: 'Significant wave height',
+      level: levelFrom(maxWave, [
+        WAVE_THRESHOLDS_M.slight,
+        WAVE_THRESHOLDS_M.moderate,
+        WAVE_THRESHOLDS_M.rough,
+      ]),
+      observed: `${maxWave.toFixed(1)} m peak`,
+      threshold: `moderate ≥ ${WAVE_THRESHOLDS_M.slight} m, high ≥ ${WAVE_THRESHOLDS_M.moderate} m, severe ≥ ${WAVE_THRESHOLDS_M.rough} m`,
+      sourceId: 'open-meteo-marine',
+    });
+  } else {
+    missingInputs += 1;
+  }
+
+  // --- Wind ----------------------------------------------------------------
+  const maxWind = input.weather?.summary.maxWindSpeedKmh ?? null;
+  const maxGust = input.weather?.summary.maxWindGustKmh ?? null;
+  const windValue =
+    maxGust !== null && maxWind !== null ? Math.max(maxWind, maxGust) : (maxWind ?? maxGust);
+
+  if (windValue !== null) {
+    factors.push({
+      id: 'wind_speed',
+      label: 'Wind speed',
+      level: levelFrom(windValue, [
+        WIND_THRESHOLDS_KMH.fresh,
+        WIND_THRESHOLDS_KMH.strong,
+        WIND_THRESHOLDS_KMH.gale,
+      ]),
+      observed: `${windValue.toFixed(0)} km/h peak${maxGust !== null ? ' (including gusts)' : ''}`,
+      threshold: `moderate ≥ ${WIND_THRESHOLDS_KMH.fresh}, high ≥ ${WIND_THRESHOLDS_KMH.strong}, severe ≥ ${WIND_THRESHOLDS_KMH.gale} km/h`,
+      sourceId: 'open-meteo-forecast',
+    });
+  } else {
+    missingInputs += 1;
+  }
+
+  // --- Visibility ----------------------------------------------------------
+  const visibility = input.weather?.summary.minVisibilityM ?? null;
+  if (visibility !== null) {
+    factors.push({
+      id: 'visibility',
+      label: 'Visibility',
+      level: visibility < 1000 ? 'high' : visibility < 4000 ? 'moderate' : 'low',
+      observed: `${(visibility / 1000).toFixed(1)} km minimum`,
+      threshold: 'moderate < 4 km, high < 1 km',
+      sourceId: 'open-meteo-forecast',
+    });
+  }
+
+  // --- Cyclone proximity ---------------------------------------------------
+  const cyclones = input.cyclones ?? [];
+  if (cyclones.length > 0) {
+    const nearest = cyclones
+      .map((track) => track.nearestDistanceKm)
+      .filter((value): value is number => value !== null)
+      .sort((a, b) => a - b)[0];
+
+    const level: RiskLevel =
+      nearest === undefined
+        ? 'high'
+        : nearest <= 300
+          ? 'severe'
+          : nearest <= 600
+            ? 'high'
+            : 'moderate';
+
+    factors.push({
+      id: 'cyclone',
+      label: 'Active cyclonic system',
+      level,
+      observed:
+        nearest === undefined
+          ? `${cyclones.length} system(s) on the IMD track feed`
+          : `${cyclones[0]?.name ?? 'System'} about ${nearest.toFixed(0)} km away`,
+      threshold: 'severe ≤ 300 km, high ≤ 600 km',
+      sourceId: 'imd-cyclone',
+    });
+  }
+
+  // --- Official IMD bulletin warning ---------------------------------------
+  const warningBulletin = (input.bulletins ?? []).find(
+    (bulletin) => bulletin.warning !== null && bulletin.warning.trim().length > 0,
+  );
+  if (warningBulletin?.warning) {
+    factors.push({
+      id: 'imd_bulletin',
+      label: 'IMD bulletin in force',
+      // An official warning is never rated below high: it is the authority.
+      level: 'high',
+      observed: warningBulletin.warning.slice(0, 160),
+      threshold: 'any warning text present in the official bulletin',
+      sourceId: 'imd-marine-bulletin',
+    });
+  }
+
+  // --- Official alerts nearby ----------------------------------------------
+  const alerts = input.nearbyAlerts ?? input.alerts ?? [];
+  const worstAlert = alerts
+    .filter((alert) => alert.severity === 'extreme' || alert.severity === 'severe')
+    .sort((a, b) => (a.severity === 'extreme' ? -1 : b.severity === 'extreme' ? 1 : 0))[0];
+
+  if (worstAlert) {
+    factors.push({
+      id: 'official_alert',
+      label: 'Official disaster alert',
+      level: worstAlert.severity === 'extreme' ? 'severe' : 'high',
+      observed: worstAlert.headline.slice(0, 160),
+      threshold: 'CAP severity of severe or extreme',
+      sourceId: worstAlert.sourceId,
+    });
+  }
+
+  // --- Jurisdiction --------------------------------------------------------
+  const geofence = input.geofence;
+  if (geofence) {
+    const flagged = geofence.checks.filter((check) => check.warning !== null);
+    if (flagged.length > 0) {
+      const boundaryIssue = flagged.find(
+        (check) =>
+          check.zone.kind === 'international_boundary' ||
+          (check.zone.kind === 'eez' && !check.inside),
+      );
+      factors.push({
+        id: 'jurisdiction',
+        label: 'Maritime boundary',
+        level: boundaryIssue ? 'high' : 'moderate',
+        observed: flagged[0]?.warning ?? 'Near a restricted area',
+        threshold: 'inside or within 20 km of a boundary or restricted area',
+        sourceId: 'saagardrishti-db',
+      });
+    }
+  }
+
+  const level = worst(factors.map((factor) => factor.level));
+
+  // Score is for display only; the factors are the real output.
+  const score =
+    level === 'unknown'
+      ? 0
+      : Math.min(
+          100,
+          Math.round(
+            (factors.reduce((sum, factor) => sum + Math.max(0, RISK_ORDER[factor.level]), 0) /
+              Math.max(1, factors.length * 3)) *
+              60 +
+              Math.max(0, RISK_ORDER[level]) * 13.3,
+          ),
+        );
+
+  return {
+    level,
+    score,
+    factors,
+    advice: ADVICE[level],
+    incomplete: missingInputs > 0 || factors.length === 0,
+  };
+}
+
+export { worst as worstRiskLevel };
