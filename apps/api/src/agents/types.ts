@@ -1,0 +1,111 @@
+import type {
+  AgentFindings,
+  AgentName,
+  AgentStatus,
+  ConversationTurn,
+  Evidence,
+  GeoPoint,
+  SourceRef,
+} from '@saagardrishti/shared';
+
+import type { QueryPlan, Timeframe } from '../llm/planner';
+
+export interface AgentContext {
+  question: string;
+  location: GeoPoint | null;
+  locale: string;
+  plan: QueryPlan;
+  history: ConversationTurn[];
+  /** Findings contributed by agents that already ran, for dependent agents. */
+  findings: AgentFindings;
+  /** Place name standing in for a device position, when one was resolved. */
+  assumedPlace: string | null;
+}
+
+export interface AgentOutput {
+  findings: AgentFindings;
+  evidence: Evidence[];
+  sources: SourceRef[];
+  status: AgentStatus;
+  /** One line explaining what happened, shown in the agent trace. */
+  summary: string;
+}
+
+export interface Agent {
+  name: AgentName;
+  run(context: AgentContext): Promise<AgentOutput>;
+}
+
+export function emptyOutput(summary: string, status: AgentStatus = 'skipped'): AgentOutput {
+  return { findings: {}, evidence: [], sources: [], status, summary };
+}
+
+/** India Standard Time offset in minutes; all user-facing times are IST. */
+export const IST_OFFSET_MINUTES = 330;
+
+export interface TimeWindow {
+  fromIso: string;
+  toIso: string;
+  label: string;
+}
+
+/**
+ * Resolves a timeframe into an absolute window in IST.
+ *
+ * Fishermen ask about "tomorrow" meaning the IST calendar day, not the next
+ * 24 hours, so the boundaries are computed on the IST clock and converted back
+ * to UTC instants.
+ */
+export function resolveWindow(timeframe: Timeframe, now = new Date()): TimeWindow {
+  const istNow = new Date(now.getTime() + IST_OFFSET_MINUTES * 60_000);
+
+  const istMidnight = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate());
+  const toUtc = (istMillis: number): string =>
+    new Date(istMillis - IST_OFFSET_MINUTES * 60_000).toISOString();
+
+  const DAY = 86_400_000;
+
+  switch (timeframe) {
+    case 'today':
+      return { fromIso: toUtc(istMidnight), toIso: toUtc(istMidnight + DAY), label: 'today' };
+    case 'tomorrow':
+      return {
+        fromIso: toUtc(istMidnight + DAY),
+        toIso: toUtc(istMidnight + 2 * DAY),
+        label: 'tomorrow',
+      };
+    case 'coming_days':
+      return {
+        fromIso: toUtc(istMidnight),
+        toIso: toUtc(istMidnight + 3 * DAY),
+        label: 'the next three days',
+      };
+    case 'now':
+    default:
+      return {
+        fromIso: now.toISOString(),
+        toIso: new Date(now.getTime() + 12 * 3_600_000).toISOString(),
+        label: 'the next 12 hours',
+      };
+  }
+}
+
+/** Formats an ISO instant as an IST clock time, e.g. "Mon 06:00 IST". */
+export function formatIst(iso: string): string {
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) {
+    return iso;
+  }
+  const ist = new Date(parsed + IST_OFFSET_MINUTES * 60_000);
+  const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][ist.getUTCDay()] ?? '';
+  const hh = String(ist.getUTCHours()).padStart(2, '0');
+  const mm = String(ist.getUTCMinutes()).padStart(2, '0');
+  return `${day} ${hh}:${mm} IST`;
+}
+
+let evidenceCounter = 0;
+
+export function makeEvidence(label: string, value: string, sourceId: string): Evidence {
+  evidenceCounter += 1;
+  return { id: `ev-${evidenceCounter}`, label, value, sourceId };
+}

@@ -1,0 +1,93 @@
+import type { BoundingBox, GeoPoint } from './geo';
+
+/** Rough bounding box of the Indian mainland + island territories. */
+export const INDIA_BBOX: BoundingBox = [68.0, 6.0, 97.5, 37.5];
+
+/** Centred on the peninsula so both coastlines are visible. */
+export const DEFAULT_MAP_CENTER: GeoPoint = { latitude: 15.3, longitude: 78.0 };
+export const DEFAULT_MAP_ZOOM = 5;
+
+export const DEFAULT_SEARCH_RADIUS_KM = 100;
+export const MAX_SEARCH_RADIUS_KM = 500;
+
+export const MAX_MESSAGE_LENGTH = 2000;
+
+/** Longest voyage the Route Agent will plan, in km. */
+export const MAX_ROUTE_DISTANCE_KM = 400;
+/** Assumed cruising speed of a mechanised fishing boat. */
+export const DEFAULT_VESSEL_SPEED_KMH = 15;
+
+/**
+ * Sea-state thresholds, in metres of significant wave height.
+ * Aligned with the Douglas sea-state scale, which INCOIS Ocean State Forecast
+ * bulletins also use when describing conditions as slight / moderate / rough.
+ */
+export const WAVE_THRESHOLDS_M = {
+  slight: 1.25,
+  moderate: 2.5,
+  rough: 4.0,
+} as const;
+
+/**
+ * Wind thresholds in km/h. IMD issues fishermen warnings around 40-50 km/h
+ * and squally-weather warnings above that; gale force begins near 62 km/h.
+ */
+export const WIND_THRESHOLDS_KMH = {
+  fresh: 30,
+  strong: 45,
+  gale: 62,
+} as const;
+
+/** Distance from a zone boundary at which the user is warned, in km. */
+export const ZONE_PROXIMITY_WARNING_KM = 20;
+
+/** Languages the response layer targets. Detection may return others. */
+export const SUPPORTED_LOCALES = [
+  { code: 'en', label: 'English', endonym: 'English' },
+  { code: 'hi', label: 'Hindi', endonym: 'हिन्दी' },
+  { code: 'bn', label: 'Bengali', endonym: 'বাংলা' },
+  { code: 'ta', label: 'Tamil', endonym: 'தமிழ்' },
+  { code: 'te', label: 'Telugu', endonym: 'తెలుగు' },
+  { code: 'ml', label: 'Malayalam', endonym: 'മലയാളം' },
+  { code: 'kn', label: 'Kannada', endonym: 'ಕನ್ನಡ' },
+  { code: 'mr', label: 'Marathi', endonym: 'मराठी' },
+  { code: 'gu', label: 'Gujarati', endonym: 'ગુજરાતી' },
+  { code: 'or', label: 'Odia', endonym: 'ଓଡ଼ିଆ' },
+] as const;
+
+export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]['code'];
+
+/** Single source of truth for API paths, imported by the web client. */
+export const API_ROUTES = {
+  health: '/health',
+
+  sessions: '/api/v1/chat/sessions',
+  session: (id: string) => `/api/v1/chat/sessions/${id}`,
+  sessionMessages: (id: string) => `/api/v1/chat/sessions/${id}/messages`,
+  messages: '/api/v1/chat/messages',
+
+  features: '/api/v1/geo/features',
+  nearbyFeatures: '/api/v1/geo/features/nearby',
+  zones: '/api/v1/geo/zones',
+  geofence: '/api/v1/geo/geofence',
+
+  alerts: '/api/v1/alerts',
+  alertsNearby: '/api/v1/alerts/nearby',
+  alertsRefresh: '/api/v1/alerts/refresh',
+
+  pfz: '/api/v1/marine/pfz',
+  forecast: '/api/v1/marine/forecast',
+  ocean: '/api/v1/marine/ocean',
+  marineField: '/api/v1/marine/field',
+
+  route: '/api/v1/route/plan',
+
+  dashboard: '/api/v1/dashboard',
+  sourceHealth: '/api/v1/dashboard/sources',
+} as const;
+
+/** Safety text the UI must show wherever a route or go/no-go reading appears. */
+export const SAFETY_DISCLAIMER =
+  'Advisory only. SaagarDrishti is not a navigation system and does not replace official ' +
+  'INCOIS and IMD bulletins or your own judgement at sea. Always confirm with your harbour ' +
+  'authority before sailing.';

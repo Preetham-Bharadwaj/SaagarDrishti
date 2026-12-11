@@ -1,0 +1,37 @@
+{
+  "name": "saagardrishti",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SaagarDrishti - Agentic AI Marine Intelligence Platform for the Indian Coastline (Phase 1)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "build": "npm run build -w @saagardrishti/shared && npm run build -w @saagardrishti/api && npm run build -w @saagardrishti/web",
+    "build:shared": "npm run build -w @saagardrishti/shared",
+    "dev": "npm run build:shared && concurrently -n shared,api,web -c gray,cyan,magenta \"npm run dev -w @saagardrishti/shared\" \"npm run dev -w @saagardrishti/api\" \"npm run dev -w @saagardrishti/web\"",
+    "dev:api": "npm run dev -w @saagardrishti/api",
+    "dev:web": "npm run dev -w @saagardrishti/web",
+    "db:migrate": "npm run db:migrate -w @saagardrishti/api",
+    "db:seed": "npm run db:seed -w @saagardrishti/api",
+    "db:reset": "npm run db:reset -w @saagardrishti/api",
+    "db:up": "docker compose up -d db",
+    "db:down": "docker compose down",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "clean": "rm -rf node_modules apps/*/node_modules packages/*/node_modules apps/api/dist packages/shared/dist apps/web/.next",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,css,md,yml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,css,md,yml}\"",
+    "db:seed:geo": "npm run db:seed:geo -w @saagardrishti/api",
+    "models:list": "npm run models:list -w @saagardrishti/api",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,0 +1,269 @@
+@import 'tailwindcss';
+
+/* Design tokens — a deep-ocean palette tuned for readability on deck. */
+@theme {
+  --color-abyss-950: #03121f;
+  --color-abyss-900: #061d30;
+  --color-abyss-800: #0a2b44;
+  --color-abyss-700: #0f3a59;
+  --color-abyss-600: #16506f;
+
+  --color-foam-100: #e6f6fb;
+  --color-foam-300: #9fd8e8;
+  --color-foam-500: #38bdf8;
+
+  --color-signal-teal: #22d3ee;
+  --color-signal-amber: #fbbf24;
+  --color-signal-coral: #fb7185;
+  --color-signal-lime: #a3e635;
+
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    'Noto Sans', sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* The hairline that sweeps under the layer bar while layers load. */
+  --animate-map-loading: map-loading 1.4s ease-in-out infinite;
+}
+
+@keyframes map-loading {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background-color: var(--color-abyss-950);
+  color: var(--color-foam-100);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/*
+ * The map is light, deliberately, while the rest of the app is dark.
+ *
+ * Standard OpenStreetMap is a general-purpose map: strong greens for landuse,
+ * yellow and white road fills, dense labels. All of that competes with the
+ * only thing on this map that matters — the fishing zones, the route, the
+ * warnings. Washing the tiles out turns OSM into a quiet basemap in the
+ * manner of Positron or Google's "light" style, with no second tile provider
+ * and no API key: brightness up and contrast down so the labels and road
+ * fills recede, saturation only slightly down.
+ *
+ * Only slightly, and this is the whole balance of the thing. A filter cannot
+ * pick out water, so saturation is shared between the land's greens and the
+ * sea's blue. Taken far enough to quiet the landuse (0.4 or so) the Arabian
+ * Sea goes the same grey as Karnataka, and on a map for fishermen the one
+ * line that must never be ambiguous is the coast. So the land keeps a little
+ * colour and the sea stays legibly blue.
+ *
+ * Applied to the base tile pane only. The chlorophyll raster lives in its own
+ * pane above this one, so a satellite product's real ocean-colour palette is
+ * never washed out — the honesty rule applies to colour too.
+ */
+.map-light-tiles .leaflet-tile-pane {
+  filter: saturate(0.85) brightness(1.07) contrast(0.88);
+}
+
+.leaflet-container {
+  font-family: var(--font-sans);
+}
+
+/*
+ * The sea colour behind the tiles. Shown in the gaps while tiles load and
+ * beyond the edge of the data, so it has to be the same family as OSM's own
+ * water rather than Leaflet's default #ddd, which flashed grey on every pan.
+ *
+ * Doubled up on the container's own class deliberately. `leaflet.css` is
+ * imported from `MarineMap.tsx`, so Next.js injects it AFTER this file and a
+ * plain `.leaflet-container` rule loses the tie on source order — which is
+ * exactly what happened: the background read back as #ddd until this selector
+ * out-ranked it.
+ */
+.map-light-tiles.leaflet-container {
+  background-color: #cfe4ef;
+}
+
+/*
+ * Popups, controls and labels are the map's own furniture, so they follow the
+ * map's light theme rather than the dark shell around it — white cards with a
+ * soft shadow, the way every map app on a phone draws them.
+ *
+ * Scoped under the map's class for the source-order reason above: Leaflet's
+ * own stylesheet lands later and would otherwise win every tie.
+ */
+.map-light-tiles .leaflet-popup-content-wrapper,
+.map-light-tiles .leaflet-popup-tip {
+  background-color: #ffffff;
+  color: #0f172a;
+  border-radius: 0.6rem;
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.08),
+    0 8px 24px rgb(15 23 42 / 0.16);
+}
+
+.map-light-tiles .leaflet-popup-content {
+  margin: 0.75rem 0.9rem;
+  line-height: 1.4;
+}
+
+.leaflet-popup-close-button {
+  color: #64748b !important;
+}
+
+/* Tooltips carry the sampled numbers (SST, wave height) — small, legible, light. */
+.map-light-tiles .leaflet-tooltip {
+  background-color: #ffffff;
+  color: #0f172a;
+  border: 1px solid rgb(15 23 42 / 0.1);
+  border-radius: 0.4rem;
+  box-shadow: 0 4px 12px rgb(15 23 42 / 0.14);
+  font-weight: 500;
+}
+.map-light-tiles .leaflet-tooltip-top::before {
+  border-top-color: #ffffff;
+}
+
+.leaflet-control-attribution {
+  background-color: rgb(255 255 255 / 0.82) !important;
+  color: #475569 !important;
+  font-size: 10px;
+}
+
+.leaflet-control-attribution a {
+  color: #0369a1 !important;
+}
+
+.leaflet-bar {
+  border: none !important;
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.1),
+    0 4px 12px rgb(15 23 42 / 0.15) !important;
+}
+
+.leaflet-bar a {
+  background-color: #ffffff !important;
+  color: #334155 !important;
+  border-color: rgb(15 23 42 / 0.08) !important;
+}
+
+.leaflet-bar a:hover {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+/*
+ * The zoom buttons move to the top right.
+ *
+ * Leaflet puts them top-left, which is exactly where the zone shortlist
+ * opens; it covered them whenever a question returned fishing zones. Moving
+ * the corner itself, rather than mounting react-leaflet's `<ZoomControl>` at
+ * another position, keeps the control out of React's hands — under Strict
+ * Mode's double-mount that component adds itself to a map that is mid-teardown
+ * and throws. Nothing else of Leaflet's lives in this corner; the attribution
+ * sits bottom-right.
+ */
+.map-light-tiles .leaflet-top.leaflet-left {
+  right: 0;
+  left: auto;
+}
+
+.map-light-tiles .leaflet-top.leaflet-left .leaflet-control {
+  margin-right: 10px;
+  margin-left: 0;
+}
+
+/* Scrollbars that do not fight the dark theme. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-abyss-600) transparent;
+}
+
+/*
+ * A strip that scrolls sideways but shows no bar — the map's layer row.
+ *
+ * It has to live here rather than as a `[scrollbar-width:none]` utility on
+ * the element: the `*` rule above is unlayered, and unlayered CSS beats
+ * anything in Tailwind's `utilities` layer whatever its specificity. The
+ * utility was silently losing, and the bar was reserving 11px for a scrollbar
+ * it never drew.
+ */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/*
+ * PFZ zone chips drawn on the map as Leaflet divIcons. The marker origin sits on
+ * the zone's representative point; the pill is centred on it via translate so it
+ * reads like the map-app labels in the design mockup.
+ */
+.pfz-chip {
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  color: #0f172a;
+  background: rgb(255 255 255 / 0.96);
+  border: 1.5px solid rgb(15 23 42 / 0.12);
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.1),
+    0 6px 16px rgb(15 23 42 / 0.18);
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+.pfz-chip:hover {
+  transform: translate(-50%, -50%) scale(1.05);
+}
+.pfz-chip__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  flex: 0 0 auto;
+}
+.pfz-chip__meta {
+  font-weight: 500;
+  color: #64748b;
+}
+/*
+ * The three states keep the app's own accent hues but in the darker step of
+ * each, because the brand lime and teal are pitched for a navy background and
+ * all but vanish against pale land.
+ */
+.pfz-chip--recommended {
+  border-color: #4d7c0f;
+  box-shadow:
+    0 0 0 3px rgb(77 124 15 / 0.2),
+    0 6px 16px rgb(15 23 42 / 0.2);
+}
+.pfz-chip--selected {
+  border-color: #0e7490;
+  box-shadow:
+    0 0 0 3px rgb(14 116 144 / 0.25),
+    0 6px 16px rgb(15 23 42 / 0.2);
+}
+.pfz-chip--avoid {
+  border-color: #e11d48;
+  box-shadow:
+    0 0 0 3px rgb(225 29 72 / 0.2),
+    0 6px 16px rgb(15 23 42 / 0.2);
+}

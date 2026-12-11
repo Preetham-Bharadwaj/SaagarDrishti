@@ -1,0 +1,68 @@
+import { cachePrune } from '../datasources';
+import { env } from '../config/env';
+import { refreshAlerts } from '../services/alertService';
+import { logger } from '../utils/logger';
+
+/**
+ * Background refresh of the official alert feed.
+ *
+ * Runs in-process because the platform targets free hosting tiers where a
+ * separate worker is not available. It is deliberately forgiving: a failed
+ * poll logs and waits for the next tick rather than crashing the API, and the
+ * stored alerts simply age until the feed returns.
+ */
+
+let timer: NodeJS.Timeout | null = null;
+let running = false;
+
+async function tick(): Promise<void> {
+  // Never let two polls overlap if one is slow.
+  if (running) {
+    logger.debug('Alert poll skipped: the previous run is still in flight');
+    return;
+  }
+  running = true;
+
+  try {
+    const result = await refreshAlerts();
+    const log = result.status === 'failed' ? logger.warn.bind(logger) : logger.info.bind(logger);
+    log({ fetched: result.fetched, stored: result.stored, status: result.status }, result.message);
+
+    const pruned = await cachePrune();
+    if (pruned > 0) {
+      logger.debug({ pruned }, 'Pruned expired cache entries');
+    }
+  } catch (error) {
+    logger.error({ err: error }, 'Alert poll failed');
+  } finally {
+    running = false;
+  }
+}
+
+export function startAlertPoller(): void {
+  if (env.alerts.pollIntervalSeconds === 0) {
+    logger.info('Alert poller disabled (ALERT_POLL_INTERVAL_SECONDS=0)');
+    return;
+  }
+  if (timer) {
+    return;
+  }
+
+  const intervalMs = env.alerts.pollIntervalSeconds * 1000;
+  logger.info({ intervalSeconds: env.alerts.pollIntervalSeconds }, 'Starting alert poller');
+
+  // First run is delayed so startup is not blocked on a slow upstream.
+  setTimeout(() => void tick(), 5_000).unref();
+  timer = setInterval(() => void tick(), intervalMs);
+  // Does not hold the process open on shutdown.
+  timer.unref();
+}
+
+export function stopAlertPoller(): void {
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+}
+
+export { tick as runAlertPollOnce };
