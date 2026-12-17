@@ -970,7 +970,7 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
   if (harbours.length > 0) {
     sections.push({
       key: 'harbours',
-      heading: 'Nearest harbours',
+      heading: 'Nearest harbours in our list',
       lines: harbours.map((harbour) => {
         const distance = harbour.properties.distanceKm;
         const kind = harbour.properties.kind.replace(/_/g, ' ');
@@ -1041,7 +1041,7 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
   } else if (harbours.length > 0) {
     const nearest = harbours[0];
     headline = nearest
-      ? `The nearest harbour on file is ${nearest.properties.name}, ${nearest.properties.state}` +
+      ? `The nearest harbour in our list is ${nearest.properties.name}, ${nearest.properties.state}` +
         `${nearest.properties.distanceKm === undefined ? '' : `, about ${nearest.properties.distanceKm.toFixed(1)} km away`}.`
       : 'Here is what the current data shows for your position.';
   } else if (sections.length === 0) {

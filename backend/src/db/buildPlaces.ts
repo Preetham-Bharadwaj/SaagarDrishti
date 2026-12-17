@@ -21,11 +21,17 @@ const OUT = resolve(__dirname, '../../seeds/data/coastal_places.json');
 
 /** Further from the sea than this, a forecast for the sea there makes no sense. */
 const COAST_KM = 15;
-const MIN_POPULATION = 4_000;
+const MIN_POPULATION = 3_000;
 /** English, the ten app languages, and names without a stated language. */
 const LANGUAGES = new Set(['', 'en', 'hi', 'mr', 'bn', 'ta', 'te', 'ml', 'kn', 'gu', 'or']);
-/** Island groups: small settlements matter there, and the towns are few. */
+/**
+ * Island groups. Small settlements matter there, and the coastline in use is
+ * too coarse to show most of the islands, so distance to it means nothing.
+ */
 const ISLAND_STATES = /Lakshadweep|Andaman/;
+/** A coarse coastline has slivers along land borders; these have a real one. */
+const COASTAL_STATES =
+  /^(Gujarat|Maharashtra|Goa|Karnataka|Kerala|Tamil Nadu|Andhra Pradesh|Odisha|West Bengal|Puducherry|Lakshadweep|Andaman and Nicobar|Dadra and Nagar Haveli and Daman and Diu)$/;
 
 interface Row {
   id: number;
@@ -37,6 +43,15 @@ interface Row {
   admin2: string;
   population: number;
 }
+
+/** "State of Tamil Nādu" is how GeoNames files it, not how anyone says it. */
+const plain = (name: string): string =>
+  name
+    .replace(/^(Union Territory of|State of) /, '')
+    .replace(/ Islands$/, '')
+    .normalize('NFD')
+    .replace(/(?<=\p{Script=Latin})\p{M}+/gu, '')
+    .normalize('NFC');
 
 async function* lines(path: string): AsyncGenerator<string[]> {
   for await (const line of createInterface({ input: createReadStream(path, 'utf8') })) {
@@ -67,12 +82,13 @@ async function main(): Promise<void> {
     else if (f[6] === 'P' && /^PPL([ACGS]\d?|A[2-5])?$/.test(row.code)) towns.push(row);
   }
 
-  const stateOf = (row: Row): string => states.get(row.admin1)?.name ?? '';
+  const stateOf = (row: Row): string => plain(states.get(row.admin1)?.name ?? '');
   const wanted = towns.filter(
     (row) =>
-      row.population >= MIN_POPULATION ||
-      /^PPL[AC]/.test(row.code) ||
-      (ISLAND_STATES.test(stateOf(row)) && row.population > 0),
+      COASTAL_STATES.test(stateOf(row)) &&
+      (row.population >= MIN_POPULATION ||
+        /^PPL[AC]/.test(row.code) ||
+        (ISLAND_STATES.test(stateOf(row)) && row.population > 0)),
   );
   const { rows: coastal } = await pool.query<{ id: number; km: number }>(
     `SELECT p.id, ST_Distance(c.edge, ST_MakePoint(p.lon, p.lat)::geography) / 1000.0 AS km
@@ -82,7 +98,7 @@ async function main(): Promise<void> {
     [wanted.map((r) => r.id), wanted.map((r) => r.lon), wanted.map((r) => r.lat), COAST_KM * 1000],
   );
   const distance = new Map(coastal.map((row) => [row.id, row.km]));
-  const kept = wanted.filter((row) => distance.has(row.id));
+  const kept = wanted.filter((row) => distance.has(row.id) || ISLAND_STATES.test(stateOf(row)));
 
   const regionIds = new Map<number, 'state' | 'district'>();
   for (const row of kept) {
@@ -101,14 +117,16 @@ async function main(): Promise<void> {
       names.set(id, (names.get(id) ?? new Set()).add(name));
     }
   }
-  const namesOf = (row: Row): string[] => [...new Set([row.name, ...(names.get(row.id) ?? [])])];
+  const namesOf = (row: Row): string[] => [
+    ...new Set([plain(row.name), ...(names.get(row.id) ?? [])]),
+  ];
 
   const places = kept
     .map((row) => ({
       id: row.id,
-      name: row.name,
+      name: plain(row.name),
       state: stateOf(row),
-      district: districts.get(`${row.admin1}.${row.admin2}`)?.name ?? null,
+      district: plain(districts.get(`${row.admin1}.${row.admin2}`)?.name ?? ''),
       lat: Math.round(row.lat * 1e4) / 1e4,
       lon: Math.round(row.lon * 1e4) / 1e4,
       population: row.population,
@@ -120,7 +138,7 @@ async function main(): Promise<void> {
     .filter((row) => regionIds.has(row.id))
     .map((row) => ({
       id: row.id,
-      name: row.name,
+      name: plain(row.name),
       kind: regionIds.get(row.id),
       state: stateOf(row),
       names: namesOf(row),

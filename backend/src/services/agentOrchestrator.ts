@@ -419,9 +419,20 @@ export const graphOrchestrator: Orchestrator = {
     return {
       content: result.answer && result.answer.trim().length > 0 ? result.answer : NO_ANSWER,
       metadata,
-      // A question back to the user changes nothing that was established.
+      // A question back keeps what was asked, so that the place alone is enough
+      // of a reply, and drops the old place, which is not the one meant.
       ...(result.clarification
-        ? {}
+        ? result.clarification.missing === 'location'
+          ? {
+              context: {
+                ...conversation,
+                location: null,
+                capabilities: plan.capabilities.slice(0, 8),
+                timeframe: plan.timeframe,
+                window: plan.window,
+              },
+            }
+          : {}
         : {
             context: nextContext(conversation, {
               plan,

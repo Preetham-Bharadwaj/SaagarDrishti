@@ -238,7 +238,7 @@ async function harboursFor(request: RouteRequest): Promise<Target[]> {
   }
   if (nearby.length === 0) {
     throw HttpError.notFound(
-      `No harbour is within ${ROUTE_RULES.harbourRadiusKm} km of that position.`,
+      `No harbour in our list is within ${ROUTE_RULES.harbourRadiusKm} km of that position.`,
     );
   }
   return nearby.map((feature) => harbourTarget(feature, homeHarbourId));

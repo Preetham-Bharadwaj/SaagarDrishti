@@ -11,6 +11,10 @@ import type { RiskLevel } from '@saagardrishti/shared';
  */
 const EN = {
   askLocation: 'Where are you? Share your location, or tell me the nearest harbour.',
+  askUnknownPlace:
+    'I do not know a coastal place in India called “{name}”. Which place do you mean?',
+  askWhichPlace: '“{name}” covers more than one stretch of coast. Which place do you mean?',
+  placeOptions: 'For example: {list}.',
   askZone:
     'Which fishing zone do you mean? I have no list of zones open in this chat. Ask me to find fishing zones first.',
   warningsUnverified:
@@ -40,6 +44,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   en: EN,
   hi: {
     askLocation: 'आप कहाँ हैं? अपनी जगह साझा करें, या पास के बंदरगाह का नाम बताएँ।',
+    askUnknownPlace: 'मुझे भारत के तट पर “{name}” नाम की जगह नहीं मिली। आप किस जगह की बात कर रहे हैं?',
+    askWhichPlace: '“{name}” में तट के कई हिस्से आते हैं। आप किस जगह की बात कर रहे हैं?',
+    placeOptions: 'जैसे: {list}।',
     askZone: 'आप किस मछली क्षेत्र की बात कर रहे हैं? पहले मुझसे मछली के क्षेत्र ढूँढने को कहें।',
     warningsUnverified:
       'सरकारी चेतावनियाँ अभी जाँची नहीं जा सकीं। इसका मतलब यह नहीं कि कोई चेतावनी नहीं है। जाने से पहले IMD या अपने बंदरगाह से पक्का करें।',
@@ -60,6 +67,10 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   mr: {
     askLocation: 'तुम्ही कुठे आहात? तुमचे ठिकाण शेअर करा, किंवा जवळच्या बंदराचे नाव सांगा.',
+    askUnknownPlace:
+      'भारताच्या किनाऱ्यावर “{name}” नावाचे ठिकाण मला सापडले नाही. तुम्हाला कोणते ठिकाण म्हणायचे आहे?',
+    askWhichPlace: '“{name}” मध्ये किनाऱ्याचे अनेक भाग येतात. तुम्हाला कोणते ठिकाण म्हणायचे आहे?',
+    placeOptions: 'उदाहरणार्थ: {list}.',
     askZone: 'तुम्ही कोणत्या मासेमारी क्षेत्राबद्दल विचारत आहात? आधी मला मासेमारी क्षेत्रे शोधायला सांगा.',
     warningsUnverified:
       'अधिकृत इशारे आत्ता तपासता आले नाहीत. याचा अर्थ इशारा नाही असा नाही. जाण्यापूर्वी IMD किंवा तुमच्या बंदराकडून खात्री करा.',
@@ -80,6 +91,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   bn: {
     askLocation: 'আপনি কোথায় আছেন? আপনার অবস্থান জানান, অথবা কাছের বন্দরের নাম বলুন।',
+    askUnknownPlace: 'ভারতের উপকূলে “{name}” নামে কোনো জায়গা পেলাম না। আপনি কোন জায়গার কথা বলছেন?',
+    askWhichPlace: '“{name}” বলতে উপকূলের একাধিক অংশ বোঝায়। আপনি কোন জায়গার কথা বলছেন?',
+    placeOptions: 'যেমন: {list}।',
     askZone: 'আপনি কোন মাছ ধরার এলাকার কথা বলছেন? আগে আমাকে মাছ ধরার এলাকা খুঁজতে বলুন।',
     warningsUnverified:
       'সরকারি সতর্কতা এখন যাচাই করা যায়নি। এর মানে এই নয় যে কোনো সতর্কতা নেই। যাওয়ার আগে IMD বা আপনার বন্দর থেকে নিশ্চিত হন।',
@@ -101,6 +115,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   ta: {
     askLocation:
       'நீங்கள் எங்கே இருக்கிறீர்கள்? உங்கள் இடத்தைப் பகிருங்கள், அல்லது அருகிலுள்ள துறைமுகத்தின் பெயரைச் சொல்லுங்கள்.',
+    askUnknownPlace: 'இந்தியக் கடற்கரையில் “{name}” என்ற இடம் எனக்குத் தெரியவில்லை. எந்த இடத்தைச் சொல்கிறீர்கள்?',
+    askWhichPlace: '“{name}” கடற்கரையின் பல பகுதிகளைக் குறிக்கும். எந்த இடத்தைச் சொல்கிறீர்கள்?',
+    placeOptions: 'உதாரணமாக: {list}.',
     askZone: 'எந்த மீன்பிடி பகுதியைக் கேட்கிறீர்கள்? முதலில் மீன்பிடி பகுதிகளைத் தேடச் சொல்லுங்கள்.',
     warningsUnverified:
       'அதிகாரப்பூர்வ எச்சரிக்கைகளை இப்போது சரிபார்க்க முடியவில்லை. எச்சரிக்கை இல்லை என்று அர்த்தம் இல்லை. செல்லும் முன் IMD அல்லது உங்கள் துறைமுகத்தில் உறுதி செய்யுங்கள்.',
@@ -123,6 +140,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   te: {
     askLocation: 'మీరు ఎక్కడ ఉన్నారు? మీ స్థానాన్ని పంచుకోండి, లేదా దగ్గరి ఓడరేవు పేరు చెప్పండి.',
+    askUnknownPlace: 'భారత తీరంలో “{name}” అనే చోటు నాకు దొరకలేదు. మీరు ఏ చోటు గురించి అడుగుతున్నారు?',
+    askWhichPlace: '“{name}” అంటే తీరంలో చాలా భాగాలు వస్తాయి. మీరు ఏ చోటు గురించి అడుగుతున్నారు?',
+    placeOptions: 'ఉదాహరణకు: {list}.',
     askZone: 'మీరు ఏ చేపల వేట ప్రాంతం గురించి అడుగుతున్నారు? ముందుగా చేపల వేట ప్రాంతాలు వెతకమని అడగండి.',
     warningsUnverified:
       'అధికారిక హెచ్చరికలను ఇప్పుడు తనిఖీ చేయలేకపోయాము. అంటే హెచ్చరికలు లేవని అర్థం కాదు. వెళ్లే ముందు IMD లేదా మీ ఓడరేవులో నిర్ధారించుకోండి.',
@@ -143,6 +163,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   ml: {
     askLocation: 'നിങ്ങൾ എവിടെയാണ്? നിങ്ങളുടെ സ്ഥലം പങ്കിടുക, അല്ലെങ്കിൽ അടുത്ത തുറമുഖത്തിന്റെ പേര് പറയുക.',
+    askUnknownPlace: 'ഇന്ത്യയുടെ തീരത്ത് “{name}” എന്ന സ്ഥലം എനിക്ക് കണ്ടെത്താനായില്ല. ഏത് സ്ഥലമാണ് ഉദ്ദേശിക്കുന്നത്?',
+    askWhichPlace: '“{name}” തീരത്തിന്റെ പല ഭാഗങ്ങൾ ഉൾപ്പെടുന്നതാണ്. ഏത് സ്ഥലമാണ് ഉദ്ദേശിക്കുന്നത്?',
+    placeOptions: 'ഉദാഹരണത്തിന്: {list}.',
     askZone: 'ഏത് മീൻപിടിത്ത മേഖലയെക്കുറിച്ചാണ് ചോദിക്കുന്നത്? ആദ്യം മീൻപിടിത്ത മേഖലകൾ കണ്ടെത്താൻ പറയുക.',
     warningsUnverified:
       'ഔദ്യോഗിക മുന്നറിയിപ്പുകൾ ഇപ്പോൾ പരിശോധിക്കാൻ കഴിഞ്ഞില്ല. മുന്നറിയിപ്പ് ഇല്ല എന്നല്ല ഇതിന്റെ അർത്ഥം. പോകുന്നതിന് മുമ്പ് IMD-യിലോ നിങ്ങളുടെ തുറമുഖത്തോ ഉറപ്പാക്കുക.',
@@ -163,6 +186,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   kn: {
     askLocation: 'ನೀವು ಎಲ್ಲಿದ್ದೀರಿ? ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಹಂಚಿಕೊಳ್ಳಿ, ಅಥವಾ ಹತ್ತಿರದ ಬಂದರಿನ ಹೆಸರು ಹೇಳಿ.',
+    askUnknownPlace: 'ಭಾರತದ ಕರಾವಳಿಯಲ್ಲಿ “{name}” ಎಂಬ ಸ್ಥಳ ನನಗೆ ಸಿಗಲಿಲ್ಲ. ನೀವು ಯಾವ ಸ್ಥಳದ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಿ?',
+    askWhichPlace: '“{name}” ಕರಾವಳಿಯ ಹಲವು ಭಾಗಗಳನ್ನು ಒಳಗೊಂಡಿದೆ. ನೀವು ಯಾವ ಸ್ಥಳದ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಿ?',
+    placeOptions: 'ಉದಾಹರಣೆಗೆ: {list}.',
     askZone: 'ನೀವು ಯಾವ ಮೀನುಗಾರಿಕೆ ವಲಯದ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಿ? ಮೊದಲು ಮೀನುಗಾರಿಕೆ ವಲಯಗಳನ್ನು ಹುಡುಕಲು ಹೇಳಿ.',
     warningsUnverified:
       'ಅಧಿಕೃತ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಈಗ ಪರಿಶೀಲಿಸಲು ಆಗಲಿಲ್ಲ. ಇದರ ಅರ್ಥ ಎಚ್ಚರಿಕೆ ಇಲ್ಲ ಎಂದಲ್ಲ. ಹೋಗುವ ಮೊದಲು IMD ಅಥವಾ ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.',
@@ -183,6 +209,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   gu: {
     askLocation: 'તમે ક્યાં છો? તમારું સ્થાન શેર કરો, અથવા નજીકના બંદરનું નામ કહો.',
+    askUnknownPlace: 'ભારતના દરિયાકાંઠે “{name}” નામની જગ્યા મને મળી નહીં. તમે કઈ જગ્યાની વાત કરો છો?',
+    askWhichPlace: '“{name}” માં કાંઠાના ઘણા ભાગ આવે છે. તમે કઈ જગ્યાની વાત કરો છો?',
+    placeOptions: 'જેમ કે: {list}.',
     askZone: 'તમે કયા માછીમારી વિસ્તારની વાત કરો છો? પહેલાં મને માછીમારી વિસ્તારો શોધવા કહો.',
     warningsUnverified:
       'સત્તાવાર ચેતવણીઓ હમણાં તપાસી શકાઈ નથી. એનો અર્થ એ નથી કે કોઈ ચેતવણી નથી. જતાં પહેલાં IMD અથવા તમારા બંદર પાસે ખાતરી કરો.',
@@ -203,6 +232,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   or: {
     askLocation: 'ଆପଣ କେଉଁଠି ଅଛନ୍ତି? ଆପଣଙ୍କ ସ୍ଥାନ ସେୟାର କରନ୍ତୁ, କିମ୍ବା ପାଖ ବନ୍ଦରର ନାମ କୁହନ୍ତୁ।',
+    askUnknownPlace: 'ଭାରତର ଉପକୂଳରେ “{name}” ନାମକ ସ୍ଥାନ ମୋତେ ମିଳିଲା ନାହିଁ। ଆପଣ କେଉଁ ସ୍ଥାନ କଥା କହୁଛନ୍ତି?',
+    askWhichPlace: '“{name}” ରେ ଉପକୂଳର ଅନେକ ଅଂଶ ଆସେ। ଆପଣ କେଉଁ ସ୍ଥାନ କଥା କହୁଛନ୍ତି?',
+    placeOptions: 'ଯେପରି: {list}।',
     askZone: 'ଆପଣ କେଉଁ ମାଛ ଧରିବା ଅଞ୍ଚଳ କଥା କହୁଛନ୍ତି? ପ୍ରଥମେ ମୋତେ ମାଛ ଧରିବା ଅଞ୍ଚଳ ଖୋଜିବାକୁ କୁହନ୍ତୁ।',
     warningsUnverified:
       'ସରକାରୀ ଚେତାବନୀ ବର୍ତ୍ତମାନ ଯାଞ୍ଚ ହୋଇପାରିଲା ନାହିଁ। ଏହାର ଅର୍ଥ ନୁହେଁ ଯେ କୌଣସି ଚେତାବନୀ ନାହିଁ। ଯିବା ପୂର୍ବରୁ IMD କିମ୍ବା ଆପଣଙ୍କ ବନ୍ଦରରୁ ନିଶ୍ଚିତ କରନ୍ତୁ।',

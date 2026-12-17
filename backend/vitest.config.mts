@@ -13,5 +13,6 @@ export default defineConfig({
       DATABASE_URL: 'postgresql://test:test@127.0.0.1:5432/saagardrishti_test',
     },
     testTimeout: 10_000,
+    hookTimeout: 30_000,
   },
 });

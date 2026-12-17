@@ -153,39 +153,32 @@ export async function findNearestFeature(origin: GeoPoint): Promise<CoastalFeatu
 }
 
 /**
- * Resolves a place name the user typed to a seeded coastal feature.
+ * Resolves a place name the user typed to a harbour in the list.
  *
- * Matches an exact name first, then a prefix, then a contained substring, so
- * "Chennai" finds "Chennai Port" without "Port" matching every harbour in the
- * country. Returns null rather than a weak guess — the Route Agent asks the
- * user instead of sailing them somewhere they did not name.
+ * An exact name wins, then the same name matching a question gets, so "Kochi"
+ * finds Cochin Port and "Kolkata" does not find whatever happens to contain
+ * it. A state names a harbour only when the list has just one there. Returns
+ * null rather than a weak guess: the caller says so and asks, instead of
+ * sailing someone to a place they did not name.
  */
 export async function findFeatureByName(name: string): Promise<CoastalFeature | null> {
-  const trimmed = name.trim();
-  if (trimmed.length < 3) {
+  const wanted = name.trim().toLowerCase();
+  if (wanted.length < 3) {
     return null;
   }
-
-  const { rows } = await query<FeatureRow & { rank: number }>(
-    `SELECT ${FEATURE_COLUMNS},
-            NULL::double precision AS distance_km,
-            CASE
-              WHEN lower(f.name) = lower($1) THEN 0
-              WHEN lower(f.name) LIKE lower($1) || '%' THEN 1
-              WHEN lower(f.name) LIKE '%' || lower($1) || '%' THEN 2
-              WHEN lower(f.state) = lower($1) THEN 3
-              ELSE 4
-            END AS rank
-       FROM coastal_features f
-      WHERE lower(f.name) LIKE '%' || lower($1) || '%'
-         OR lower(f.state) = lower($1)
-      ORDER BY rank, f.name
-      LIMIT 1`,
-    [trimmed],
+  const features = await listFeatures({ limit: 500 });
+  const exact = features.find((feature) => feature.properties.name.toLowerCase() === wanted);
+  if (exact) {
+    return exact;
+  }
+  const match = matchPlaceInText(wanted, features);
+  if (!match) {
+    return null;
+  }
+  const sameState = features.filter(
+    (feature) => feature.properties.state === match.feature.properties.state,
   );
-
-  const row = rows[0];
-  return row && row.rank < 4 ? toFeature(row) : null;
+  return match.stateOnly && sameState.length > 1 ? null : match.feature;
 }
 
 /**
@@ -313,7 +306,8 @@ const PLACE_ALIASES: Readonly<Record<string, string>> = {
   bombay: 'mumbai',
   calcutta: 'kolkata',
   vizag: 'visakhapatnam',
-  mangalore: 'mangaluru',
+  // The seeded port keeps its older name.
+  mangaluru: 'mangalore',
   trivandrum: 'thiruvananthapuram',
   tuticorin: 'v.o. chidambaranar',
   thoothukudi: 'v.o. chidambaranar',
@@ -327,6 +321,8 @@ export interface ResolvedPlace {
   feature: CoastalFeature;
   /** The word in the user's question that matched. */
   matchedOn: string;
+  /** Only the state was named, so the feature is just one point on its coast. */
+  stateOnly: boolean;
 }
 
 /**
@@ -448,7 +444,12 @@ export function matchPlaceInText(
     }
   }
 
-  let best: { feature: CoastalFeature; score: number; matched: string } | null = null;
+  let best: {
+    feature: CoastalFeature;
+    score: number;
+    matched: string;
+    stateOnly: boolean;
+  } | null = null;
 
   for (const feature of features) {
     const { name, state } = feature.properties;
@@ -478,7 +479,7 @@ export function matchPlaceInText(
       effectiveScore > best.score ||
       (effectiveScore === best.score && name < best.feature.properties.name)
     ) {
-      best = { feature, score: effectiveScore, matched };
+      best = { feature, score: effectiveScore, matched, stateOnly: score < stateScore };
     }
   }
 
@@ -494,10 +495,9 @@ export function matchPlaceInText(
     hit.canonicals.some((canonical) => target.includes(canonical)),
   );
 
-  return { feature: best.feature, matchedOn: spoken?.spoken ?? best.matched };
-}
-
-/** Resolves a place named in free text against the seeded gazetteer. */
-export async function resolvePlaceInText(text: string): Promise<ResolvedPlace | null> {
-  return matchPlaceInText(text, await listFeatures({ limit: 500 }));
+  return {
+    feature: best.feature,
+    matchedOn: spoken?.spoken ?? best.matched,
+    stateOnly: best.stateOnly,
+  };
 }

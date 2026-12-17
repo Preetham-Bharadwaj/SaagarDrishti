@@ -8,3 +8,4 @@ next-env.d.ts
 
 # Prettier has no SQL parser; schema files are formatted by hand.
 *.sql
+backend/seeds/data

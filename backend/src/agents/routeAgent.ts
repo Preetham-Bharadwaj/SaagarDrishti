@@ -12,7 +12,8 @@ import {
 import { buildSourceRef } from '../datasources';
 import { namesFishingZone, refersToHome } from '../llm/capabilities';
 import { matchShownZone } from '../services/conversationContext';
-import { findFeatureByName } from '../services/geoService';
+import { findFeatureByName, findFeaturesNearby } from '../services/geoService';
+import { readPlace } from '../services/placeService';
 import { assessRoutes, leadingOption } from '../services/routeService';
 import { haversineKm } from '../utils/geo';
 import { HttpError } from '../utils/httpError';
@@ -129,6 +130,17 @@ async function destinationFor(context: AgentContext): Promise<Destination | { no
     return { mode: 'return', ...home };
   }
   if (hint !== null) {
+    const read = readPlace(hint, []);
+    if (read?.kind === 'place') {
+      const [nearest] = await findFeaturesNearby({ origin: read.point, radiusKm: 400, limit: 1 });
+      return {
+        none:
+          `${read.label} has no harbour in our list, so no route was planned there.` +
+          (nearest
+            ? ` The nearest harbour in our list is ${nearest.properties.name}, about ${(nearest.properties.distanceKm ?? 0).toFixed(0)} km from it. Ask for it by name if that is where you want to go.`
+            : ''),
+      };
+    }
     // Never sail someone to a place they did not name.
     return {
       none: `No harbour matching "${hint}" is in the reference dataset, so no route was planned.`,

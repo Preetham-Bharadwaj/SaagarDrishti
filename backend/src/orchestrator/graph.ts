@@ -24,6 +24,7 @@ import { env } from '../config/env';
 import { namesFishingZone } from '../llm/capabilities';
 import { isLlmEnabled } from '../llm/client';
 import { detectLanguage } from '../llm/language';
+import { quoteExternal } from '../llm/grounding';
 import { localText } from '../llm/localText';
 import { applyFollowUp, planQuery, planWithRules, type QueryPlan } from '../llm/planner';
 import { isTimezone } from '../llm/timeExpressions';
@@ -34,8 +35,9 @@ import {
   reusableLocation,
   summariseContext,
 } from '../services/conversationContext';
-import { findNearestFeature, listFeatures, resolvePlaceInText } from '../services/geoService';
+import { findNearestFeature, listFeatures } from '../services/geoService';
 import { validateSafety } from '../services/safetyValidation';
+import { readPlaceInText, type PlaceReading } from '../services/placeService';
 import { attachZoneConditions, rankZones } from '../services/zoneComparison';
 import { restrictedAreasCrossed } from '../services/zoneService';
 import { haversineKm } from '../utils/geo';
@@ -339,12 +341,24 @@ const ABOUT_THE_BOAT = new Set<string>([
 /** A place this close to the GPS fix is where the user is; the fix is better. */
 const SAME_PLACE_KM = 30;
 
+/** The question back, in fixed text, with places that really exist to choose from. */
+function askAboutPlace(read: Exclude<PlaceReading, { kind: 'place' }>, locale: string): string {
+  const name = quoteExternal(read.name).slice(0, 60);
+  const list = read.options.join(', ');
+  const text =
+    read.kind === 'unknown'
+      ? localText(locale, 'askUnknownPlace', { name })
+      : localText(locale, 'askWhichPlace', { name });
+  return list ? `${text} ${localText(locale, 'placeOptions', { list })}` : text;
+}
+
 /**
  * Decides where the answer is for.
  *
  *   1. A place named in the question, unless it is where they want to go or
  *      they are standing there. "Fishing near Kochi tomorrow?" asked in
  *      Mangaluru is about Kochi.
+ *      One that is unknown, or too wide to answer for, is asked about.
  *   2. The position sent with the question, saying so when the fix is old.
  *   3. For a later turn, the place the conversation was about. A remembered
  *      GPS fix is used only while fresh: an old one is not where the boat is.
@@ -359,29 +373,37 @@ async function resolveLocationNode(state: GraphStateType): Promise<Partial<Graph
 
   if (!device || !aboutTheBoat) {
     try {
-      const resolved =
-        (await resolvePlaceInText(state.question)) ??
-        // The model may have read "Mangalore" out of a spelling the gazetteer
-        // lacks. It supplies a name; the position still comes from our table.
-        (plan?.placeHint ? await resolvePlaceInText(plan.placeHint) : null);
+      const read = await readPlaceInText(state.question, plan?.placeHint ?? null);
       const destination = plan?.destinationHint?.toLowerCase();
+      const spoken = read && 'matchedOn' in read ? read.matchedOn : read?.name;
       const isDestination =
         destination !== undefined &&
-        resolved !== null &&
-        (destination.includes(resolved.matchedOn.toLowerCase()) ||
-          resolved.feature.properties.name.toLowerCase().includes(destination));
-      if (resolved && !isDestination) {
-        const { name, state: coast } = resolved.feature.properties;
-        const [longitude, latitude] = resolved.feature.geometry.coordinates;
-        const point = { latitude, longitude };
-        const stateOnly = resolved.matchedOn.toLowerCase() === coast.toLowerCase();
+        read !== null &&
+        (destination.includes(spoken?.toLowerCase() ?? '') ||
+          (read.kind === 'place' && read.label.toLowerCase().includes(destination)));
+      if (read?.kind === 'place' && !isDestination) {
+        const alreadyThere = device !== null && haversineKm(device, read.point) <= SAME_PLACE_KM;
+        if (!alreadyThere) {
+          return { location: read.point, assumedPlace: read.label, placeSource: 'named' };
+        }
+      } else if (read && read.kind !== 'place' && !isDestination) {
+        // "Any warnings in Kerala?" from a boat off Kerala is about the boat.
         const alreadyThere =
           device !== null &&
-          (haversineKm(device, point) <= SAME_PLACE_KM ||
-            // "Any warnings in Kerala?" from a boat off Kerala.
-            (stateOnly && (await findNearestFeature(device))?.properties.state === coast));
+          read.kind === 'region' &&
+          (await findNearestFeature(device))?.properties.state === read.state;
         if (!alreadyThere) {
-          return { location: point, assumedPlace: `${name}, ${coast}`, placeSource: 'named' };
+          // Asking is the only honest answer: the phone's position and the last
+          // place talked about are both somewhere else.
+          return {
+            location: null,
+            placeSource: 'none',
+            clarification: {
+              missing: 'location',
+              question: askAboutPlace(read, state.locale),
+              ...(read.options.length > 0 ? { options: read.options } : {}),
+            },
+          };
         }
       }
     } catch (error) {
@@ -439,6 +461,9 @@ async function resolveLocationNode(state: GraphStateType): Promise<Partial<Graph
  */
 function planTasksNode(state: GraphStateType): Partial<GraphStateType> {
   const plan = state.plan ?? planWithRules(state.question);
+  if (state.clarification) {
+    return {};
+  }
   if (!state.location) {
     return {
       clarification: { missing: 'location', question: localText(state.locale, 'askLocation') },

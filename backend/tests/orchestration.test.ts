@@ -43,9 +43,6 @@ vi.mock('../src/services/geoService', async (importOriginal) => {
     ...(await importOriginal<typeof import('../src/services/geoService')>()),
     listFeatures: vi.fn(async () => [kochi]),
     findNearestFeature: vi.fn(async () => null),
-    resolvePlaceInText: vi.fn(async (text: string) =>
-      /kochi/i.test(text) ? { feature: kochi, matchedOn: 'kochi' } : null,
-    ),
   };
 });
 
@@ -330,8 +327,45 @@ describe('the graph', () => {
   it('asks where the user is instead of guessing', async () => {
     const reply = await ask('Where is the nearest fishing zone?', { location: null });
     expect(reply.metadata.clarification?.missing).toBe('location');
-    expect(reply.context).toBeUndefined();
+    // What was asked is kept, so that naming a place is enough of a reply.
+    expect(reply.context).toMatchObject({ location: null, capabilities: ['FIND_PFZ'] });
     expect(ran).toEqual([]);
+  });
+
+  describe('a place it does not know', () => {
+    it.each([
+      ['with GPS on', {}],
+      ['with no position', { location: null }],
+    ])('is asked about, and never swapped for another, %s', async (_name, options) => {
+      const first = await ask('What are the waves near Kochi tomorrow?');
+      ran.length = 0;
+      const reply = await ask('And the waves near Atlantis?', {
+        ...options,
+        conversation: first.context!,
+      });
+      expect(reply.metadata.clarification?.missing).toBe('location');
+      expect(reply.content).toContain('Atlantis');
+      expect(reply.content).not.toMatch(/Kochi/);
+      expect(ran).toEqual([]);
+      expect(reply.context?.location).toBeNull();
+    });
+
+    it('is answered for once a real place is given, keeping what was asked', async () => {
+      const asked = await ask('What are the waves near Atlantis tomorrow?', { location: null });
+      const reply = await ask('Karwar', { location: null, conversation: asked.context! });
+      expect(reply.metadata.understanding?.place).toEqual({
+        source: 'named',
+        label: 'Karwar, Karnataka',
+      });
+      expect(reply.metadata.understanding?.primary).toBe('CHECK_WAVES');
+      expect(reply.metadata.understanding?.timeWindow?.label).toBe('tomorrow');
+    });
+
+    it('asks which part of a long coast, with real places to pick', async () => {
+      const reply = await ask('How is the sea off Lakshadweep?', { locale: 'hi' });
+      expect(reply.metadata.clarification?.options).toContain('Kavaratti');
+      expect(reply.content).toMatch(/[\u0900-\u097f]/);
+    });
   });
 
   it("answers for a place named over the user's own position", async () => {

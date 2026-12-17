@@ -4,6 +4,7 @@ import {
   MAX_MESSAGE_LENGTH,
   SUPPORTED_LOCALES,
   type ChatMessage,
+  type Clarification,
   type CoastalFeature,
   type GeoPoint,
   type ProgressStep,
@@ -31,6 +32,12 @@ import { uiText, type UiKey } from '@/lib/i18n';
 import { PROGRESS_TEXT } from '@/lib/i18nAssistant';
 import type { RankedPfz } from '@/lib/pfzRanking';
 import { isVoiceInputSupported, useVoiceInput } from '@/hooks/useVoiceInput';
+
+/** Places the assistant offered when it had to ask which one was meant. */
+function placeOptions(message: ChatMessage): string[] {
+  const { clarification } = message.metadata as { clarification?: Clarification | null };
+  return clarification?.options ?? [];
+}
 
 type QuickActionId =
   'findZones' | 'goToday' | 'returnShore' | 'nearbyFishers' | 'warnings' | 'restricted';
@@ -418,6 +425,19 @@ export function ChatPanel({
                   }
                   uiLocale={locale}
                 />
+                {message === lastMessage && message.role === 'assistant'
+                  ? placeOptions(message).map((place) => (
+                      <button
+                        key={place}
+                        type="button"
+                        disabled={isSending}
+                        onClick={() => onSend(place)}
+                        className="mr-2 min-h-11 rounded-lg border border-abyss-600 px-3 text-sm text-foam-100 hover:border-signal-teal/60 disabled:opacity-50"
+                      >
+                        {place}
+                      </button>
+                    ))
+                  : null}
                 {message === lastMessage && message.role === 'assistant' && latestTrip ? (
                   <TripCards
                     zones={latestTrip.zones}
