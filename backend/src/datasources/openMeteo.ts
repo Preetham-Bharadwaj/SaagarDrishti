@@ -1,0 +1,370 @@
+import type {
+  GeoPoint,
+  MarineForecast,
+  MarineHour,
+  WeatherForecast,
+  WeatherHour,
+} from '@saagardrishti/shared';
+
+import { cacheGet, cacheGetStale, cacheSet } from './cache';
+import { buildUrl, fetchJson, type FetchOutcome } from './httpClient';
+import { buildSourceRef } from './sourceRegistry';
+import { env } from '../config/env';
+import { roundTo } from '../utils/geo';
+
+/**
+ * Open-Meteo returns parallel arrays keyed by variable name, and genuinely
+ * returns nulls for variables a model does not cover at a given point — see
+ * open-meteo/open-meteo#1364. Every value is therefore treated as nullable all
+ * the way through; a missing swell reading must never become a zero.
+ */
+interface OpenMeteoResponse {
+  latitude: number;
+  longitude: number;
+  timezone?: string;
+  utc_offset_seconds?: number;
+  hourly?: Record<string, Array<number | null> | string[] | undefined>;
+}
+
+function isOpenMeteoResponse(raw: unknown): raw is OpenMeteoResponse {
+  if (typeof raw !== 'object' || raw === null) {
+    return false;
+  }
+  const value = raw as Partial<OpenMeteoResponse>;
+  return typeof value.latitude === 'number' && typeof value.longitude === 'number';
+}
+
+function parseOrThrow(raw: unknown): OpenMeteoResponse {
+  if (!isOpenMeteoResponse(raw)) {
+    throw new Error('Unexpected Open-Meteo response shape');
+  }
+  return raw;
+}
+
+/**
+ * Hourly times as real instants.
+ *
+ * With `timezone=auto` Open-Meteo answers in the point's local time with no
+ * offset on it ("2026-05-20T06:00"). Parsed as they are, such times mean
+ * whatever zone the server runs in, so "tomorrow morning" came out five and a
+ * half hours wrong on a host set to UTC.
+ */
+function times(response: OpenMeteoResponse): string[] {
+  const value = response.hourly?.time;
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const offsetMs = (response.utc_offset_seconds ?? 0) * 1000;
+  return (value as string[]).map((time) => {
+    const local = Date.parse(/Z|[+-]\d\d:\d\d$/.test(time) ? time : `${time}Z`);
+    return Number.isNaN(local) ? time : new Date(local - offsetMs).toISOString();
+  });
+}
+
+function numbersAt(response: OpenMeteoResponse, key: string, index: number): number | null {
+  const series = response.hourly?.[key];
+  if (!Array.isArray(series)) {
+    return null;
+  }
+  const value = series[index];
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function maxOf(values: Array<number | null>): number | null {
+  const present = values.filter((value): value is number => value !== null);
+  return present.length === 0 ? null : roundTo(Math.max(...present), 2);
+}
+
+function meanOf(values: Array<number | null>): number | null {
+  const present = values.filter((value): value is number => value !== null);
+  if (present.length === 0) {
+    return null;
+  }
+  return roundTo(present.reduce((sum, value) => sum + value, 0) / present.length, 2);
+}
+
+function sumOf(values: Array<number | null>): number | null {
+  const present = values.filter((value): value is number => value !== null);
+  return present.length === 0
+    ? null
+    : roundTo(
+        present.reduce((sum, value) => sum + value, 0),
+        2,
+      );
+}
+
+function minOf(values: Array<number | null>): number | null {
+  const present = values.filter((value): value is number => value !== null);
+  return present.length === 0 ? null : roundTo(Math.min(...present), 2);
+}
+
+const MARINE_VARIABLES = [
+  'wave_height',
+  'wave_direction',
+  'wave_period',
+  'wind_wave_height',
+  'swell_wave_height',
+  'swell_wave_period',
+  'sea_surface_temperature',
+  'ocean_current_velocity',
+  'ocean_current_direction',
+].join(',');
+
+const WEATHER_VARIABLES = [
+  'temperature_2m',
+  'wind_speed_10m',
+  'wind_gusts_10m',
+  'wind_direction_10m',
+  'precipitation',
+  'visibility',
+  'weather_code',
+].join(',');
+
+function cacheKey(prefix: string, location: GeoPoint, days: number): string {
+  // Round to ~1 km so nearby requests share a cache entry.
+  return `${prefix}:${location.latitude.toFixed(2)}:${location.longitude.toFixed(2)}:${days}`;
+}
+
+export async function fetchMarineForecast(
+  location: GeoPoint,
+  forecastDays = 3,
+): Promise<FetchOutcome<MarineForecast>> {
+  const url = buildUrl(env.sources.openMeteoMarineUrl, {
+    latitude: roundTo(location.latitude, 4),
+    longitude: roundTo(location.longitude, 4),
+    hourly: MARINE_VARIABLES,
+    timezone: 'auto',
+    forecast_days: forecastDays,
+  });
+
+  return fetchJson<MarineForecast>({
+    sourceId: 'open-meteo-marine',
+    url,
+    cacheKey: cacheKey('om-marine-swell', location, forecastDays),
+    ttlSeconds: 1800,
+    parse: toMarineForecast,
+  });
+}
+
+function toMarineForecast(raw: unknown): MarineForecast {
+  const response = parseOrThrow(raw);
+  const timeline = times(response);
+
+  const hours: MarineHour[] = timeline.map((time, index) => ({
+    time,
+    waveHeightM: numbersAt(response, 'wave_height', index),
+    waveDirectionDeg: numbersAt(response, 'wave_direction', index),
+    wavePeriodS: numbersAt(response, 'wave_period', index),
+    windWaveHeightM: numbersAt(response, 'wind_wave_height', index),
+    swellWaveHeightM: numbersAt(response, 'swell_wave_height', index),
+    swellPeriodS: numbersAt(response, 'swell_wave_period', index),
+    seaSurfaceTemperatureC: numbersAt(response, 'sea_surface_temperature', index),
+    currentVelocityKmh: numbersAt(response, 'ocean_current_velocity', index),
+    currentDirectionDeg: numbersAt(response, 'ocean_current_direction', index),
+  }));
+
+  if (hours.length === 0) {
+    throw new Error('Open-Meteo marine response contained no hourly data');
+  }
+
+  return {
+    location: { latitude: response.latitude, longitude: response.longitude },
+    timezone: response.timezone ?? 'UTC',
+    hours,
+    summary: {
+      maxWaveHeightM: maxOf(hours.map((hour) => hour.waveHeightM)),
+      maxSwellHeightM: maxOf(hours.map((hour) => hour.swellWaveHeightM)),
+      meanSeaSurfaceTemperatureC: meanOf(hours.map((hour) => hour.seaSurfaceTemperatureC)),
+    },
+  };
+}
+
+export async function fetchWeatherForecast(
+  location: GeoPoint,
+  forecastDays = 3,
+): Promise<FetchOutcome<WeatherForecast>> {
+  const url = buildUrl(env.sources.openMeteoForecastUrl, {
+    latitude: roundTo(location.latitude, 4),
+    longitude: roundTo(location.longitude, 4),
+    hourly: WEATHER_VARIABLES,
+    timezone: 'auto',
+    forecast_days: forecastDays,
+  });
+
+  return fetchJson<WeatherForecast>({
+    sourceId: 'open-meteo-forecast',
+    url,
+    cacheKey: cacheKey('om-weather-utc', location, forecastDays),
+    ttlSeconds: 1800,
+    parse: toWeatherForecast,
+  });
+}
+
+function toWeatherForecast(raw: unknown): WeatherForecast {
+  const response = parseOrThrow(raw);
+  const timeline = times(response);
+
+  const hours: WeatherHour[] = timeline.map((time, index) => ({
+    time,
+    temperatureC: numbersAt(response, 'temperature_2m', index),
+    windSpeedKmh: numbersAt(response, 'wind_speed_10m', index),
+    windGustKmh: numbersAt(response, 'wind_gusts_10m', index),
+    windDirectionDeg: numbersAt(response, 'wind_direction_10m', index),
+    precipitationMm: numbersAt(response, 'precipitation', index),
+    visibilityM: numbersAt(response, 'visibility', index),
+    weatherCode: numbersAt(response, 'weather_code', index),
+  }));
+
+  if (hours.length === 0) {
+    throw new Error('Open-Meteo forecast response contained no hourly data');
+  }
+
+  return {
+    location: { latitude: response.latitude, longitude: response.longitude },
+    timezone: response.timezone ?? 'UTC',
+    hours,
+    summary: {
+      maxWindSpeedKmh: maxOf(hours.map((hour) => hour.windSpeedKmh)),
+      maxWindGustKmh: maxOf(hours.map((hour) => hour.windGustKmh)),
+      totalPrecipitationMm: sumOf(hours.map((hour) => hour.precipitationMm)),
+      minVisibilityM: minOf(hours.map((hour) => hour.visibilityM)),
+    },
+  };
+}
+
+/**
+ * Restricts a forecast to the hours inside a window, for "tomorrow" style
+ * questions. Empty when the forecast does not reach that far: returning the
+ * hours it does have would quote today's sea as tomorrow's.
+ */
+export function sliceHours<T extends { time: string }>(
+  hours: T[],
+  fromIso: string,
+  toIso: string,
+): T[] {
+  const from = Date.parse(fromIso);
+  const to = Date.parse(toIso);
+  if (Number.isNaN(from) || Number.isNaN(to)) {
+    return hours;
+  }
+  return hours.filter((hour) => {
+    const t = Date.parse(hour.time);
+    return !Number.isNaN(t) && t >= from && t <= to;
+  });
+}
+
+/** The ~11 km cell a point's forecast is shared by; finer than the wave model. */
+export const forecastCell = (point: GeoPoint): GeoPoint => ({
+  latitude: roundTo(point.latitude, 1),
+  longitude: roundTo(point.longitude, 1),
+});
+
+/**
+ * One kind of forecast for many places, in a single request.
+ *
+ * Open-Meteo takes a list of coordinates, so comparing four routes costs two
+ * requests instead of fifty. Each place is cached on its own: the next boat
+ * along the same water reuses it. The result lines up with `points`; null
+ * means that place could not be read.
+ */
+async function fetchMany<T>(
+  points: readonly GeoPoint[],
+  days: number,
+  feed: {
+    sourceId: 'open-meteo-marine' | 'open-meteo-forecast';
+    url: string;
+    variables: string;
+    parse: (raw: unknown) => T;
+  },
+): Promise<Array<FetchOutcome<T>>> {
+  const cells = points.map(forecastCell);
+  const keyOf = (cell: GeoPoint): string => cacheKey(`${feed.sourceId}-route`, cell, days);
+  const wanted = new Map(cells.map((cell) => [keyOf(cell), cell]));
+  const read = new Map<string, FetchOutcome<T>>();
+
+  await Promise.all(
+    [...wanted.keys()].map(async (key) => {
+      const hit = await cacheGet<T>(key);
+      if (hit) {
+        read.set(key, {
+          ok: true,
+          value: hit.value,
+          source: buildSourceRef({
+            id: feed.sourceId,
+            status: 'live',
+            retrievedAt: hit.fetchedAt,
+          }),
+        });
+      }
+    }),
+  );
+  const missing = [...wanted].filter(([key]) => !read.has(key));
+  if (missing.length > 0) {
+    const outcome = await fetchJson<T[]>({
+      sourceId: feed.sourceId,
+      url: buildUrl(feed.url, {
+        latitude: missing.map(([, cell]) => cell.latitude).join(','),
+        longitude: missing.map(([, cell]) => cell.longitude).join(','),
+        hourly: feed.variables,
+        timezone: 'GMT',
+        forecast_days: days,
+      }),
+      parse: (raw) => {
+        // One place comes back as an object, several as a list.
+        const list = (Array.isArray(raw) ? raw : [raw]).map(feed.parse);
+        if (list.length !== missing.length) {
+          throw new Error('Open-Meteo answered for a different number of places');
+        }
+        return list;
+      },
+    });
+    await Promise.all(
+      missing.map(async ([key], index) => {
+        if (outcome.ok) {
+          const value = outcome.value[index] as T;
+          read.set(key, { ok: true, value, source: outcome.source });
+          await cacheSet(key, feed.sourceId, value, 1800);
+          return;
+        }
+        const old = await cacheGetStale<T>(key);
+        read.set(
+          key,
+          old
+            ? {
+                ok: true,
+                value: old.value,
+                source: buildSourceRef({
+                  id: feed.sourceId,
+                  status: 'cached',
+                  retrievedAt: old.fetchedAt,
+                }),
+              }
+            : outcome,
+        );
+      }),
+    );
+  }
+  return cells.map((cell) => read.get(keyOf(cell)) as FetchOutcome<T>);
+}
+
+export const fetchMarineForecasts = (
+  points: readonly GeoPoint[],
+  days: number,
+): Promise<Array<FetchOutcome<MarineForecast>>> =>
+  fetchMany(points, days, {
+    sourceId: 'open-meteo-marine',
+    url: env.sources.openMeteoMarineUrl,
+    variables: MARINE_VARIABLES,
+    parse: toMarineForecast,
+  });
+
+export const fetchWeatherForecasts = (
+  points: readonly GeoPoint[],
+  days: number,
+): Promise<Array<FetchOutcome<WeatherForecast>>> =>
+  fetchMany(points, days, {
+    sourceId: 'open-meteo-forecast',
+    url: env.sources.openMeteoForecastUrl,
+    variables: WEATHER_VARIABLES,
+    parse: toWeatherForecast,
+  });

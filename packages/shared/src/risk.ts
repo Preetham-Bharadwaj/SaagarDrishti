@@ -65,6 +65,8 @@ export interface GeofenceReport {
   checks: ZoneCheck[];
   /** True when the point is outside Indian EEZ or inside a restricted area. */
   requiresAttention: boolean;
+  /** False when no real international boundary is in the data, so none can be near. */
+  internationalBoundaryLoaded?: boolean;
 }
 
 // --- Routing ----------------------------------------------------------------

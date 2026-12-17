@@ -1,0 +1,440 @@
+import {
+  SAFETY_DISCLAIMER,
+  SAFETY_DISCLAIMER_TEXT,
+  SAFETY_RULES,
+  emergencyText,
+  soundsLikeEmergency,
+  type AgentFindings,
+  type AssistantMetadata,
+  type Capability,
+  type ChatClientContext,
+  type ConversationTurn,
+  type Evidence,
+  type GeoPoint,
+  type MapDirectives,
+  type MapLayerPayload,
+  type MonitoringEvidence,
+  type QueryUnderstanding,
+  type SourceRef,
+} from '@saagardrishti/shared';
+
+import { claimsFor, collectEvidence } from '../agents/responseAgent';
+import { windowFor } from '../agents/types';
+import { env } from '../config/env';
+import { mergeSourceRefs } from '../datasources';
+import { detectLanguage, requestedLanguage } from '../llm/language';
+import { localText } from '../llm/localText';
+import { planWithRules, type QueryPlan } from '../llm/planner';
+import { withResults } from '../orchestrator/executionPlan';
+import { getGraph, MAX_GRAPH_STEPS, type ProgressListener } from '../orchestrator/graph';
+import type { GraphStateType } from '../orchestrator/state';
+import { logger } from '../utils/logger';
+import {
+  emptyContext,
+  matchShownZone,
+  type ConversationContext,
+  type ShownZone,
+} from './conversationContext';
+import { compareCrowding } from './zoneComparison';
+import { listZoneGeometries } from './zoneService';
+
+/**
+ * The seam the chat layer talks to.
+ *
+ * Phase 1 shipped a rule-based stub behind this interface; Phase 2 onward it is
+ * backed by the LangGraph multi-agent graph. Nothing above this file changed
+ * when that swap happened, which is the point of the interface.
+ */
+export interface OrchestratorInput {
+  content: string;
+  location: GeoPoint | null;
+  locale: string;
+  history?: ConversationTurn[];
+  viewerId?: string | null;
+  client?: ChatClientContext;
+  /** This conversation's memory. Omitted means none. */
+  conversation?: ConversationContext;
+  /** The last check of the user's own safety watch, if one is running. */
+  monitoring?: MonitoringEvidence;
+  onProgress?: ProgressListener;
+}
+
+export interface OrchestratorResult {
+  content: string;
+  metadata: AssistantMetadata;
+  /** What the conversation should remember; absent when nothing changed. */
+  context?: ConversationContext;
+}
+
+export interface Orchestrator {
+  handle(input: OrchestratorInput): Promise<OrchestratorResult>;
+}
+
+/** Assembles the map payload from whatever the agents actually found. */
+export async function buildLayers(
+  findings: Awaited<ReturnType<typeof getGraph>> extends never ? never : Record<string, unknown>,
+  location: GeoPoint | null,
+): Promise<MapLayerPayload> {
+  const typed = findings as {
+    pfz?: MapLayerPayload['pfz'];
+    alerts?: MapLayerPayload['alerts'];
+    cyclones?: MapLayerPayload['cyclones'];
+    route?: MapLayerPayload['route'];
+    routeAssessment?: MapLayerPayload['routeAssessment'];
+    geofence?: { checks: Array<{ zone: { id: string; name: string; kind: string } }> };
+    community?: AgentFindings['community'];
+  };
+
+  let zones: MapLayerPayload['zones'] = [];
+  const zoneIds = new Set((typed.geofence?.checks ?? []).map((check) => check.zone.id));
+
+  if (zoneIds.size > 0) {
+    try {
+      const geometries = await listZoneGeometries();
+      zones = geometries
+        .filter((geometry) => zoneIds.has(geometry.id))
+        .map((geometry) => ({
+          id: geometry.id,
+          name: geometry.name,
+          kind: geometry.kind,
+          rings: geometry.rings,
+        }));
+    } catch (error) {
+      logger.debug({ err: error }, 'Could not attach zone outlines to the answer');
+    }
+  }
+
+  return {
+    focus: location,
+    pfz: typed.pfz ?? [],
+    alerts: typed.alerts ?? [],
+    cyclones: typed.cyclones ?? [],
+    route: typed.route ?? null,
+    routeAssessment: typed.routeAssessment ?? null,
+    zones,
+    // Only what the map draws: the per-zone comparison stays in the findings.
+    community: typed.community
+      ? {
+          reports: typed.community.reports,
+          activity: typed.community.activity,
+          evidence: typed.community.evidence,
+        }
+      : null,
+  };
+}
+
+/** Map layers that show what a question was about. */
+const LAYERS_FOR: Readonly<Partial<Record<Capability, readonly string[]>>> = {
+  ANALYZE_SST: ['sst'],
+  ANALYZE_CHLOROPHYLL: ['chlorophyll'],
+  CHECK_WAVES: ['waves'],
+  CHECK_BOUNDARY: ['zones'],
+  RETURN_TO_SHORE: ['features'],
+};
+
+/**
+ * What the map should do with this answer. Every id is one of this answer's
+ * own advisories and every point one the agents retrieved.
+ */
+export function buildDirectives(
+  plan: QueryPlan,
+  findings: AgentFindings,
+  layers: MapLayerPayload,
+  shownZone: ShownZone | null,
+): MapDirectives {
+  const pfz = findings.pfz ?? [];
+  const ranking = findings.zoneRanking ?? [];
+  const asked = shownZone ? matchShownZone(shownZone, pfz) : null;
+  const fewest = plan.capabilities.includes('FIND_LESS_CROWDED_PFZ')
+    ? compareCrowding(findings.community?.aroundPfz ?? [])
+    : null;
+  const selectedPfzId =
+    asked?.id ??
+    (fewest?.kind === 'fewest' ? fewest.pfzId : null) ??
+    ranking.find((zone) => zone.recommended)?.id ??
+    null;
+
+  const wanted = new Set<string>(
+    plan.capabilities.flatMap((capability) => LAYERS_FOR[capability] ?? []),
+  );
+  if (pfz.length > 0) wanted.add('pfz');
+  if (layers.route) wanted.add('route');
+  if (layers.cyclones.length > 0) wanted.add('cyclones');
+  if (layers.alerts.length > 0) wanted.add('alerts');
+  if (layers.zones.length > 0) wanted.add('zones');
+  if (layers.community) wanted.add('community');
+
+  return {
+    highlightPfzIds: ranking.map((zone) => zone.id),
+    selectedPfzId: pfz.some((advisory) => advisory.id === selectedPfzId) ? selectedPfzId : null,
+    layers: [...wanted],
+    focus: asked?.nearestPoint ?? layers.focus,
+  };
+}
+
+/** Sources whose facts hold for the window asked about, not for "now". */
+const isForecast = (sourceId: string): boolean => sourceId.startsWith('open-meteo');
+
+/** Adds when, where and from whom to each fact, from the source that gave it. */
+export function attachProvenance(
+  evidence: Evidence[],
+  sources: SourceRef[],
+  window: { fromIso: string; toIso: string },
+  location: GeoPoint | null,
+): Evidence[] {
+  const byId = new Map(sources.map((source) => [source.id, source]));
+  const round = (value: number): number => Math.round(value * 100) / 100;
+  return evidence.map((item) => {
+    const source = byId.get(item.sourceId);
+    const forecast = isForecast(item.sourceId);
+    return {
+      ...item,
+      provenance: {
+        provider: source?.name ?? null,
+        availability: source?.status ?? null,
+        retrievedAt: source?.retrievedAt ?? null,
+        ageSeconds: source?.ageSeconds ?? null,
+        validFrom: forecast ? window.fromIso : null,
+        validTo: forecast ? window.toIso : null,
+        coverage: location
+          ? { latitude: round(location.latitude), longitude: round(location.longitude) }
+          : null,
+        limitation: source?.note ?? null,
+      },
+    };
+  });
+}
+
+/** What this conversation should remember after this turn. */
+export function nextContext(
+  previous: ConversationContext,
+  turn: {
+    plan: QueryPlan;
+    question: string;
+    location: GeoPoint | null;
+    placeSource: QueryUnderstanding['place']['source'];
+    placeLabel: string | null;
+    client: ChatClientContext;
+    findings: AgentFindings;
+    selectedPfzId: string | null;
+    evidenceIds: string[];
+    now?: Date;
+  },
+): ConversationContext {
+  const { plan, findings, client } = turn;
+  const now = (turn.now ?? new Date()).toISOString();
+
+  let { location } = previous;
+  if (turn.location && turn.placeSource !== 'previous' && turn.placeSource !== 'none') {
+    location = {
+      point: turn.location,
+      source: turn.placeSource,
+      label: turn.placeSource === 'manual' ? (client.harbourName ?? null) : turn.placeLabel,
+      // When the fix was taken, not when the question was asked.
+      at: turn.placeSource === 'gps' ? (client.locatedAt ?? now) : now,
+      accuracyM: turn.placeSource === 'gps' ? (client.accuracyM ?? null) : null,
+    };
+  }
+
+  const zones = (findings.zoneRanking ?? []).flatMap(({ id, rank }) => {
+    const advisory = findings.pfz?.find((candidate) => candidate.id === id);
+    return advisory?.nearestPoint
+      ? [{ id, rank, point: advisory.nearestPoint, advisoryDate: advisory.advisoryDate }]
+      : [];
+  });
+
+  const { route } = findings;
+  const toZone = route !== undefined && route !== null && !plan.destinationHint && zones.length > 0;
+  return {
+    location,
+    mode: client.mode ?? previous.mode,
+    language: requestedLanguage(turn.question) ?? previous.language,
+    capabilities: plan.capabilities.slice(0, 8),
+    timeframe: plan.timeframe,
+    window: plan.window,
+    // An answer that was not about zones leaves the earlier list standing, so
+    // "the first one" still means something after a question about waves.
+    zones: zones.length > 0 ? zones.slice(0, 6) : previous.zones,
+    selectedZoneId: zones.length > 0 ? turn.selectedPfzId : previous.selectedZoneId,
+    route: route
+      ? {
+          // "fishing zone 2" is a number in this answer, not a place to look up.
+          destinationName: toZone ? null : route.destinationName,
+          zoneId: toZone ? turn.selectedPfzId : null,
+        }
+      : previous.route,
+    warningIds: (findings.alerts ?? []).slice(0, 10).map((alert) => alert.id),
+    evidenceIds: turn.evidenceIds.slice(0, 60),
+  };
+}
+
+const NO_ANSWER =
+  'No marine data could be retrieved for that question right now. Please try again shortly, or check the official IMD bulletin.';
+
+/** The reply when the graph itself broke: no data, and no hint of an all-clear. */
+function failedAnswer(locale: string): OrchestratorResult {
+  const disclaimer = SAFETY_DISCLAIMER_TEXT[locale] ?? SAFETY_DISCLAIMER;
+  return {
+    content: `${localText(locale, 'warningsUnverified')}\n\n${NO_ANSWER}\n⚠ ${disclaimer}`,
+    metadata: {
+      phase: 6,
+      locale,
+      detectedLanguage: null,
+      plannedAgents: [],
+      trace: [],
+      evidence: [],
+      sources: [],
+      risk: null,
+      assumedLocation: null,
+      layers: null,
+      llm: { provider: 'rule-based', model: null, fallbackReason: 'the planner failed' },
+      partial: true,
+    },
+  };
+}
+
+/**
+ * The reply to someone in danger: fixed rescue guidance and nothing else. It
+ * goes out before any planning, data or model, because each of those takes
+ * seconds and can fail.
+ */
+function emergencyAnswer(input: OrchestratorInput): OrchestratorResult {
+  const measured = input.client?.locationSource !== 'manual';
+  const age = Date.now() - Date.parse(input.client?.locatedAt ?? '');
+  // An old fix would send the rescue to the wrong place.
+  const position =
+    measured && age <= SAFETY_RULES.positionMaxAgeMs ? (input.location ?? null) : null;
+  const { locale } = detectLanguage(input.content, input.locale, input.client?.languageChosen);
+  const failed = failedAnswer(locale);
+  return {
+    content: emergencyText(locale, position),
+    metadata: {
+      ...failed.metadata,
+      llm: { provider: 'rule-based', model: null },
+      partial: false,
+      emergency: true,
+    },
+  };
+}
+
+export const graphOrchestrator: Orchestrator = {
+  async handle(input: OrchestratorInput): Promise<OrchestratorResult> {
+    if (soundsLikeEmergency(input.content)) {
+      return emergencyAnswer(input);
+    }
+    const startedAt = Date.now();
+    const conversation = input.conversation ?? emptyContext();
+    // A position with no stated source came from a device; a source with no
+    // position says nothing.
+    const { locationSource, ...rest } = input.client ?? {};
+    const client: ChatClientContext = input.location
+      ? { ...rest, locationSource: locationSource ?? 'gps' }
+      : rest;
+
+    let result: GraphStateType;
+    try {
+      result = await getGraph().invoke(
+        {
+          question: input.content,
+          location: input.location,
+          sessionLocale: input.locale,
+          locale: input.locale,
+          history: input.history ?? [],
+          viewerId: input.viewerId ?? null,
+          client,
+          conversation,
+          ...(input.monitoring ? { findings: { monitoring: input.monitoring } } : {}),
+          deadlineAt: startedAt + env.chat.deadlineMs,
+        },
+        { recursionLimit: MAX_GRAPH_STEPS, configurable: { onProgress: input.onProgress } },
+      );
+    } catch (error) {
+      // Nothing inside the graph should throw. If it does, say nothing was
+      // found rather than lose the fisherman's question to a 500.
+      logger.error({ err: error }, 'The agent graph failed');
+      return failedAnswer(input.locale);
+    }
+
+    const findings = result.findings ?? {};
+    const trace = result.trace ?? [];
+    const plan = result.plan ?? planWithRules(input.content);
+    const window = windowFor(plan);
+    // Prefer the graph's own `location`: when the browser gave no position,
+    // `resolveLocationNode` may have resolved one from a place named in the
+    // question, and the map must centre on THAT, not stay with a null input.
+    const effectiveLocation = result.location ?? input.location;
+    const layers = await buildLayers(findings as Record<string, unknown>, effectiveLocation);
+    const directives = buildDirectives(plan, findings, layers, result.shownZone);
+    const sources = mergeSourceRefs(result.sources ?? []);
+    const evidence = attachProvenance(
+      collectEvidence(findings, result.evidence ?? []),
+      sources,
+      window,
+      effectiveLocation,
+    );
+    const [primary = 'GENERAL_MARINE_QUERY', ...secondary] = plan.capabilities;
+
+    const metadata: AssistantMetadata = {
+      phase: 6,
+      locale: result.locale ?? input.locale,
+      detectedLanguage: result.detectedLanguage ?? null,
+      plannedAgents: result.clarification ? [] : plan.agents,
+      trace,
+      evidence,
+      sources,
+      risk: findings.risk ?? null,
+      assumedLocation: result.assumedPlace ?? null,
+      layers,
+      llm: {
+        provider: result.usedModel && result.llmProvider ? result.llmProvider : 'rule-based',
+        model: result.usedModel ? (result.llmModel ?? null) : null,
+        ...(result.fallbackReason ? { fallbackReason: result.fallbackReason } : {}),
+      },
+      partial: trace.some((entry) => entry.status === 'degraded' || entry.status === 'failed'),
+      understanding: {
+        language: result.locale,
+        primary,
+        secondary,
+        timeWindow: window,
+        place: {
+          source: result.placeSource,
+          label: result.assumedPlace ?? client.harbourName ?? null,
+        },
+        zoneReference: plan.zoneReference,
+        inherited: [...new Set(result.inherited)],
+        understoodBy: plan.planner,
+      },
+      ...(result.clarification ? { clarification: result.clarification } : {}),
+      execution: {
+        tasks: withResults(result.tasks, result.taskResults),
+        totalMs: Date.now() - startedAt,
+        modelCalls: result.modelCalls,
+      },
+      ...(result.safety ? { safety: result.safety } : {}),
+      // A clarifying question is no reason to move the map.
+      ...(result.clarification ? {} : { map: directives }),
+      claims: result.brief ? claimsFor(result.brief, evidence) : [],
+    };
+
+    return {
+      content: result.answer && result.answer.trim().length > 0 ? result.answer : NO_ANSWER,
+      metadata,
+      // A question back to the user changes nothing that was established.
+      ...(result.clarification
+        ? {}
+        : {
+            context: nextContext(conversation, {
+              plan,
+              question: input.content,
+              location: effectiveLocation,
+              placeSource: result.placeSource,
+              placeLabel: result.assumedPlace,
+              client,
+              findings,
+              selectedPfzId: directives.selectedPfzId,
+              evidenceIds: evidence.map((item) => item.id),
+            }),
+          }),
+    };
+  },
+};

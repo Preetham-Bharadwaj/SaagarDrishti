@@ -1,5 +1,6 @@
 import type { MarineAlert } from './alerts';
 import type { ChatMessage } from './chat';
+import type { CommunityFindings, CommunityLayer } from './community';
 import type { CoastalFeature } from './geo';
 import type { GeoPoint } from './geo';
 import type {
@@ -12,7 +13,17 @@ import type {
   TideReading,
   WeatherForecast,
 } from './marine';
+import type {
+  AnswerClaim,
+  Clarification,
+  ExecutionReport,
+  MapDirectives,
+  QueryUnderstanding,
+  SafetyReport,
+} from './planning';
 import type { GeofenceReport, RiskAssessment, RoutePlan } from './risk';
+import type { DepartureChoice, RouteAssessment } from './routing';
+import type { MonitoringEvidence } from './safety';
 import type { AgentName, AgentTrace, Evidence, SourceRef } from './sources';
 
 /** Everything the frontend needs to draw the answer on the map. */
@@ -22,8 +33,15 @@ export interface MapLayerPayload {
   alerts: MarineAlert[];
   cyclones: CycloneTrack[];
   route: RoutePlan | null;
+  /** Every option compared for `route`. Absent in answers stored before it existed. */
+  routeAssessment?: RouteAssessment | null;
   /** Zone boundaries relevant to the answer, as GeoJSON-ready rings. */
   zones: Array<{ id: string; name: string; kind: string; rings: number[][][] }>;
+  /**
+   * User-reported observations and approximate shared activity. Optional so
+   * answers stored before Community Insights still read correctly.
+   */
+  community?: CommunityLayer | null;
 }
 
 /** Stored verbatim in `chat_messages.metadata` and rendered by the UI. */
@@ -43,14 +61,32 @@ export interface AssistantMetadata {
    */
   assumedLocation: string | null;
   layers: MapLayerPayload | null;
+  /** Fixed rescue guidance, sent without any planning. */
+  emergency?: boolean;
   llm: {
-    provider: 'gemini' | 'rule-based';
+    provider: 'gemini' | 'groq' | 'rule-based';
     model: string | null;
-    /** Set when Gemini was configured but the call failed and rules took over. */
+    /** Set when a model was configured but every call failed and rules took over. */
     fallbackReason?: string;
   };
   /** True when any agent ran degraded, so the UI can flag partial answers. */
   partial: boolean;
+  // --- Optional: absent on answers stored before multi-agent planning ---
+  understanding?: QueryUnderstanding;
+  clarification?: Clarification | null;
+  execution?: ExecutionReport;
+  safety?: SafetyReport;
+  map?: MapDirectives;
+  claims?: AnswerClaim[];
+}
+
+/** One zone's place in SaagarDrishti's own ordering. INCOIS does not rank. */
+export interface ZoneRankFact {
+  id: string;
+  rank: number;
+  recommended: boolean;
+  /** Modelled from nearby harbours. Never a boat count. */
+  estimatedPressure: 'low' | 'medium' | 'high';
 }
 
 /** Structured results an agent can contribute to the shared graph state. */
@@ -60,6 +96,8 @@ export interface AgentFindings {
   bulletins?: MarineBulletin[];
   cyclones?: CycloneTrack[];
   pfz?: PfzAdvisory[];
+  /** `pfz` in the order it is numbered, with the factors behind the order. */
+  zoneRanking?: ZoneRankFact[];
   ocean?: OceanSnapshot;
   /** A spread of sampled points, for a "which regions/areas..." question. */
   oceanSurvey?: OceanField;
@@ -68,8 +106,20 @@ export interface AgentFindings {
   alerts?: MarineAlert[];
   risk?: RiskAssessment;
   route?: RoutePlan;
+  /** The calmer option, when the user asked to compare routes. */
+  alternativeRoute?: RoutePlan;
+  /** Every option compared, with what rules each in or out. */
+  routeAssessment?: RouteAssessment;
+  /** Set instead of a route when the user is inland and must pick a harbour. */
+  departureChoices?: DepartureChoice[];
+  /** Whether the official alert feed had actually been read recently. */
+  alertFeed?: { status: 'checked' | 'stale' | 'unavailable'; checkedAt: string | null };
   /** Harbours near the user, for "where is the nearest shelter" questions. */
   nearbyHarbours?: CoastalFeature[];
+  /** The last check of the user's running safety watch. Decided without a model. */
+  monitoring?: MonitoringEvidence;
+  /** User-reported, unverified; never an input to the hazard rating. */
+  community?: CommunityFindings;
 }
 
 export interface ConversationTurn {

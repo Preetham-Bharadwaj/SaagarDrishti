@@ -1,4 +1,5 @@
 import type { GeoPoint, Position } from './geo';
+import type { RiskLevel } from './risk';
 
 // --- Weather / marine conditions -------------------------------------------
 
@@ -10,6 +11,8 @@ export interface MarineHour {
   wavePeriodS: number | null;
   windWaveHeightM: number | null;
   swellWaveHeightM: number | null;
+  /** Seconds between swell crests. Absent on forecasts cached before it was read. */
+  swellPeriodS?: number | null;
   seaSurfaceTemperatureC: number | null;
   currentVelocityKmh: number | null;
   currentDirectionDeg: number | null;
@@ -66,6 +69,8 @@ export interface CycloneTrack {
   forecast: CycloneFix[];
   /** Distance from the user's position to the nearest fix, when a position is known. */
   nearestDistanceKm: number | null;
+  /** Which feed reported it ('imd-cyclone', or 'gdacs-cyclone' as fallback). */
+  sourceId?: string;
 }
 
 // --- Official bulletins (IMD) ----------------------------------------------
@@ -105,6 +110,19 @@ export interface PfzAdvisory {
    * only ever reflects a real PostGIS containment/distance check.
    */
   geofenceWarning: string | null;
+  /** Conditions at the zone itself, when an answer compared zones. */
+  conditions?: ZoneConditions;
+}
+
+/** Forecast for a fishing zone's own water, not for where the user is. */
+export interface ZoneConditions {
+  windowLabel: string;
+  maxWaveHeightM: number | null;
+  maxWindKmh: number | null;
+  /** Worst of waves and wind; `unknown` when neither could be read. */
+  level: RiskLevel;
+  /** Headline of an official alert whose area covers the zone. */
+  officialWarning: string | null;
 }
 
 // --- Ocean fields (sampled overlays) ---------------------------------------

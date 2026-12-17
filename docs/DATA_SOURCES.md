@@ -57,6 +57,29 @@ models say.
 > 1 = red … 4 = green. This project does not currently read either colour
 > field; if you add one, check which convention that endpoint uses.
 
+**Access needs IMD-issued credentials.** Every endpoint answers `401
+Unauthorized` without both `IMD_API_KEY` (sent as `x-api-key`) and
+`IMD_AUTH_TOKEN` (a bearer JWT). IMD issues these on request: apply through
+the API reference page above (contact details are on it), and set both in
+`backend/.env`. Never use keys found in public repositories: they belong to
+whoever registered them and are revoked without notice, so the feed would fail
+silently at sea. Until real credentials are set, the dashboard honestly shows
+these three sources as `unavailable`.
+
+### GDACS — cyclone fallback when IMD is unavailable
+
+- Feed: `https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=TC`
+- Public, no key. Run by the UN and the European Commission; aggregates JTWC
+  and RSMC advisories. `backend/src/datasources/gdacs.ts`.
+
+Used only when the IMD cyclone feed fails or is unconfigured
+(`fetchCyclonesWithFallback`). Keeps current systems inside the North Indian
+Ocean box (30–100° E, 10° S–32° N). The event list carries the latest position
+only, with no forecast track. Answers name it ("GDACS (UN/EU) reports …"),
+never as IMD. `HTTP 204 No Content` means no cyclone in the window and is
+reported as "no active systems", not as a failure. Bulletins and port warnings
+have no public equivalent, so they stay `unavailable` without IMD credentials.
+
 ### NDMA SACHET — official disaster alerts (CAP 1.2)
 
 - Feed: `https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml`
@@ -67,6 +90,16 @@ CAP documents for severity, timing and the affected polygon. Severity is taken
 from CAP; where it cannot be read it stays `unknown` rather than being guessed
 from a headline, because guessing low on a real warning is the failure that
 costs lives.
+
+**Many SACHET alerts name districts and carry no polygon.** The safety watch
+then matches them by state and shows them as text. It never draws an area the
+issuer did not publish.
+
+### Lightning
+
+No free, verified live lightning feed was found for Indian waters. The safety
+watch uses only the thunderstorm codes in the Open-Meteo forecast and says in
+every result that there is no live lightning data.
 
 ---
 
@@ -137,7 +170,7 @@ TIDE_API_KEY=<your key>
 Unset (the default), the Ocean Data Agent reports tide as **explicitly
 unavailable**, with the reason, in every answer where it would otherwise be
 relevant — never silently dropped. To add a real source, verify it yourself,
-then implement the actual request in `apps/api/src/datasources/tide.ts` (the
+then implement the actual request in `backend/src/datasources/tide.ts` (the
 env vars and the `TideReading` shape are already wired through to the agent
 and the answer text; only the request itself needs writing).
 
@@ -148,7 +181,10 @@ and the answer text; only the request itself needs writing).
 ### Coastline — real data
 
 Loaded from Natural Earth 1:50m via the `world-atlas` npm package
-(`npm run db:seed:geo`). This is genuine coastline data and is what the Route
+(`npm run db:seed:geo`). It is several kilometres out in places, so
+routes keep 2.5 km off it where they can, and the last stretch into a harbour
+that it draws as land is left unchecked and reported as such. This is genuine
+coastline data and is what the Route
 Agent uses to keep a planned track off the shore.
 
 ### Maritime zones — DERIVED APPROXIMATIONS, NOT LEGAL BOUNDARIES
@@ -167,11 +203,12 @@ evidence, as a dashed outline on the map, and as a caveat in the answer.
 **The India–Sri Lanka IMBL is not shipped.** The Palk Bay boundary is where a
 wrong line has real consequences for Tamil Nadu fishermen, and no authoritative
 geometry was available to this build. The platform says nothing about it rather
-than drawing a guess.
+than drawing a guess. The safety watch says in every result at sea that it
+cannot warn about crossing it. No restricted area is shipped either.
 
 ### Loading authoritative boundaries
 
-Drop GeoJSON into `apps/api/data/zones/` and re-run `npm run db:seed:geo`.
+Drop GeoJSON into `backend/data/zones/` and re-run `npm run db:seed:geo`.
 Anything found there is loaded with `official = true`, replaces the derived
 equivalent, and stops being labelled approximate.
 
@@ -186,6 +223,8 @@ equivalent, and stops being labelled approximate.
         "kind": "eez", // see below for valid kinds
         "authority": "Ministry of External Affairs",
         "description": "Official EEZ boundary",
+        // Optional, shown to the user with a boundary warning:
+        // "source", "version", "updated", "restrictions", "usage"
       },
       "geometry": { "type": "MultiPolygon", "coordinates": [] },
     },

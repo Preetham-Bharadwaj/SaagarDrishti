@@ -5,7 +5,7 @@
 A conversational, multi-agent system that gives fishermen and marine
 stakeholders real-time, explainable, source-attributed marine intelligence:
 fishing zones, weather and sea state, official warnings, maritime boundaries,
-hazard assessment and safe-route planning — in their own language.
+hazard assessment and sea-route comparison — in their own language.
 
 All five roadmap phases are implemented.
 
@@ -31,8 +31,8 @@ were verified and which were not.
 | 1 — Setup & Foundation         | Monorepo, Next.js frontend, Node + TypeScript API, PostgreSQL + PostGIS, chat UI + map                         | Done   |
 | 2 — Core Agents (MVP)          | Weather Agent, PFZ Agent, language detection, multilingual replies, end-to-end LangGraph flow                  | Done   |
 | 3 — Geospatial & Risk          | GIS & Risk Agent (geofencing, hazard scoring), Ocean Data Agent, real-time alerts, evidence and source display | Done   |
-| 4 — Route & Advanced Reasoning | Route Agent (A* safe navigation), multi-agent collaboration, interactive map layers, dashboard and history     | Done   |
-| 5 — Polish & Deploy            | Caching, rate limiting, 57 automated tests, deployment configs, documentation                                  | Done   |
+| 4 — Route & Advanced Reasoning | Route Agent (A* route comparison), multi-agent collaboration, interactive map layers, dashboard and history    | Done   |
+| 5 — Polish & Deploy            | Caching, rate limiting, automated tests, deployment configs, documentation                                     | Done   |
 
 ---
 
@@ -44,43 +44,69 @@ were verified and which were not.
 | **Weather**    | Waves, swell, wind, rain, visibility, cyclone tracks, official bulletins | Open-Meteo Marine + Forecast, IMD   |
 | **Ocean Data** | Sea surface temperature, thermal fronts, chlorophyll-a                   | Open-Meteo Marine, INCOIS ERDDAP    |
 | **GIS & Risk** | Geofencing against maritime zones, conservative hazard scoring           | PostGIS, NDMA SACHET                |
-| **Route**      | A* sea route avoiding land and restricted areas, graded by sea state     | PostGIS + Natural Earth, Open-Meteo |
+| **Route**      | Compares checked sea paths and harbours by forecast along the way        | PostGIS + Natural Earth, Open-Meteo |
 | **Response**   | Builds a deterministic brief, then renders it in the user's language     | —                                   |
 
-Orchestrated by LangGraph.js with Gemini for planning and language.
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the graph.
+Orchestrated by LangGraph.js, with Gemini (primary) or Groq (alternative) for
+planning and language. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the graph.
+
+---
+
+## Technology stack
+
+| Component             | Choice                         | Where                                   |
+| --------------------- | ------------------------------ | --------------------------------------- |
+| Frontend              | Next.js + Tailwind CSS         | `frontend/`                             |
+| Backend               | Node.js + Express + TypeScript | `backend/`                              |
+| AI framework          | LangGraph.js                   | `backend/src/orchestrator/graph.ts`     |
+| Primary LLM           | Gemini free tier               | `backend/src/llm/providers.ts`          |
+| Alternative LLM       | Groq free tier                 | `backend/src/llm/providers.ts`          |
+| Database              | PostgreSQL + PostGIS           | `backend/migrations/`                   |
+| Cloud database        | Supabase Free (optional)       | `DATABASE_URL` in `backend/.env`        |
+| Geospatial processing | Turf.js (+ PostGIS for zones)  | `backend/src/utils/geo.ts`, `services/` |
+| Interactive map       | Leaflet + OpenStreetMap        | `frontend/src/components/MarineMap.tsx` |
+| Testing               | Vitest + Supertest             | `backend/tests/`                        |
+
+PostgreSQL runs as a normal local install or on Supabase.
 
 ---
 
 ## Prerequisites
 
 - **Node.js 20.9+** (22 LTS recommended) and npm 10+
-- **Docker** (for PostgreSQL + PostGIS)
+- **PostgreSQL 16 + PostGIS**, installed locally, **or** a free Supabase project
 
-A Gemini API key is **optional** — see "Running without an API key" below.
+Gemini and Groq keys are **optional** — see "Running without an API key" below.
+Full Windows instructions: [`docs/SETUP.md`](docs/SETUP.md).
 
 ---
 
 ## Quick start
 
-```bash
-# 1. install everything (one install covers all workspaces)
+Two terminals, one for each side.
+
+**Backend**
+
+```powershell
+cd backend
 npm install
-
-# 2. create your environment file
-cp .env.example .env
-
-# 3. start PostgreSQL + PostGIS (host port 5433)
-npm run db:up
-
-# 4. create the schema and load reference data
-npm run db:migrate     # schema
-npm run db:seed        # 30 coastal reference points
-npm run db:seed:geo    # Natural Earth coastline + maritime zones (takes ~1 min)
-
-# 5. run the API and the web app together
-npm run dev
+copy .env.example .env      # then set DATABASE_URL (and optional AI keys)
+npm run db:migrate          # schema
+npm run db:seed             # 30 coastal reference points
+npm run db:seed:geo         # Natural Earth coastline + maritime zones (~1 min)
+npm run dev                 # http://localhost:4000
 ```
+
+**Frontend**
+
+```powershell
+cd frontend
+npm install
+copy .env.example .env.local
+npm run dev                 # http://localhost:3000
+```
+
+Or run both from the repository root with `npm install` then `npm run dev`.
 
 - Web app: <http://localhost:3000>
 - Operations dashboard: <http://localhost:3000/dashboard>
@@ -92,7 +118,7 @@ Try asking:
 - _"Is it safe to go fishing tomorrow near Chennai?"_
 - _"Where are the nearest fishing harbours?"_
 - _"Plan a route to Kochi"_
-- _"मौसम कैसा है"_ (needs a Gemini key to answer in Hindi)
+- _"मौसम कैसा है"_ (needs a Gemini or Groq key to answer in Hindi)
 
 Click **Use my location** first — most agents need a position.
 
@@ -100,7 +126,7 @@ Click **Use my location** first — most agents need a position.
 
 ## Running without an API key
 
-The platform is fully functional with no `GEMINI_API_KEY`:
+The platform is fully functional with no `GEMINI_API_KEY` or `GROQ_API_KEY`:
 
 |                 | With a key                          | Without             |
 | --------------- | ----------------------------------- | ------------------- |
@@ -110,7 +136,10 @@ The platform is fully functional with no `GEMINI_API_KEY`:
 | Answer content  | Identical facts                     | Identical facts     |
 | Answer language | User's own language                 | English             |
 
-Every reply records which path produced it, visible in the **Agents** tab.
+Every reply records which path produced it — Gemini, Groq or the
+deterministic writer — visible in the **Agents** tab (add `?dev=1` to the address). `LLM_PROVIDER` picks
+which model is tried first; if it fails (quota, timeout, outage) the other is
+tried, then the deterministic writer. A failure is never reported as success.
 
 Google's model line changes often, and a stale model id is the usual reason the
 language path falls back. After adding a key:
@@ -125,23 +154,23 @@ Then set `GEMINI_MODEL` to one of them.
 
 ## Scripts
 
-Run from the repository root.
+Each side has its own scripts (`cd backend` or `cd frontend`). From the
+repository root:
 
-| Script                                | What it does                                     |
-| ------------------------------------- | ------------------------------------------------ |
-| `npm run dev`                         | Shared watch + API (tsx watch) + web (Next dev)  |
-| `npm run dev:api` / `npm run dev:web` | Run one side only                                |
-| `npm run build`                       | Builds shared → api → web, in order              |
-| `npm run typecheck`                   | `tsc --noEmit` across every workspace            |
-| `npm test`                            | Vitest suite (57 tests)                          |
-| `npm run format` / `format:check`     | Prettier                                         |
-| `npm run db:up` / `db:down`           | Start / stop the PostGIS container               |
-| `npm run db:migrate`                  | Apply pending migrations                         |
-| `npm run db:seed`                     | Coastal reference points (safe to re-run)        |
-| `npm run db:seed:geo`                 | Coastline + maritime zones (safe to re-run)      |
-| `npm run db:reset`                    | Drop, re-migrate, re-seed (**development only**) |
-| `npm run models:list`                 | List Gemini models your key can call             |
-| `npm run clean`                       | Remove all build output and `node_modules`       |
+| Script                                         | What it does                                     |
+| ---------------------------------------------- | ------------------------------------------------ |
+| `npm run dev`                                  | Shared watch + backend (tsx watch) + frontend    |
+| `npm run dev:backend` / `npm run dev:frontend` | Run one side only                                |
+| `npm run build`                                | Builds shared → backend → frontend, in order     |
+| `npm run typecheck`                            | `tsc --noEmit` across every workspace            |
+| `npm test`                                     | Vitest + Supertest suite in `backend/`           |
+| `npm run format` / `format:check`              | Prettier                                         |
+| `npm run db:migrate`                           | Apply pending migrations                         |
+| `npm run db:seed`                              | Coastal reference points (safe to re-run)        |
+| `npm run db:seed:geo`                          | Coastline + maritime zones (safe to re-run)      |
+| `npm run db:reset`                             | Drop, re-migrate, re-seed (**development only**) |
+| `npm run models:list`                          | List Gemini models your key can call             |
+| `npm run clean`                                | Remove build output                              |
 
 ---
 
@@ -185,14 +214,24 @@ Base URL: `http://localhost:4000`
 
 ### Alerts, routing, dashboard
 
-| Method | Path                                        | Notes                                         |
-| ------ | ------------------------------------------- | --------------------------------------------- |
-| `GET`  | `/api/v1/alerts?limit=`                     | Active official alerts with severity counts   |
-| `GET`  | `/api/v1/alerts/nearby?lat=&lon=&radiusKm=` | Alerts affecting a position                   |
-| `POST` | `/api/v1/alerts/refresh`                    | Pull the official feed now                    |
-| `POST` | `/api/v1/route/plan`                        | `{ origin, destination? , destinationName? }` |
-| `GET`  | `/api/v1/dashboard`                         | Activity, source health, agent telemetry      |
-| `GET`  | `/api/v1/dashboard/history`                 | Recent conversations                          |
+| Method | Path                                        | Notes                                                                    |
+| ------ | ------------------------------------------- | ------------------------------------------------------------------------ |
+| `GET`  | `/api/v1/alerts?limit=`                     | Active official alerts with severity counts                              |
+| `GET`  | `/api/v1/alerts/nearby?lat=&lon=&radiusKm=` | Alerts affecting a position                                              |
+| `POST` | `/api/v1/alerts/refresh`                    | Pull the official feed now                                               |
+| `POST` | `/api/v1/route/plan`                        | `{ origin, destination?, destinationName?, mode?: 'return', speedKmh? }` |
+| `GET`  | `/api/v1/dashboard`                         | Activity, source health, agent telemetry                                 |
+| `GET`  | `/api/v1/dashboard/history`                 | Recent conversations                                                     |
+
+### Safety watch
+
+| Method   | Path                                                  | Notes                                                                      |
+| -------- | ----------------------------------------------------- | -------------------------------------------------------------------------- |
+| `POST`   | `/api/v1/safety/check`                                | `{ position, source, locatedAt, accuracyM, monitorId? … }`; 12 a minute    |
+| `GET`    | `/api/v1/safety/monitors/:id`                         | Last check and what it could not read; 404 for anyone but the watch's user |
+| `GET`    | `/api/v1/safety/monitors/:id/alerts`                  | Active alerts with their evidence                                          |
+| `POST`   | `/api/v1/safety/monitors/:id/alerts/:aid/acknowledge` | Marks as seen; never removes                                               |
+| `DELETE` | `/api/v1/safety/monitors/:id`                         | Stops the watch and forgets it                                             |
 
 ### Errors
 
@@ -226,6 +265,11 @@ enforced in code and covered by tests:
 4. **Nothing tells anyone it is safe to sail.** Every answer defers to IMD and
    the harbour authority, and carries the safety disclaimer.
 
+The **safety watch** follows the same rules while a trip is under way: started by
+the user, deterministic, no position stored, separate from sharing with other
+fishermen, and only while the page is open. See
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#safety-watch).
+
 An official IMD bulletin warning is scored **at least high** regardless of what
 the numerical models say.
 
@@ -238,54 +282,63 @@ shipped. See [`docs/DATA_SOURCES.md`](docs/DATA_SOURCES.md).
 
 ## Deployment
 
-| Component | Target                                       | Config                                            |
-| --------- | -------------------------------------------- | ------------------------------------------------- |
-| API       | Render (free tier)                           | `render.yaml`                                     |
-| API       | Any container host                           | `apps/api/Dockerfile`                             |
-| Web       | Vercel                                       | `apps/web/vercel.json`, root directory `apps/web` |
-| Database  | Render Postgres / Supabase (PostGIS enabled) | —                                                 |
+| Component | Target                                          | Config                                                                                           |
+| --------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Backend   | Any Node.js host (e.g. Render free web service) | build: `npm ci && npm run build -w @saagardrishti/backend`, start: `node backend/dist/server.js` |
+| Frontend  | Vercel                                          | `frontend/vercel.json`, root directory `frontend`                                                |
+| Database  | Supabase Free (PostGIS)                         | `DATABASE_URL`, `DATABASE_SSL=true`                                                              |
 
 After the first deploy, run `npm run db:migrate && npm run db:seed && npm run db:seed:geo`
 once. Set `DATABASE_SSL=true` and `TRUST_PROXY=true` in production, and point
-`CORS_ORIGINS` at the deployed web origin.
+`CORS_ORIGINS` at the deployed frontend origin.
 
 ---
 
 ## Troubleshooting
 
-| Symptom                                | Fix                                                                     |
-| -------------------------------------- | ----------------------------------------------------------------------- |
-| `extension "postgis" is not available` | Use `npm run db:up` (the `postgis/postgis` image) or install PostGIS    |
-| Health shows `"postgis": "down"`       | Run `npm run db:migrate`                                                |
-| `Spatial tables are missing`           | Run `npm run db:migrate && npm run db:seed`                             |
-| Empty map, no harbours                 | Run `npm run db:seed`                                                   |
-| No boundaries on the map               | Run `npm run db:seed:geo`                                               |
-| Replies are English despite a locale   | No `GEMINI_API_KEY`; see "Running without an API key"                   |
-| Language path silently falls back      | Run `npm run models:list` and fix `GEMINI_MODEL`                        |
-| "INCOIS PFZ could not be retrieved"    | Expected until `INCOIS_PFZ_WFS_URL` is set — see `docs/DATA_SOURCES.md` |
-| `Cannot reach the API` banner          | Start the API, or fix `NEXT_PUBLIC_API_URL`                             |
-| Migration checksum error               | You edited an applied migration. Add a new one, or `npm run db:reset`   |
+| Symptom                                | Fix                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------ |
+| `extension "postgis" is not available` | Install PostGIS via Stack Builder, or use Supabase — see `docs/SETUP.md` |
+| Health shows `"postgis": "down"`       | Run `npm run db:migrate`                                                 |
+| `Spatial tables are missing`           | Run `npm run db:migrate && npm run db:seed`                              |
+| Empty map, no harbours                 | Run `npm run db:seed`                                                    |
+| No boundaries on the map               | Run `npm run db:seed:geo`                                                |
+| Replies are English despite a locale   | No `GEMINI_API_KEY`/`GROQ_API_KEY`; see "Running without an API key"     |
+| Language path silently falls back      | Run `npm run models:list` and fix `GEMINI_MODEL`                         |
+| "INCOIS PFZ could not be retrieved"    | Expected until `INCOIS_PFZ_WFS_URL` is set — see `docs/DATA_SOURCES.md`  |
+| `Cannot reach the API` banner          | Start the backend, or fix `NEXT_PUBLIC_API_URL` in `frontend/.env.local` |
+| Migration checksum error               | You edited an applied migration. Add a new one, or `npm run db:reset`    |
 
 ---
 
 ## Repository layout
 
 ```
-saagardrishti/
-├── apps/
-│   ├── api/                      Express 5 + TypeScript
-│   │   ├── data/zones/           drop official GeoJSON here
-│   │   ├── migrations/           six forward-only migrations
-│   │   ├── seeds/                coastal reference points
-│   │   ├── tests/                57 vitest tests
-│   │   └── src/
-│   │       ├── agents/           the six agents
-│   │       ├── datasources/      Open-Meteo, IMD, SACHET, INCOIS + cache
-│   │       ├── llm/              Gemini client, planner, language detection
-│   │       ├── orchestrator/     LangGraph state and graph
-│   │       ├── services/         chat, geo, zones, risk, routing, alerts
-│   │       └── jobs/             alert poller
-│   └── web/                      Next.js App Router client
-├── packages/shared/              types and constants used by both
-└── docs/                         ARCHITECTURE.md, DATA_SOURCES.md
+SaagarDrishti/
+├── frontend/                     Next.js App Router + Tailwind + Leaflet
+│   ├── src/
+│   │   ├── app/                  pages: chat + map, dashboard, login
+│   │   ├── components/           map, chat, alerts, route panel, charts
+│   │   ├── hooks/                useAuth, useGeolocation, useVoiceInput
+│   │   ├── lib/                  API client, i18n, speech, PFZ ranking, report
+│   │   └── types/
+│   ├── public/
+│   └── .env.example
+├── backend/                      Express 5 + TypeScript + LangGraph.js
+│   ├── data/zones/               drop official GeoJSON here
+│   ├── migrations/               forward-only PostGIS migrations
+│   ├── seeds/                    coastal reference points
+│   ├── tests/                    Vitest + Supertest
+│   ├── src/
+│   │   ├── agents/               the six agents
+│   │   ├── orchestrator/         LangGraph state and graph
+│   │   ├── llm/                  Gemini + Groq providers, planner, language detection
+│   │   ├── datasources/          Open-Meteo, IMD, SACHET, INCOIS + cache
+│   │   ├── routes/ services/     REST API and business logic
+│   │   ├── middleware/ db/ jobs/ utils/ types/
+│   │   ├── app.ts
+│   │   └── server.ts
+│   └── .env.example
+├── packages/shared/              types and constants used by both sides
+└── docs/                         ARCHITECTURE.md, DATA_SOURCES.md, SETUP.md
 ```

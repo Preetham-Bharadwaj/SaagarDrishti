@@ -82,6 +82,20 @@ export const API_ROUTES = {
 
   route: '/api/v1/route/plan',
 
+  communityReports: '/api/v1/community/reports',
+  communityReport: (id: string) => `/api/v1/community/reports/${id}`,
+  communityReportsNearby: '/api/v1/community/reports/nearby',
+  communitySharing: '/api/v1/community/sharing',
+  communitySharingLocation: '/api/v1/community/sharing/location',
+  communityActivityNearby: '/api/v1/community/activity/nearby',
+  communitySummary: '/api/v1/community/summary',
+
+  safetyCheck: '/api/v1/safety/check',
+  safetyStatus: (monitorId: string) => `/api/v1/safety/monitors/${monitorId}`,
+  safetyAlerts: (monitorId: string) => `/api/v1/safety/monitors/${monitorId}/alerts`,
+  safetyAcknowledge: (monitorId: string, alertId: string) =>
+    `/api/v1/safety/monitors/${monitorId}/alerts/${encodeURIComponent(alertId)}/acknowledge`,
+
   dashboard: '/api/v1/dashboard',
   sourceHealth: '/api/v1/dashboard/sources',
 } as const;

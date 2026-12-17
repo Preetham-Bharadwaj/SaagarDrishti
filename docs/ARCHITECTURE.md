@@ -3,58 +3,67 @@
 ## The graph
 
 ```
-                                    ┌──────────────────┐
-  user question ──► detect_language ►   plan_query     │
-                                    └────────┬─────────┘
-                                             │  conditional fan-out
-                      ┌──────────────────────┼──────────────────────┐
-                      ▼                      ▼                      ▼
-               ┌─────────────┐       ┌─────────────┐        ┌──────────────┐
-               │ weather     │       │ pfz         │        │ ocean_data   │
-               │ agent       │       │ agent       │        │ agent        │
-               └──────┬──────┘       └──────┬──────┘        └──────┬───────┘
-                      └──────────────────────┼──────────────────────┘
-                                             ▼
-                                        ┌─────────┐
-                                        │ gather  │
-                                        └────┬────┘
-                                             ▼
-                                  ┌────────────────────┐
-                                  │  gis_risk_agent    │   geofence + hazard score
-                                  └─────────┬──────────┘
-                                             ▼
-                                  ┌────────────────────┐
-                                  │   route_agent      │   A* over a sea grid
-                                  └─────────┬──────────┘
-                                             ▼
-                                  ┌────────────────────┐
-                                  │  response_agent    │   brief → language
-                                  └─────────┬──────────┘
-                                             ▼
-                                          answer
+detect_language → plan_query → resolve_location → plan_tasks ──(position or zone missing)──► respond
+                                                      │                                     (one question)
+              ┌───────────────────────────────────────┼──────────────────────┐
+              ▼                                       ▼                      ▼
+        weather_agent                             pfz_agent          ocean_data_agent
+              └───────────────────────────────────────┼──────────────────────┘
+                                                    gather
+              ┌───────────────────────────────────────┼──────────────────────┐
+              ▼                                       ▼                      ▼
+       community_agent                         gis_risk_agent         zone_comparison
+              └───────────────────────────────────────┼──────────────────────┘
+                                                  correlate          numbers the zones
+                                                      ▼
+                                          route_agent (when asked)
+                                                      ▼
+                                               validate_safety       deterministic, always
+                                                      ▼
+                                                   respond           brief → language
 ```
 
-Built with LangGraph.js (`@langchain/langgraph`). The three data agents fan out
-in parallel because they call independent upstream providers — the slowest sets
-the latency, not the sum. `gis_risk_agent` and `route_agent` are sequential
-because each consumes what the stage before it produced: risk scores the
-retrieved conditions, and the route is graded against both those conditions and
-the restricted areas the geofence found.
+Built with LangGraph.js (`@langchain/langgraph`). Each step runs in parallel, so
+the slowest agent sets its latency, not the sum. A step starts only once what it
+reads exists: community activity and zone conditions are measured around the
+advisories, risk scores the forecast, and a route may go to the zone ranked first.
 
-Conditional edges skip agents the plan did not select, and the graph still
-converges on `gather`, so a weather-only question does not pay for a PFZ fetch.
+`orchestrator/executionPlan.ts` turns the understood question into tasks from a
+fixed allowlist, each with validated arguments, dependencies and a time limit.
+Code writes the plan; a model never names a tool or an argument. `runTask` in
+`graph.ts` holds each task to its limit inside the request's `CHAT_DEADLINE_MS`,
+retries a quick failure once, skips a task whose required input failed, and
+records the outcome in `metadata.execution`. Add `?dev=1` to the web address to
+see it under an answer.
+
+`services/safetyValidation.ts` reads the findings before any wording exists. It
+says when official warnings were not read, flags expired advisories and old
+positions, and withholds a route that crosses a restricted area (except the way
+back to shore, which keeps the route and carries the warning).
 
 > **Node naming:** LangGraph forbids a node name that collides with a state
 > channel. `plan` is a channel, so the node is `plan_query`.
 
 ## Planning: rules first, model second
 
-`planWithRules` runs on every question and produces the baseline plan. When a
-Gemini key is configured the model may _widen_ that plan, never narrow it —
-the two agent sets are unioned. A confused model therefore cannot strip the
-safety agents out of a safety question.
+`planWithRules` runs on every question. It reads one or more of 21 capabilities
+(`CAPABILITIES` in `packages/shared/src/planning.ts`), the time window, a
+destination and any pointer to a zone shown earlier. Plain questions stop there
+and cost no model call. For the rest a Gemini or Groq model may _add_
+capabilities from the same list, never remove one, so a confused model cannot
+strip the safety agents out of a safety question. It may also name a place, which
+is then looked up in our own table: it cannot supply a coordinate.
 
 With no key, the rule-based plan is the plan. Nothing else degrades.
+
+## Conversation memory
+
+`chat_sessions.context` holds what a conversation established: the place, the
+time window, which numbered zones were shown, the zone selected and the last
+destination. It holds no marine data; everything is fetched again each turn. It
+is read only after the session's access check. A GPS fix older than 30 minutes is
+not used as the current position, and an old zone is matched to today's advisory
+by position, because INCOIS ids are not stable.
 
 ## The model never produces facts
 
@@ -63,12 +72,26 @@ The Response Agent works in two separable steps:
 1. `buildBrief()` assembles a deterministic brief from the agents' findings.
    Every number in the final answer originates here, and this step alone
    produces a complete, correct English answer.
-2. Gemini rewrites that brief into the user's language.
+2. A language model (Gemini, or Groq as the alternative) rewrites that brief
+   into the user's language.
 
 The model is handed the brief, not the raw data, and is never asked a question
 of fact. Its prompt forbids changing any number, changing the hazard level, or
-stating that it is safe to sail. If the model is absent or fails, step 1's text
-is what ships — and the metadata records that it did.
+stating that it is safe to sail, and `llm/grounding.ts` checks the reply for
+both. A reply with a figure the brief lacks is rejected, retried once, and then
+replaced by step 1's text. In a language other than English that text opens with
+a short summary from fixed translations (`llm/localText.ts`).
+
+## Language-model providers
+
+`backend/src/llm/providers.ts` builds a LangChain chat model for each provider
+that has a key, ordered by `LLM_PROVIDER` (Gemini first by default).
+`backend/src/llm/client.ts` is the only place a model is called: it tries each
+provider in turn with its own timeout, retries once only on a fast failure
+(a 503 or 429 that came back in under 8 s), and records in the answer's
+metadata which provider and model actually produced the text. When every
+provider fails, the reasons are joined and the deterministic writer's text
+ships. Keys are read from `backend/.env` and never reach the frontend.
 
 ## Resilience
 
@@ -103,12 +126,56 @@ Three deliberate rules in `riskService.ts`:
 An official IMD bulletin warning is rated **at least high** regardless of what
 the numerical models say, because IMD is the authority and the models are not.
 
+## Safety watch
+
+`POST /api/v1/safety/check` answers one question about one position: what here
+deserves a warning? The phone asks it about every 45 seconds while the user has
+the watch running. No language model takes part.
+
+```
+position → gather (IO)                 → evaluate (pure)     → reconcile (pure) → store
+           SACHET, IMD, cyclones,        safetyEvaluation.ts   alertLifecycle.ts
+           Open-Meteo, PostGIS zones,    zoneProximity.ts
+           community reports
+```
+
+- **Position quality comes first.** A fix older than 5 minutes is not used at
+  all; one worse than 1 km makes boundaries uncertain; one worse than 10 km, or
+  a harbour picked by hand, gets no boundary check.
+- **Three outcomes, none of them "safe"**: `hazards_found`, `none_found`, and
+  `insufficient` with the list of what could not be read.
+- **An alert keeps its id** while its hazard lasts. Its `revision` goes up, and
+  the phone speaks again, only when it gets worse than ever announced or its
+  substance changes. Acknowledging silences it; it stays listed and on the map.
+- **A hazard is resolved only when its source was read and no longer has it.**
+  While the source is down the alert stays, marked `verified: false`. A warning
+  still expires at its own end time.
+- **Boundary approach** compares the distance with an earlier check, or uses
+  course and speed. GPS error counts against the boat, and a 20 % wider exit
+  distance stops alerts flickering at the edge.
+- **What is stored**: `safety_monitors` keeps alerts and distances, never
+  coordinates. It is deleted on Stop and after 6 idle hours. A watch started by
+  a signed-in user answers only that account; any other request gets a 404.
+
+The numbers that decide severity (`SAFETY_RULES`, the risk thresholds and
+`SAFETY_*_KM`) are demonstration heuristics, not marine safety limits. They
+need review by IMD, INCOIS or the Coast Guard before operational use.
+
+**Foreground only.** Browsers suspend GPS and timers in a hidden tab or on a
+locked phone, so the watch shows "Paused" there. Continuous background watching
+needs a native app.
+
 ## Data flow into the map
 
 The newest assistant message carries a `layers` payload in its metadata — PFZ
 lines, alerts, cyclone tracks, the planned route and the zone outlines the
 geofence touched. The map renders that payload, so what you see is what the
 agents actually used to answer, not a separate query that might disagree.
+
+`metadata.map` says what to do with them: which zone the answer is about, which
+layers to switch on, and where to look. Its ids are always this answer's own
+advisories. `POST /chat/messages` with `Accept: application/x-ndjson` streams
+each step as it starts, then the result.
 
 ## Schema
 
@@ -120,6 +187,7 @@ agents actually used to answer, not a separate query that might disagree.
 | `maritime_zones`                 | EEZ, territorial waters, MPAs. `official` distinguishes real boundaries from derived approximations                                          |
 | `alerts`                         | Normalised NDMA SACHET CAP alerts, keyed on (source, upstream id)                                                                            |
 | `pfz_snapshots`                  | Durable INCOIS advisory snapshots for the cached fallback                                                                                    |
+| `safety_monitors`                | One running safety watch: alerts and distances to zones, never a position. Expires after 6 idle hours                                        |
 | `external_cache`                 | Cross-instance response cache                                                                                                                |
 | `source_health`                  | Per-source success/failure counters for the dashboard                                                                                        |
 | `agent_runs`                     | Per-agent telemetry behind the dashboard's activity panel                                                                                    |
@@ -134,13 +202,54 @@ would vanish between them.
 
 ## Routing
 
-A* over a regular lat/lon grid (max 90×90) where cells within 2.5 km of land, or
-inside a restricted area, are removed. The land mask is a single PostGIS query
-per plan rather than one per cell.
+`POST /api/v1/route/plan` assesses one or more trips and compares them. It is an
+experimental planning aid on a coarse map, not navigation.
 
-Marine conditions are sampled at up to three points along the path and each leg
-takes its nearest sample, so a 40-leg route costs three upstream calls, not 40.
+1. **Where from.** A boat afloat starts where it is. Someone inland is asked
+   which harbour they leave from.
+2. **Where to.** A fishing zone is looked up in the current INCOIS advisory and
+   the nearest point on its line is used. "Return to shore" takes the nearest
+   harbours (up to four within 200 km) and the one the boat left from.
+3. **A path.** One PostGIS query turns the coastline and areas into a mask of at
+   most 100 × 100 cells; A\* searches it in memory. Verified official restricted
+   areas are walls. Derived protected areas only cost more. The path is
+   straightened, then each segment is checked in PostGIS against the real
+   shapes; a segment that fails is blocked and the search repeated, three times
+   at most, before the option is excluded.
+4. **Conditions.** 3 to 7 points along the path, each with the forecast for the
+   hour the boat would be there at the stated speed (15 km/h when not given, and
+   labelled as assumed). Two batched Open-Meteo requests cover all options.
+5. **Verdict.** `candidate_for_comparison`, `caution`, `insufficient_evidence` or
+   `excluded`. Exclusions and missing evidence come before any cost. "Exposure"
+   (hours weighted by waves, swell and wind) only orders options within one
+   answer; the weights are demonstration heuristics.
+6. **A calmer path** is searched for when waves reach 1.25 m or on request, and
+   shown only if it lowers the highest waves by 0.2 m.
 
-**This is not a navigation system.** No bathymetry, draft, tide, current or
-traffic-separation data is used, and the grid is kilometres wide. Every plan
-carries those caveats and the UI is required to show them.
+On the phone, `useRoutePlanner` marks a route out of date when the boat leaves
+it, has moved on 10 km, a new or worse warning arrives, or an hour passes. While
+the safety watch runs it fetches a new assessment (at most every 3 minutes) and
+offers it beside the old one. The last assessment is kept for 24 hours on the
+phone only, marked as saved. There is no offline routing.
+
+## Fisherman UI: contracts the backend does not yet provide
+
+The chat-and-map shell (`frontend/src/app/page.tsx`) is built only on existing
+endpoints. These parts of the design are shown as "not available" rather than
+filled in, because no response carries the data:
+
+- **Community verification and moderation.** Reports exist
+  (`/api/v1/community/*`, `communityService.ts`) and are always labelled
+  user-reported. A `hidden` status is stored, but nothing sets it yet: there is
+  no moderator role, flagging or verification process.
+- **Trip mode (at shore / at sea).** Inferred in the browser
+  (`hooks/useTripMode.ts`) from `/geo/geofence` and `/geo/features/nearby`,
+  and asked when unclear. It is sent with each message as `context.mode` and
+  remembered, but no agent changes its answer because of it yet.
+- **Structured recommended actions on warnings.** `MarineAlert` carries the
+  issuer's headline and description only, so the warning panel shows those
+  verbatim and says to follow the issuer. A dedicated `instruction` field
+  (CAP `<instruction>`, which SACHET publishes) would let it state the action.
+- **Navigable water.** There is no depth, channel, traffic or harbour-access
+  data, and no real international boundary is loaded, so a path can only be
+  compared, never called navigable.

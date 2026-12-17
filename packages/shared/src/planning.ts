@@ -1,0 +1,224 @@
+import type { GeoPoint } from './geo';
+import type { RouteDestinationType } from './routing';
+import type { SourceStatus } from './sources';
+
+/**
+ * What a fisherman can ask for. A question may need several at once. This is
+ * an allowlist: the language model may only choose from it, and anything else
+ * it names is discarded.
+ */
+export const CAPABILITIES = [
+  'FIND_PFZ',
+  'COMPARE_PFZ',
+  'FIND_LESS_CROWDED_PFZ',
+  'CHECK_FISHING_CONDITIONS',
+  'CHECK_WEATHER',
+  'CHECK_WAVES',
+  'CHECK_TIDES',
+  'CHECK_CYCLONE',
+  'CHECK_LIGHTNING',
+  'CHECK_OFFICIAL_WARNINGS',
+  'ANALYZE_SST',
+  'ANALYZE_CHLOROPHYLL',
+  'ANALYZE_FISH_PRODUCTIVITY',
+  'FIND_NEARBY_FISHERMEN',
+  'GET_COMMUNITY_REPORTS',
+  'CHECK_BOUNDARY',
+  'PLAN_FISHING_ROUTE',
+  'RETURN_TO_SHORE',
+  'COMPARE_ROUTES',
+  /** "Why this route?", "has the weather changed along it?" */
+  'EXPLAIN_ROUTE',
+  'EXPLAIN_PREVIOUS_RESULT',
+  /** "Why did I receive this warning?" */
+  'EXPLAIN_ALERT',
+  'GENERAL_MARINE_QUERY',
+] as const;
+
+export type Capability = (typeof CAPABILITIES)[number];
+
+export type TripModeName = 'shore' | 'sea';
+
+/** What the browser knows about the asker, sent with each question. */
+export interface ChatClientContext {
+  /** `gps` was measured; `manual` is a harbour the user picked. */
+  locationSource?: 'gps' | 'manual';
+  /** ISO time the position was measured. An old fix is not "where I am now". */
+  locatedAt?: string;
+  accuracyM?: number;
+  harbourName?: string;
+  mode?: TripModeName;
+  /** IANA name, e.g. "Asia/Kolkata". */
+  timezone?: string;
+  /** Advisory the user has open on the map. Checked against what was shown. */
+  selectedPfzId?: string;
+  /** The safety watch running on this phone, if any. Access is checked again. */
+  monitorId?: string;
+  /** True when the user picked the answer language themselves. */
+  languageChosen?: boolean;
+  /** Harbour this boat left from, as remembered on the phone. */
+  homeHarbourId?: string;
+  /** The boat's usual speed, when the user has set it. */
+  speedKmh?: number;
+  /** The route on the map, so that "my route" means that one. */
+  route?: ClientRoute;
+}
+
+/**
+ * The route a question may be about. Only ids and figures the phone was given
+ * by this API; used to find the same trip again and to say what changed.
+ */
+export interface ClientRoute {
+  destinationType: RouteDestinationType;
+  destinationId: string | null;
+  destination: GeoPoint;
+  mode: 'outbound' | 'return';
+  assessedAt: string;
+  waveM: number | null;
+  windKmh: number | null;
+}
+
+/** A position among the zones the previous answer showed, or a pointer to one. */
+export type ZoneReference =
+  { kind: 'rank'; rank: number } | { kind: 'selected' } | { kind: 'another' };
+
+export interface QueryUnderstanding {
+  language: string;
+  primary: Capability;
+  secondary: Capability[];
+  /** Absolute window the answer covers. */
+  timeWindow: { fromIso: string; toIso: string; label: string };
+  /** Where the answer is for, and how that was decided. */
+  place: {
+    source: 'gps' | 'manual' | 'named' | 'previous' | 'none';
+    label: string | null;
+  };
+  zoneReference: ZoneReference | null;
+  /** Context reused from earlier turns, for the developer view. */
+  inherited: string[];
+  understoodBy: 'rules' | 'model';
+}
+
+export interface Clarification {
+  missing: 'location' | 'zone';
+  question: string;
+}
+
+// --- Execution --------------------------------------------------------------
+
+/** Everything the planner may run. Nothing else exists to the graph. */
+export const TOOL_NAMES = [
+  'weather_agent',
+  'pfz_agent',
+  'ocean_data_agent',
+  'community_agent',
+  'gis_risk_agent',
+  'zone_comparison',
+  'route_agent',
+  'safety_validation',
+  'response_agent',
+] as const;
+
+export type ToolName = (typeof TOOL_NAMES)[number];
+
+export type TaskStatus = 'pending' | 'ok' | 'degraded' | 'skipped' | 'failed';
+
+export interface ExecutionTask {
+  id: string;
+  tool: ToolName;
+  args: Record<string, string | number | boolean | null>;
+  /** Tasks whose output this one reads. */
+  dependsOn: string[];
+  /** The subset of `dependsOn` it cannot run without. */
+  requires: string[];
+  timeoutMs: number;
+  /** Findings this task has to produce for the answer to rest on it. */
+  evidence: string[];
+  status: TaskStatus;
+  attempts: number;
+  durationMs: number | null;
+  note: string | null;
+}
+
+export interface SafetyIssue {
+  code:
+    | 'official_warning_in_force'
+    | 'warnings_unverified'
+    | 'warnings_partly_verified'
+    | 'cyclone_unverified'
+    | 'advisory_expired'
+    | 'forecast_stale'
+    | 'forecast_missing'
+    | 'position_stale'
+    | 'conflicting_evidence'
+    | 'zone_restricted'
+    | 'zone_rough'
+    | 'route_unverified'
+    | 'route_crosses_restricted';
+  severity: 'critical' | 'caution';
+  message: string;
+}
+
+export interface SafetyReport {
+  /** Whether official warnings were actually read. Never "all clear". */
+  officialWarnings: 'checked' | 'partial' | 'unavailable' | 'not_requested';
+  issues: SafetyIssue[];
+  /** Set when a planned route was withheld because it failed a check. */
+  routeWithheld: boolean;
+}
+
+/**
+ * What the map should do with an answer. Ids and coordinates come only from
+ * features the agents retrieved; the language model never contributes here.
+ */
+export interface MapDirectives {
+  highlightPfzIds: string[];
+  /** The one the answer is about; the card to open. */
+  selectedPfzId: string | null;
+  /** Layers worth switching on. Never a request to switch one off. */
+  layers: string[];
+  focus: GeoPoint | null;
+}
+
+/** Which evidence each spoken part of the answer rests on. */
+export interface AnswerClaim {
+  section: string;
+  evidenceIds: string[];
+}
+
+export interface ExecutionReport {
+  tasks: ExecutionTask[];
+  totalMs: number;
+  modelCalls: number;
+}
+
+/** Plain steps shown while an answer is prepared. */
+export type ProgressStep =
+  | 'understanding'
+  | 'zones'
+  | 'weather'
+  | 'ocean'
+  | 'community'
+  | 'warnings'
+  | 'compare'
+  | 'route'
+  | 'answer';
+
+/** One line of the streamed reply to `POST /chat/messages`. */
+export type ChatStreamEvent<TResult> =
+  | { type: 'progress'; step: ProgressStep }
+  | { type: 'result'; result: TResult }
+  | { type: 'error'; error: { code: string; message: string } };
+
+/** Freshness and reach of one fact. Null means the source did not say. */
+export interface EvidenceProvenance {
+  provider: string | null;
+  availability: SourceStatus | null;
+  retrievedAt: string | null;
+  ageSeconds: number | null;
+  validFrom: string | null;
+  validTo: string | null;
+  /** Where the fact applies, to ~1 km. */
+  coverage: GeoPoint | null;
+  limitation: string | null;
+}

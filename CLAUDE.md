@@ -36,7 +36,7 @@ Platform goals it must keep serving:
 Concretely, in this codebase:
 
 - The **PFZ agent never derives its own "likely fishing zone."** It reports only
-  real INCOIS advisory geometry. See `apps/api/src/agents/pfzAgent.ts`.
+  real INCOIS advisory geometry. See `backend/src/agents/pfzAgent.ts`.
 - When a source is unconfigured or unreachable, agents **say so plainly** and
   return `degraded`/`failed` status rather than inventing a value.
 - Every route and go/no-go reading must display `SAFETY_DISCLAIMER`
@@ -54,21 +54,34 @@ real source or label it explicitly as a model/estimate — ask the user which.
 
 ## 3. Stack & layout
 
-Monorepo (npm workspaces, Node ≥ 20.9).
+Monorepo (npm workspaces, Node ≥ 20.9). PostgreSQL is a local
+install or Supabase (see `docs/SETUP.md`); the project does not use containers.
 
 ```
-packages/shared   # @saagardrishti/shared — TS types + constants shared by web & api
-apps/api          # @saagardrishti/api — Express + TypeScript, PostgreSQL/PostGIS, agent orchestrator
-apps/web          # @saagardrishti/web — Next.js 16 (App Router), React 19, Tailwind v4, Leaflet
-docs/             # ARCHITECTURE.md, DATA_SOURCES.md
+frontend/         # @saagardrishti/frontend — Next.js 16 (App Router), React 19, Tailwind v4, Leaflet
+backend/          # @saagardrishti/backend — Express + TypeScript, PostgreSQL/PostGIS, LangGraph.js agents
+packages/shared   # @saagardrishti/shared — TS types + constants shared by frontend & backend
+docs/             # ARCHITECTURE.md, DATA_SOURCES.md, SETUP.md
 ```
+
+Each side is installable and runnable on its own (`cd backend && npm install && npm run dev`);
+`npm install` in a sub-folder still installs through the root workspace, and each
+side's `predev`/`prebuild` builds `packages/shared` first. Frontend React hooks live
+in `frontend/src/hooks/`, other client helpers in `frontend/src/lib/`.
 
 - **Web:** Next.js App Router, React 19, Tailwind CSS v4, `react-leaflet` v5 / Leaflet 1.9.
   Map must be client-only (`dynamic(() => import(...), { ssr: false })`) — Leaflet touches `window`.
 - **API:** Express, Zod validation (`parseOrThrow`), PostGIS for all spatial work
-  (land mask, zones, nearest-feature, geofence). LLM via Gemini (`apps/api/src/llm`).
+  (land mask, zones, nearest-feature, geofence). In-memory spherical maths
+  (distance, bearing, destination) goes through Turf.js in `backend/src/utils/geo.ts`.
+- **LLM:** Gemini primary, Groq alternative (`backend/src/llm/providers.ts`,
+  `LLM_PROVIDER`). Call models only through `llm/client.ts` (`generateText`/
+  `generateJson`), which falls through providers then to the deterministic path
+  and reports which provider actually answered — never assume it was Gemini.
 - **Agents:** `weatherAgent`, `oceanDataAgent`, `pfzAgent`, `gisRiskAgent`, `routeAgent`,
-  `responseAgent`, coordinated by `orchestrator/graph.ts` + `services/agentOrchestrator.ts`.
+  `communityAgent`, `responseAgent`, coordinated by `orchestrator/graph.ts` (flow),
+  `orchestrator/executionPlan.ts` (allowlisted tasks, limits) and
+  `services/agentOrchestrator.ts` (metadata, map directives, memory).
 - **Shared contract:** API paths live once in `API_ROUTES` (`packages/shared/src/constants.ts`);
   the web client imports them. Never hard-code a path in the web app.
 
@@ -77,16 +90,16 @@ docs/             # ARCHITECTURE.md, DATA_SOURCES.md
 ## 4. Commands
 
 ```bash
-npm run dev            # shared (watch) + api + web together
-npm run dev:web        # web only (localhost:3000)
-npm run dev:api        # api only
-npm run build          # build shared -> api -> web (in order)
+npm run dev            # shared (watch) + backend + frontend together
+npm run dev:frontend   # frontend only (localhost:3000)  — or: cd frontend && npm run dev
+npm run dev:backend    # backend only (localhost:4000)   — or: cd backend && npm run dev
+npm run build          # build shared -> backend -> frontend (in order)
 npm run typecheck      # tsc --noEmit across workspaces
-npm run test           # vitest in apps/api
+npm run test           # vitest + supertest in backend/
 npm run format         # prettier write
+# Spatial safety tests: opt-in, set TEST_DATABASE_URL (everything is rolled back)
 
-# Database (PostGIS)
-npm run db:up          # docker compose up postgres
+# Database (PostgreSQL + PostGIS, local or Supabase; DATABASE_URL in backend/.env)
 npm run db:migrate
 npm run db:seed        # reference data (harbours, zones)
 npm run db:seed:geo    # geospatial seed (land mask etc.)
@@ -105,7 +118,7 @@ or the web/api builds use stale types.
   boundary and keep it obvious — most map bugs here are swapped axes.
 - **Validate every API input** with Zod via `parseOrThrow`; throw `HttpError` for client errors.
 - **Spatial logic lives in PostGIS**, not JS, wherever a query can do it (`ST_DWithin`, `ST_Covers`, `ST_Distance`).
-- **Map layers** are declared in `apps/web/src/components/mapLayers.ts` (`MAP_LAYERS`, colours,
+- **Map layers** are declared in `frontend/src/components/mapLayers.ts` (`MAP_LAYERS`, colours,
   `DEFAULT_VISIBLE_LAYERS`). Add new layers there so toggles/counts stay in sync.
 - **Colours & theme:** dark "abyss/foam/signal" palette for the shell (see DESIGN.md and
   `globals.css`) — but **the map itself is light**. OSM tiles are washed out, not inverted
@@ -128,15 +141,15 @@ or the web/api builds use stale types.
 
 Today the map's dynamic layers (PFZ, route, cyclones, answer-specific alerts) are
 driven by the **latest assistant message metadata** (`latestMetadata.layers.*` in
-`apps/web/src/app/page.tsx`) — i.e. the agents decide what is relevant and the map
+`frontend/src/app/page.tsx`) — i.e. the agents decide what is relevant and the map
 reflects the last answer. Static layers (harbours `features`, `zones`, baseline
 `alerts`) are fetched directly on boot.
 
 For a **Google-Maps-style interactive map** (click a PFZ → route to it) the web app
 should also call the existing endpoints directly:
 
-- `POST /api/v1/route/plan` — `{ origin, destination | destinationName, speedKmh? }` → `RoutePlan`
-  (A* sea routing with land + restricted-area avoidance, per-leg wave risk, caveats).
+- `POST /api/v1/route/plan` — `RouteRequest` → `{ route, assessment, departureChoices? }`
+  (several options compared; see "Route assessment" in 6a).
 - `GET /api/v1/geo/features/nearby`, `/geo/zones`, `/geo/geofence`.
 - `GET /api/v1/marine/pfz`, `/marine/forecast`, `/marine/ocean`.
 - `GET /api/v1/marine/field?lat&lon&radiusKm` — coarse grid of real sampled sea
@@ -155,11 +168,22 @@ should also call the existing endpoints directly:
   whole polygon ring, whose landward side hugs the coast.
 - **Regional survey** — `plan.surveyRegion` (rule-detected) makes
   `oceanDataAgent` call `sampleOceanField` instead of answering for one point.
+- **Inland route origins** — someone inland is asked which harbour they leave
+  from (`departureChoices`, ordered by user→harbour + harbour→destination);
+  one is never picked for them, unless they are within 5 km of it.
+- **Cyclone fallback** — `datasources/gdacs.ts` (UN/EU GDACS, keyless) is used
+  only when the IMD cyclone feed fails; answers and risk factors name GDACS via
+  `CycloneTrack.sourceId`, never IMD. Cached values must not hold per-caller
+  data: tracks are cached without distances and `withDistances` adds them per
+  request (a shared cache once served one boat's cyclone distance to everyone).
 - **Tide** — `datasources/tide.ts`, unset by default, always reports
   `unavailable` with its reason. Never fabricate a tide time or height.
-- **Multi-turn** — `history` reaches the Gemini planner, and a short follow-up
-  inherits the previous turn's place/timeframe (`looksLikeFollowUp`). Note
-  `chatService` must read the thread _before_ inserting the current message.
+- **Multi-turn** — `conversationContext.ts` stores what a conversation
+  established in `chat_sessions.context` (place, window, zones shown), never
+  marine data: that is fetched again each turn. `applyFollowUp` completes a
+  short follow-up from it. Rules to keep: load it only after `getSession`'s
+  access check; a remembered GPS fix expires after 30 minutes; a shown zone is
+  re-found by position, because INCOIS ids are not stable.
 - **`explain` intent** — "why has the catch declined": lists real observations
   and states plainly that it is not an attribution.
 - **Voice** — browser Web Speech API (`lib/speech.ts`, `lib/useVoiceInput.ts`).
@@ -178,9 +202,9 @@ should also call the existing endpoints directly:
 - **Report export** — `lib/report.ts`, built only from an answer's own metadata.
 - **Language badge** — `languageBadge()` in `MessageBubble.tsx` reports the
   language an answer is _actually_ in. `metadata.locale` is only the language it
-  was _meant_ for: when the model is unreachable the deterministic writer emits
-  English anyway, and the badge must say so rather than label English text
-  "हिन्दी".
+  was _meant_ for: when the model is unreachable the deterministic writer gives
+  a short summary in that language and the details in English, and the badge
+  names both ("हिन्दी + English") rather than claiming the whole text.
 - **Native-script place names** — `SCRIPT_ALIASES` in `geoService.ts` maps
   native spellings to the Latin ones the gazetteer holds. Two traps, both
   covered by `tests/geo.test.ts`: the text normaliser must keep `\p{M}`
@@ -189,7 +213,7 @@ should also call the existing endpoints directly:
   name itself ("ಮಂಗಳೂರು" → "ಮಂಗಳೂರಿನಲ್ಲಿ"), so matching is stem-prefix, not
   whole-word. Add only spellings you are sure of: a wrong transliteration
   routes a boat to the wrong harbour.
-- **UI translation** — `apps/web/src/lib/i18n.ts` holds every visible shell
+- **UI translation** — `frontend/src/lib/i18n.ts` holds every visible shell
   string, keyed, with English as the per-key fallback (`uiText(locale)`).
   Changing the language selector must change the _whole_ page, not just the
   answer. Strings with a number or a name in them carry `{n}`/`{d}`/`{name}`
@@ -216,6 +240,79 @@ should also call the existing endpoints directly:
   also needs the chillu form ("മീൻ" as well as "മീന"). The Gemini planner
   usually gets this right — these rules are the fallback that has to hold when
   it is slow or unreachable, which is when a boat at sea most needs it.
+
+- **Fisherman-first shell** — desktop is ~35% chat / ~65% map; on a phone the
+  map comes first and the chat is a bottom sheet (`page.tsx`). Quick actions in
+  `ChatPanel.tsx` send fixed English questions the rule planner understands
+  (Latin text is answered in the session locale); "Nearby fishermen" is
+  answered by the Community Agent. `SafetyAlerts.tsx`
+  keeps three states apart — loading, `unavailable` (feed unread: never shown
+  as "no warnings") and none. Answers switch their own map layers on. The
+  agent trace is not shown to fishermen (dashboard, or `?dev=1`). New shell
+  strings live in `lib/i18nFisherman.ts`, merged into `UI_KEYS`. Contract gaps
+  are listed at the end of `docs/ARCHITECTURE.md`.
+- **Community Insights** — `communityService.ts`, `communityAgent.ts` (runs
+  after the data agents so it can measure around PFZs), `/api/v1/community/*`,
+  `CommunityControls.tsx`. Rules to keep: reports are published at ~1 km and
+  shared positions only as ~5 km cell counts, and radius filters and distances
+  use that published point, never the exact one; one share row per user,
+  deleted on stop; no reports means crowding is `unknown`, never quiet; report
+  descriptions never enter a prompt; findings never feed the hazard rating;
+  chat transcripts store counts, not records.
+
+- **Understanding and execution** — a question becomes one or more
+  `CAPABILITIES` (shared `planning.ts`), read by rules in `llm/capabilities.ts`;
+  a model may add to them, never remove. New capability: add it there, in
+  `CAPABILITY_AGENTS`, and in `SECTIONS_BY_CAPABILITY`. New tool: `TOOL_NAMES`,
+  `TOOL_ARGS` and `TOOL_SPECS`. Models never write tool names, arguments or
+  coordinates.
+- **Place precedence** — a place named in the question beats GPS, unless it is
+  the destination, the question is about the boat itself (route, return), or it
+  is within 30 km. With no usable position the answer asks; it never guesses.
+- **Safety layer** — `safetyValidation.ts` runs before every data answer and its
+  issues are fixed caveats. An empty alert list means "none" only when
+  `alertFeedStatus()` says the feed was read. `findAlertsNear` drops an unplaced
+  alert only when it names another state, and applies `limit` after that.
+- **Grounding** — `llm/grounding.ts` rejects a model reply with a figure the
+  brief lacks or an all-clear. Feed and report text goes through
+  `quoteExternal` before it can reach a brief.
+- **Forecast times** — Open-Meteo hours are converted to real UTC instants on
+  arrival. "Today" means from the current hour on (`windowFor`).
+- **Zone numbering** — `rankPfz` lives in `packages/shared` so "zone 1" is the
+  same zone in the text, on the cards and on the map. Rough water or an
+  official warning at a zone stops it being recommended.
+- **Safety watch** — `POST /safety/check` → `services/safetyMonitor.ts` (reads
+  the sources) → `safetyEvaluation.ts` + `zoneProximity.ts` (pure) →
+  `alertLifecycle.ts` (pure); phone side `hooks/useSafetyMonitor.ts`,
+  `SafetyWatchPanel.tsx`, shown inside `SafetyAlerts.tsx`. Rules and thresholds
+  live in shared `safety.ts`, wording in shared `safetyAlertText.ts` (all ten
+  locales) and `lib/i18nSafety.ts`. Rules to keep: no model in the check; the
+  GPS starts only after the consent text and stops on Stop, hidden page and
+  unmount; nothing here may start position sharing; `safety_monitors` never
+  holds a coordinate; a stale fix (>5 min) is never evaluated; `none_found` is
+  never worded or coloured as safe; a source that was not read keeps its alerts
+  (`verified: false`) and never resolves them; acknowledging never removes;
+  derived zones are capped at `moderate`; thresholds are demonstration
+  heuristics. "Why this warning" is the `EXPLAIN_ALERT` capability, answered
+  from the watch's stored evidence via `context.monitorId`.
+- **Route assessment** — `POST /route/plan` → `services/routeService.ts`
+  (evidence) → `routeNetwork.ts` (PostGIS mask and checks) + `routeGraph.ts`
+  (A*, pure) → `routeAssessment.ts` (judging, pure). Contract, limits and
+  triggers in shared `routing.ts`, wording in `routeText.ts` (ten locales) and
+  `lib/i18nRouting.ts`; phone side `hooks/useRoutePlanner.ts`, `RouteCards.tsx`.
+  Rules to keep: every segment of the final line is checked again against land
+  and prohibited areas, after smoothing; an `excluded` option has `plan: null`,
+  so it is never drawn; missing evidence means `insufficient_evidence` and no
+  suggestion; exclusions are settled before any cost; no status means safe; a
+  stay-ashore warning excludes going out, never coming back; an outdated route
+  is marked and a new one offered, never swapped in; checks by themselves run
+  only while the safety watch does; the line is "compare", not "navigate".
+  A question naming a fishing zone must never be routed to a harbour
+  (`namesFishingZone`).
+- **Emergencies** — `soundsLikeEmergency` (shared) shows the rescue numbers in
+  `EmergencyBanner.tsx` before anything is sent, and answers the turn without
+  the graph or a model. A position is read out only from a recent fix.
+- **Execution view** — `ExecutionView.tsx`, under an answer with `?dev=1`.
 
 Keep the chat-driven behaviour working; add interactivity alongside it.
 

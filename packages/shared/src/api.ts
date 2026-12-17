@@ -1,6 +1,11 @@
 /** Machine-readable error codes returned by the API. */
 export type ApiErrorCode =
-  'VALIDATION_ERROR' | 'NOT_FOUND' | 'RATE_LIMITED' | 'DATABASE_UNAVAILABLE' | 'INTERNAL_ERROR';
+  | 'VALIDATION_ERROR'
+  | 'NOT_FOUND'
+  | 'RATE_LIMITED'
+  | 'DATABASE_UNAVAILABLE'
+  | 'UPSTREAM_UNAVAILABLE'
+  | 'INTERNAL_ERROR';
 
 export interface ApiErrorBody {
   error: {

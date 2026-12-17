@@ -1,0 +1,34 @@
+{
+  "name": "@saagardrishti/frontend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SaagarDrishti frontend - Next.js App Router + Tailwind CSS + Leaflet",
+  "scripts": {
+    "predev": "npm run build -w @saagardrishti/shared",
+    "dev": "next dev -p 3000",
+    "dev:watch": "next dev -p 3000",
+    "prebuild": "npm run build -w @saagardrishti/shared",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "pretypecheck": "npm run build -w @saagardrishti/shared",
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf .next"
+  },
+  "dependencies": {
+    "@saagardrishti/shared": "*",
+    "leaflet": "^1.9.4",
+    "next": "^16.4.6",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-leaflet": "^5.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.0.0",
+    "@types/leaflet": "^1.9.16",
+    "@types/node": "^22.10.5",
+    "@types/react": "^19.0.7",
+    "@types/react-dom": "^19.0.3",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.3"
+  }
+}

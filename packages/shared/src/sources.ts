@@ -1,3 +1,5 @@
+import type { EvidenceProvenance } from './planning';
+
 /**
  * Provenance. Every number SaagarDrishti shows a fisherman must be traceable to
  * a named source with a timestamp, and must say plainly when it is stale or
@@ -27,6 +29,10 @@ export interface Evidence {
   label: string;
   value: string;
   sourceId: string;
+  /** Which agent contributed it. */
+  agent?: AgentName;
+  /** When and where the fact holds. Absent on answers stored before it existed. */
+  provenance?: EvidenceProvenance;
 }
 
 export type AgentName =
@@ -35,6 +41,7 @@ export type AgentName =
   | 'ocean_data_agent'
   | 'gis_risk_agent'
   | 'route_agent'
+  | 'community_agent'
   | 'response_agent';
 
 export type AgentStatus = 'ok' | 'degraded' | 'skipped' | 'failed';
@@ -53,5 +60,6 @@ export const AGENT_LABELS: Readonly<Record<AgentName, string>> = {
   ocean_data_agent: 'Ocean Data Agent',
   gis_risk_agent: 'GIS & Risk Agent',
   route_agent: 'Route Agent',
+  community_agent: 'Community Agent',
   response_agent: 'Response Agent',
 };

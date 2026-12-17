@@ -1,4 +1,5 @@
 import type { GeoPoint } from './geo';
+import type { ChatClientContext } from './planning';
 
 export type ChatRole = 'user' | 'assistant';
 
@@ -34,6 +35,7 @@ export interface SendMessageRequest {
   sessionId: string;
   content: string;
   location?: GeoPoint;
+  context?: ChatClientContext;
 }
 
 /** A user turn plus the reply it produced, returned together so the UI stays in sync. */

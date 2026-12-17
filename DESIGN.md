@@ -158,21 +158,21 @@ one-line "why": e.g. _"PFZ-2 — calmer route and less crowded than PFZ-1."_ A
 
 ## 4. Component map (where things live)
 
-| UI piece                                  | File                                                              |
-| ----------------------------------------- | ----------------------------------------------------------------- |
-| Home (chat + map, mobile tabs)            | `apps/web/src/app/page.tsx`                                       |
-| Map render (Leaflet) + PFZ chips + route  | `apps/web/src/components/MarineMap.tsx`                           |
-| Map panel + layer toggles                 | `apps/web/src/components/MapPanel.tsx`, `LayerToggles.tsx`        |
-| Zone list, pressure meters, route summary | `apps/web/src/components/RoutePanel.tsx`                          |
-| PFZ ranking + Zone Pressure Index         | `apps/web/src/lib/pfzRanking.ts`                                  |
-| Ocean overlay sampling (SST/current/wave) | `apps/api/src/services/oceanFieldService.ts`, `GET /marine/field` |
-| Layer registry & colours                  | `apps/web/src/components/mapLayers.ts`                            |
-| Chat panel / messages                     | `apps/web/src/components/ChatPanel.tsx`, `MessageBubble.tsx`      |
-| Alerts strip                              | `apps/web/src/components/AlertStrip.tsx`                          |
-| Ops dashboard                             | `apps/web/src/app/dashboard/page.tsx`                             |
-| API client + `ZoneGeometry`               | `apps/web/src/lib/api.ts`                                         |
-| Route planner (A*)                        | `apps/api/src/services/routeService.ts`                           |
-| Zones / geofence                          | `apps/api/src/services/zoneService.ts`                            |
+| UI piece                                  | File                                                             |
+| ----------------------------------------- | ---------------------------------------------------------------- |
+| Home (chat + map, mobile tabs)            | `frontend/src/app/page.tsx`                                      |
+| Map render (Leaflet) + PFZ chips + route  | `frontend/src/components/MarineMap.tsx`                          |
+| Map panel + layer toggles                 | `frontend/src/components/MapPanel.tsx`, `LayerToggles.tsx`       |
+| Zone list, pressure meters, route summary | `frontend/src/components/RoutePanel.tsx`                         |
+| PFZ ranking + Zone Pressure Index         | `frontend/src/lib/pfzRanking.ts`                                 |
+| Ocean overlay sampling (SST/current/wave) | `backend/src/services/oceanFieldService.ts`, `GET /marine/field` |
+| Layer registry & colours                  | `frontend/src/components/mapLayers.ts`                           |
+| Chat panel / messages                     | `frontend/src/components/ChatPanel.tsx`, `MessageBubble.tsx`     |
+| Alerts strip                              | `frontend/src/components/AlertStrip.tsx`                         |
+| Ops dashboard                             | `frontend/src/app/dashboard/page.tsx`                            |
+| API client + `ZoneGeometry`               | `frontend/src/lib/api.ts`                                        |
+| Route planner (A*)                        | `backend/src/services/routeService.ts`                           |
+| Zones / geofence                          | `backend/src/services/zoneService.ts`                            |
 
 ---
 
@@ -193,7 +193,7 @@ one-line "why": e.g. _"PFZ-2 — calmer route and less crowded than PFZ-1."_ A
    multi-turn follow-ups, an inline forecast chart, downloadable Markdown
    reports, real Web Speech voice in/out, and an `explain` intent for "why has
    the catch declined" that reports observations and refuses to invent a cause.
-   See `TEST_REPORT.md` for the full writeup.
+   See the git history for the full test writeup.
 
 7. ✅ Overlay data layers.
    - **Sea temp / Currents / Waves** — sampled as a coarse grid of real Open-Meteo

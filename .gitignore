@@ -15,6 +15,10 @@ build/
 .env.local
 .env.*.local
 !.env.example
+# A settings file saved without its leading dot still holds real keys.
+/env
+/backend/env
+/frontend/env
 
 # logs
 *.log
@@ -31,5 +35,7 @@ Thumbs.db
 # test / coverage
 coverage/
 
-# docker volumes
-pgdata/
+# private: security audit and remediation notes, kept out of the public repository
+/docs/PRE_DEPLOYMENT_AUDIT.md
+/docs/REMEDIATION_REPORT.md
+/docs/private/

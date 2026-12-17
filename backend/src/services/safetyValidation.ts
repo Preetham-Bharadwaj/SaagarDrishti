@@ -1,0 +1,215 @@
+import type {
+  AgentFindings,
+  AgentName,
+  SafetyIssue,
+  SafetyReport,
+  SourceRef,
+} from '@saagardrishti/shared';
+
+import type { QueryPlan } from '../llm/planner';
+
+/**
+ * The independent safety layer.
+ *
+ * Runs after every agent and before any wording. Pure and deterministic: it
+ * reads what was retrieved, never asks a model, and its verdicts are attached
+ * to the answer as fixed caveats the writer cannot drop. It can withhold a
+ * route; it can never upgrade anything to "safe".
+ */
+
+/** INCOIS issues PFZ advisories for a few days at most. */
+const ADVISORY_MAX_AGE_DAYS = 3;
+/** A cached forecast older than this no longer describes the coming hours. */
+const FORECAST_MAX_AGE_SECONDS = 6 * 3600;
+
+export interface SafetyInput {
+  plan: QueryPlan;
+  findings: AgentFindings;
+  sources: SourceRef[];
+  /** Agents that actually ran, whatever came of it. */
+  ran: ReadonlySet<AgentName>;
+  /** Set when the position is an old fix; the text to show. */
+  locationNote: string | null;
+  /** Names of restricted areas the planned route passes through, or null when not checked. */
+  routeCrossings: string[] | null;
+  now?: Date;
+}
+
+const daysOld = (date: string, now: Date): number =>
+  Math.floor((now.getTime() - Date.parse(date)) / 86_400_000);
+
+/** Sources whose word on warnings is official. */
+function officialWarningStatus(input: SafetyInput): SafetyReport['officialWarnings'] {
+  if (!input.ran.has('gis_risk_agent') && !input.ran.has('weather_agent')) {
+    return 'not_requested';
+  }
+  const read = (id: string): boolean =>
+    input.sources.some((source) => source.id === id && source.status === 'live');
+  const alerts = input.findings.alertFeed?.status === 'checked';
+  const bulletins = read('imd-marine-bulletin');
+  if (alerts && bulletins) return 'checked';
+  return alerts || bulletins ? 'partial' : 'unavailable';
+}
+
+/** True when the question is one a warning would change the answer to. */
+export function isSafetyRelevant(plan: QueryPlan): boolean {
+  return plan.agents.includes('gis_risk_agent');
+}
+
+export function validateSafety(input: SafetyInput): SafetyReport {
+  const { findings, plan, sources } = input;
+  const now = input.now ?? new Date();
+  const issues: SafetyIssue[] = [];
+  const add = (
+    code: SafetyIssue['code'],
+    severity: SafetyIssue['severity'],
+    message: string,
+  ): void => {
+    issues.push({ code, severity, message });
+  };
+
+  // --- Were official warnings read at all? ---------------------------------
+  const officialWarnings = officialWarningStatus(input);
+  if (isSafetyRelevant(plan)) {
+    if (officialWarnings === 'unavailable') {
+      add(
+        'warnings_unverified',
+        'critical',
+        'Official warnings could not be checked right now. This does NOT mean there are none.',
+      );
+    } else if (officialWarnings === 'partial') {
+      add(
+        'warnings_partly_verified',
+        'caution',
+        findings.alertFeed?.status === 'checked'
+          ? 'IMD sea bulletins could not be read. Only the NDMA SACHET alert feed was checked for warnings.'
+          : 'The NDMA SACHET alert feed could not be read. Only IMD sea bulletins were checked for warnings.',
+      );
+    }
+  }
+  if (plan.capabilities.includes('CHECK_CYCLONE') && findings.cyclones === undefined) {
+    add(
+      'cyclone_unverified',
+      'critical',
+      'No cyclone feed could be read, so this answer cannot say whether a cyclone is active.',
+    );
+  }
+
+  const inForce =
+    (findings.alerts ?? []).length +
+    (findings.bulletins ?? []).filter((bulletin) => bulletin.warning?.trim()).length;
+  if (inForce > 0) {
+    add(
+      'official_warning_in_force',
+      'critical',
+      'An official warning is in force. It comes before everything else in this answer.',
+    );
+    if (findings.risk?.level === 'low') {
+      add(
+        'conflicting_evidence',
+        'caution',
+        'The forecast looks calm but an official warning is in force. Follow the warning.',
+      );
+    }
+  }
+
+  // --- Is the forecast there, and recent? -----------------------------------
+  if (input.ran.has('weather_agent')) {
+    if (!findings.marine && !findings.weather) {
+      add(
+        'forecast_missing',
+        'critical',
+        'No wave or wind forecast could be read for that time, so conditions are unknown.',
+      );
+    } else if (!findings.marine || !findings.weather) {
+      add(
+        'forecast_missing',
+        'caution',
+        findings.marine
+          ? 'The wind forecast could not be read. Only waves were checked.'
+          : 'The wave forecast could not be read. Only wind was checked.',
+      );
+    }
+    const stale = sources.some(
+      (source) =>
+        source.id.startsWith('open-meteo') && (source.ageSeconds ?? 0) > FORECAST_MAX_AGE_SECONDS,
+    );
+    if (stale) {
+      add(
+        'forecast_stale',
+        'caution',
+        'The forecast used here is more than 6 hours old. Check a newer one before sailing.',
+      );
+    }
+  }
+
+  if (input.locationNote) {
+    add('position_stale', 'caution', input.locationNote);
+  }
+
+  // --- Fishing zones ---------------------------------------------------------
+  const pfz = findings.pfz ?? [];
+  const newest = pfz
+    .map((advisory) => advisory.advisoryDate)
+    .filter((date): date is string => date !== null && !Number.isNaN(Date.parse(date)))
+    .sort()
+    .at(-1);
+  if (newest && daysOld(newest, now) > ADVISORY_MAX_AGE_DAYS) {
+    add(
+      'advisory_expired',
+      'caution',
+      `The fishing-zone advisory is dated ${newest}, ${daysOld(newest, now)} days ago. It may no longer hold: check the current INCOIS bulletin.`,
+    );
+  }
+  if (pfz.some((advisory) => advisory.geofenceWarning !== null)) {
+    add(
+      'zone_restricted',
+      'caution',
+      'At least one of these fishing zones is in or near restricted water. It is marked to avoid.',
+    );
+  }
+  if (
+    pfz.some(
+      ({ conditions }) =>
+        conditions !== undefined &&
+        (conditions.level === 'high' ||
+          conditions.level === 'severe' ||
+          conditions.officialWarning !== null),
+    )
+  ) {
+    add(
+      'zone_rough',
+      'caution',
+      'Poor conditions are expected at one or more of these fishing zones.',
+    );
+  }
+
+  // --- The route, checked again after planning ---------------------------------
+  let routeWithheld = false;
+  if (findings.route) {
+    if (input.routeCrossings === null) {
+      add(
+        'route_unverified',
+        'caution',
+        'The route could not be re-checked against restricted areas.',
+      );
+    } else if (input.routeCrossings.length > 0) {
+      const names = input.routeCrossings.join(', ');
+      // Someone trying to get home keeps the route, with the warning on it:
+      // taking it away would leave them with nothing.
+      routeWithheld = !plan.capabilities.includes('RETURN_TO_SHORE');
+      add(
+        'route_crosses_restricted',
+        'critical',
+        routeWithheld
+          ? `The route found would cross ${names}, so it is not shown.`
+          : `This way back crosses ${names}. Do not fish there, and ask your harbour or the Coast Guard if unsure.`,
+      );
+    }
+    if (findings.route.avoided.length === 0) {
+      add('route_unverified', 'caution', 'The route has not been checked against the coastline.');
+    }
+  }
+
+  return { officialWarnings, issues, routeWithheld };
+}
