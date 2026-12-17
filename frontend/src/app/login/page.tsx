@@ -72,7 +72,7 @@ export default function LoginPage() {
         </Link>
         <Link
           href="/"
-          className="rounded-full border border-abyss-700 bg-abyss-900 px-3 py-1 text-xs text-foam-300 transition hover:border-signal-teal/50 hover:text-signal-teal"
+          className="inline-flex min-h-11 items-center rounded-full border border-abyss-700 bg-abyss-900 px-3 text-xs text-foam-300 transition hover:border-signal-teal/50 hover:text-signal-teal"
         >
           Continue without an account
         </Link>
@@ -155,7 +155,7 @@ export default function LoginPage() {
                 setMode(mode === 'signin' ? 'signup' : 'signin');
                 setError(null);
               }}
-              className="text-signal-teal transition hover:brightness-125"
+              className="min-h-11 px-1 text-signal-teal transition hover:brightness-125"
             >
               {mode === 'signin' ? 'Create one' : 'Sign in'}
             </button>

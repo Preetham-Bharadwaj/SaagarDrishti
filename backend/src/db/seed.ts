@@ -36,6 +36,7 @@ async function runSeeds(): Promise<void> {
       await client.query('ROLLBACK').catch(() => undefined);
       throw new Error(
         `Seed "${file}" failed: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
       );
     } finally {
       client.release();

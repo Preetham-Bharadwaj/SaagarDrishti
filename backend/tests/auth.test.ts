@@ -21,7 +21,7 @@ describe('session tokens', () => {
 
   it('rejects a tampered token', () => {
     const { token } = issueToken(USER);
-    const [header, body, signature] = token.split('.');
+    const [header, , signature] = token.split('.');
 
     // Re-sign the claims with a different id and keep the old signature.
     const forgedBody = Buffer.from(

@@ -1,0 +1,49 @@
+# Render blueprint for the SaagarDrishti backend. Nothing is deployed by this
+# file alone: read docs/DEPLOYMENT.md first, and try it on a staging address.
+#
+# The free plan sleeps when nobody is using it. Official warnings are then not
+# refreshed, and the app says "not checked" until the first refresh succeeds.
+services:
+  - type: web
+    name: saagardrishti-backend
+    runtime: node
+    plan: free
+    region: singapore
+    # A release is a decision (docs/DEPLOYMENT.md), not a side effect of a push.
+    autoDeploy: false
+    # The build needs TypeScript, which is a development dependency.
+    buildCommand: npm ci --include=dev && npm run build -w @saagardrishti/backend
+    startCommand: node backend/dist/server.js
+    healthCheckPath: /health/ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_HOST
+        value: 0.0.0.0
+      # The port Render looks for by default.
+      - key: API_PORT
+        value: '10000'
+      - key: LOG_LEVEL
+        value: info
+      # Render's own proxy, plus Vercel's when API_PROXY_TARGET is used there.
+      - key: TRUST_PROXY
+        value: '2'
+      - key: DATABASE_SSL
+        value: 'true'
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_TOKEN
+        generateValue: true
+      # Asked for in the dashboard, and never written here.
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL_CA
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: INCOIS_PFZ_WFS_URL
+        sync: false

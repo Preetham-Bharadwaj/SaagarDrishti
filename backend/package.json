@@ -19,6 +19,7 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:seed:geo": "tsx src/db/seedGeo.ts",
+    "db:deploy": "node dist/db/migrate.js && node dist/db/seed.js && node dist/db/seedGeo.js",
     "db:reset": "tsx src/db/migrate.ts --reset && tsx src/db/seed.ts && tsx src/db/seedGeo.ts",
     "models:list": "tsx src/llm/listModels.ts",
     "clean": "rimraf dist"
@@ -44,6 +45,8 @@
     "pg": "^8.13.1",
     "pino": "^9.6.0",
     "pino-pretty": "^13.0.0",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -55,10 +58,8 @@
     "@types/supertest": "^7.2.1",
     "@types/topojson-client": "^3.1.5",
     "supertest": "^7.3.2",
-    "topojson-client": "^3.1.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
-    "vitest": "^5.1.2",
-    "world-atlas": "^2.0.2"
+    "vitest": "^5.1.2"
   }
 }

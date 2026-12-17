@@ -193,7 +193,9 @@ function AlertCard({ group, locale }: { group: GroupedAlert; locale: string }) {
       </dl>
       {alert.description ? (
         <details className="mt-2 text-xs text-foam-300">
-          <summary className="cursor-pointer py-1 text-foam-300/80">{t('alertSays')}</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center text-foam-300/80">
+            {t('alertSays')}
+          </summary>
           <p className="mt-1 whitespace-pre-line">{alert.description}</p>
         </details>
       ) : null}

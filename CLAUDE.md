@@ -61,7 +61,7 @@ install or Supabase (see `docs/SETUP.md`); the project does not use containers.
 frontend/         # @saagardrishti/frontend — Next.js 16 (App Router), React 19, Tailwind v4, Leaflet
 backend/          # @saagardrishti/backend — Express + TypeScript, PostgreSQL/PostGIS, LangGraph.js agents
 packages/shared   # @saagardrishti/shared — TS types + constants shared by frontend & backend
-docs/             # ARCHITECTURE.md, DATA_SOURCES.md, SETUP.md
+docs/             # ARCHITECTURE.md, DATA_SOURCES.md, DEPLOYMENT.md, SETUP.md
 ```
 
 Each side is installable and runnable on its own (`cd backend && npm install && npm run dev`);
@@ -95,14 +95,16 @@ npm run dev:frontend   # frontend only (localhost:3000)  — or: cd frontend && 
 npm run dev:backend    # backend only (localhost:4000)   — or: cd backend && npm run dev
 npm run build          # build shared -> backend -> frontend (in order)
 npm run typecheck      # tsc --noEmit across workspaces
-npm run test           # vitest + supertest in backend/
+npm run test           # vitest in backend/ (with supertest) and frontend/ (jsdom)
+npm run lint           # ESLint: correctness and safety rules only
 npm run format         # prettier write
-# Spatial safety tests: opt-in, set TEST_DATABASE_URL (everything is rolled back)
+# Database tests: opt-in, set TEST_DATABASE_URL to a test database, never the live one
 
 # Database (PostgreSQL + PostGIS, local or Supabase; DATABASE_URL in backend/.env)
 npm run db:migrate
 npm run db:seed        # reference data (harbours, zones)
 npm run db:seed:geo    # geospatial seed (land mask etc.)
+# On a server, after a build: npm run db:deploy -w @saagardrishti/backend
 ```
 
 Always `npm run build:shared` (or `npm run dev`) after editing `packages/shared`,
@@ -260,6 +262,25 @@ should also call the existing endpoints directly:
   descriptions never enter a prompt; findings never feed the hazard rating;
   chat transcripts store counts, not records.
 
+- **Places** — `placeService.ts` + `seeds/data/coastal_places.json` (GeoNames,
+  CC BY; rebuilt by `db/buildPlaces.ts`). Rules to keep: an unknown, ambiguous
+  or state-wide name is asked about, never replaced by GPS, the last place or a
+  near spelling; never type in a coordinate; a new native word for "near",
+  "most" or "my" must not read as a town (`NATIVE_SMALL_WORDS`,
+  `NATIVE_NOT_A_TOWN`).
+- **PFZ validity** — `pfzValidity.ts` (shared) judges each advisory against the
+  trip. Only `pfzUsable` ones are recommended, numbered or routed to; the two-day
+  cut-off is ours, not INCOIS's. `pfzAvailability` keeps "could not be read"
+  apart from "none" up to the screen. A zone is recommended only when its own
+  waves, wind and warnings were checked.
+- **Warnings feed** — every entry is read and stored on its own; `feed_coverage`
+  records what was not. Only `checked` may be worded as "none".
+- **Who owns a chat** — an account, or the browser's HttpOnly visitor cookie.
+  An id alone never opens one. Same 404 for "not yours" and "not there".
+- **Hazard verdict** — written by code, never sent to or by a model.
+- **Legal lines** — a zone becomes `official` only through `db/zoneFile.ts`.
+  An approximate line never produces a crossing warning.
+- **Community counts** — hidden below `COMMUNITY_LIMITS.minBoatsPerCell`.
 - **Understanding and execution** — a question becomes one or more
   `CAPABILITIES` (shared `planning.ts`), read by rules in `llm/capabilities.ts`;
   a model may add to them, never remove. New capability: add it there, in
@@ -321,7 +342,7 @@ Keep the chat-driven behaviour working; add interactivity alongside it.
 ## 7. Safety checklist before finishing a change
 
 - [ ] `npm run typecheck` passes.
-- [ ] `npm run test` passes (api).
+- [ ] `npm run test` and `npm run lint` pass.
 - [ ] No fabricated marine data; computed/estimated values are labelled as such.
 - [ ] Routes/go-no-go views still render `SAFETY_DISCLAIMER` and caveats.
 - [ ] New API paths added to `API_ROUTES`; new map layers added to `mapLayers.ts`.

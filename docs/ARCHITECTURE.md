@@ -65,6 +65,37 @@ is read only after the session's access check. A GPS fix older than 30 minutes i
 not used as the current position, and an old zone is matched to today's advisory
 by position, because INCOIS ids are not stable.
 
+A signed-out conversation belongs to the browser that started it, and a signed-in
+one to its account. Knowing a conversation's id gives no access to it. The two
+are never merged by guessing: signing in starts with the account's own chats.
+
+## Places
+
+`services/placeService.ts` reads the place in a question: first our harbours,
+then 962 coastal towns from GeoNames with their other names. There are four
+outcomes, and only the first is answered straight away:
+
+| Outcome     | Example                         | What happens                               |
+| ----------- | ------------------------------- | ------------------------------------------ |
+| `place`     | Mangaluru, Panaji, ಕಾರವಾರ       | Answered there; the label shows both names |
+| `region`    | Kerala, Lakshadweep             | Asks which part, offering real towns       |
+| `ambiguous` | One name, several distant towns | Asks which one                             |
+| `unknown`   | Atlantis                        | Says so and asks; close spellings offered  |
+
+An unknown name is never swapped for the user's position, the last place or a
+similar name. What was asked is kept, so replying "Karwar" completes the
+question. In Indian scripts an unknown name is noticed only next to a word for
+"near"; elsewhere the model may point it out.
+
+## Fishing-zone advisories
+
+`packages/shared/src/pfzValidity.ts` decides whether an advisory covers the
+time of the trip: `valid`, `not_yet_valid`, `expired`, `historical` or
+`unknown`. Only a usable one can be numbered for a trip, recommended or routed
+to. `pfzAvailability` carries what the source check really was (current, cached,
+partial, none near, none at all, unavailable) through the agent state, the API,
+the cards and the map, so a failed request never reads as an empty sea.
+
 ## The model never produces facts
 
 The Response Agent works in two separable steps:

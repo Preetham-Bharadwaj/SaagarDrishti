@@ -13,6 +13,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { closePool, pool } from './pool';
+import { env } from '../config/env';
 import { logger } from '../utils/logger';
 
 // `src/db` and `dist/db` are both one level below the package root.
@@ -22,7 +23,11 @@ interface MigrationFile {
   name: string;
   sql: string;
   checksum: string;
+  /** The same file with the other system's line endings: not a change. */
+  alsoKnownAs: string[];
 }
+
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 
 function loadMigrations(): MigrationFile[] {
   return readdirSync(MIGRATIONS_DIR)
@@ -33,7 +38,8 @@ function loadMigrations(): MigrationFile[] {
       return {
         name,
         sql,
-        checksum: createHash('sha256').update(sql).digest('hex'),
+        checksum: sha256(sql),
+        alsoKnownAs: [sha256(sql.replace(/\r\n/g, '\n')), sha256(sql.replace(/\r?\n/g, '\r\n'))],
       };
     });
 }
@@ -56,6 +62,9 @@ async function resetSchema(): Promise<void> {
 
 async function runMigrations(reset: boolean): Promise<void> {
   if (reset) {
+    if (env.isProduction) {
+      throw new Error('--reset deletes every table and is refused when NODE_ENV=production');
+    }
     await resetSchema();
   }
 
@@ -78,7 +87,7 @@ async function runMigrations(reset: boolean): Promise<void> {
     const previousChecksum = appliedByName.get(migration.name);
 
     if (previousChecksum !== undefined) {
-      if (previousChecksum !== migration.checksum) {
+      if (![migration.checksum, ...migration.alsoKnownAs].includes(previousChecksum)) {
         throw new Error(
           `Migration "${migration.name}" has already been applied but its contents changed. ` +
             'Add a new migration instead of editing an applied one, or run with --reset in development.',
@@ -102,6 +111,7 @@ async function runMigrations(reset: boolean): Promise<void> {
       await client.query('ROLLBACK').catch(() => undefined);
       throw new Error(
         `Migration "${migration.name}" failed: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
       );
     } finally {
       client.release();

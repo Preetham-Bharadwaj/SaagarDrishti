@@ -7,7 +7,9 @@ stakeholders real-time, explainable, source-attributed marine intelligence:
 fishing zones, weather and sea state, official warnings, maritime boundaries,
 hazard assessment and sea-route comparison — in their own language.
 
-All five roadmap phases are implemented.
+The five roadmap phases are implemented. It is a **research prototype**: not
+certified for navigation, not reviewed by a marine authority, and not for use as
+the only source of safety information at sea.
 
 ---
 
@@ -163,7 +165,8 @@ repository root:
 | `npm run dev:backend` / `npm run dev:frontend` | Run one side only                                |
 | `npm run build`                                | Builds shared → backend → frontend, in order     |
 | `npm run typecheck`                            | `tsc --noEmit` across every workspace            |
-| `npm test`                                     | Vitest + Supertest suite in `backend/`           |
+| `npm test`                                     | Vitest suites in `backend/` and `frontend/`      |
+| `npm run lint`                                 | ESLint, for mistakes rather than style           |
 | `npm run format` / `format:check`              | Prettier                                         |
 | `npm run db:migrate`                           | Apply pending migrations                         |
 | `npm run db:seed`                              | Coastal reference points (safe to re-run)        |
@@ -282,15 +285,15 @@ shipped. See [`docs/DATA_SOURCES.md`](docs/DATA_SOURCES.md).
 
 ## Deployment
 
-| Component | Target                                          | Config                                                                                           |
-| --------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Backend   | Any Node.js host (e.g. Render free web service) | build: `npm ci && npm run build -w @saagardrishti/backend`, start: `node backend/dist/server.js` |
-| Frontend  | Vercel                                          | `frontend/vercel.json`, root directory `frontend`                                                |
-| Database  | Supabase Free (PostGIS)                         | `DATABASE_URL`, `DATABASE_SSL=true`                                                              |
+| Component | Target                                          | Config                                            |
+| --------- | ----------------------------------------------- | ------------------------------------------------- |
+| Backend   | Any Node.js host (e.g. Render free web service) | `render.yaml`                                     |
+| Frontend  | Vercel                                          | `frontend/vercel.json`, root directory `frontend` |
+| Database  | Supabase Free (PostGIS)                         | `DATABASE_URL`, `DATABASE_SSL=true`               |
 
-After the first deploy, run `npm run db:migrate && npm run db:seed && npm run db:seed:geo`
-once. Set `DATABASE_SSL=true` and `TRUST_PROXY=true` in production, and point
-`CORS_ORIGINS` at the deployed frontend origin.
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) has the first release, the release
+checklist, monitoring, and backup and restore. It has not been tried on a hosted
+server yet: use a staging address first.
 
 ---
 
@@ -327,7 +330,7 @@ SaagarDrishti/
 ├── backend/                      Express 5 + TypeScript + LangGraph.js
 │   ├── data/zones/               drop official GeoJSON here
 │   ├── migrations/               forward-only PostGIS migrations
-│   ├── seeds/                    coastal reference points
+│   ├── seeds/                    coastal reference points, place names
 │   ├── tests/                    Vitest + Supertest
 │   ├── src/
 │   │   ├── agents/               the six agents
@@ -340,5 +343,12 @@ SaagarDrishti/
 │   │   └── server.ts
 │   └── .env.example
 ├── packages/shared/              types and constants used by both sides
-└── docs/                         ARCHITECTURE.md, DATA_SOURCES.md, SETUP.md
+└── docs/                         ARCHITECTURE.md, DATA_SOURCES.md, DEPLOYMENT.md, SETUP.md
 ```
+
+## Data credits
+
+Forecasts by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Place names from
+[GeoNames](https://www.geonames.org/) (CC BY 4.0). Map © OpenStreetMap
+contributors. Coastline from Natural Earth. Advisories and warnings belong to
+INCOIS, IMD and NDMA, and are quoted with their source.

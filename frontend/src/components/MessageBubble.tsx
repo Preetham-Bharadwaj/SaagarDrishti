@@ -301,7 +301,7 @@ export function MessageBubble({
             <button
               type="button"
               onClick={() => downloadReport(question, message)}
-              className="text-[10px] text-foam-300/50 underline decoration-dotted underline-offset-2 transition hover:text-signal-teal"
+              className="min-h-11 px-1 text-xs text-foam-300/80 underline decoration-dotted underline-offset-2 transition hover:text-signal-teal"
               title="Download this answer, with its evidence and sources, as a Markdown report"
             >
               {t('downloadReport')}

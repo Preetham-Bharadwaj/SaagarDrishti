@@ -85,8 +85,10 @@ have no public equivalent, so they stay `unavailable` without IMD credentials.
 - Feed: `https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml`
 - Portal: <https://sachet.ndma.gov.in/>
 
-The RSS feed is polled, and the most recent entries are resolved to their full
-CAP documents for severity, timing and the affected polygon. Severity is taken
+The RSS feed is polled, and **every** entry in it is resolved to its full CAP
+document for severity, timing and the affected polygons. Each is stored on its
+own, so one that cannot be read never holds back the rest: it is counted, and
+the app then says the check was partial. Severity is taken
 from CAP; where it cannot be read it stays `unknown` rather than being guessed
 from a headline, because guessing low on a real warning is the failure that
 costs lives.
@@ -97,7 +99,9 @@ issuer did not publish.
 
 ### Lightning
 
-No free, verified live lightning feed was found for Indian waters. The safety
+No free, verified live lightning feed was found for Indian waters. IITM runs a
+lightning network and the Damini app, and publishes no open API; access would
+have to be requested from IITM or IMD. The safety
 watch uses only the thunderstorm codes in the Open-Meteo forecast and says in
 every result that there is no live lightning data.
 
@@ -134,6 +138,17 @@ Behaviour at each stage:
 
 To verify the host yourself, open the INCOIS PFZ WebGIS page in a browser with
 the network tab open and read the WFS request it issues.
+
+**Dates.** Each line carries its year and day of the year, and no end date.
+INCOIS's own bulletin page prints "valid upto", usually the next day, but
+nothing official ties that to a line, so the app does not state it as fact.
+Instead it stops using a line two days after its date (`PFZ_MAX_AGE_DAYS`, our
+own cut-off and labelled so), checked against the time of the trip. Older lines
+and lines with no date are shown as old, never recommended and never routed to.
+
+**What an empty answer means** is kept apart all the way to the screen: read and
+none near, read and none published, shown from our stored copy, partly read, or
+not read at all. Only the first two are ever said as "no zones".
 
 PFZ advisories are issued about three times a week and are suspended during the
 monsoon fishing ban (roughly 1 June – 31 July), so an empty advisory is a normal
@@ -204,47 +219,83 @@ evidence, as a dashed outline on the map, and as a caveat in the answer.
 wrong line has real consequences for Tamil Nadu fishermen, and no authoritative
 geometry was available to this build. The platform says nothing about it rather
 than drawing a guess. The safety watch says in every result at sea that it
-cannot warn about crossing it. No restricted area is shipped either.
+cannot warn about crossing it. No restricted area is shipped either. No
+answer draws a legal conclusion ("you have crossed") from an approximate line.
+
+**The best candidate found** is Marine Regions (Flanders Marine Institute,
+VLIZ): maritime boundaries version 12, <https://marineregions.org>, CC BY 4.0,
+with a public WFS. It holds the India–Sri Lanka treaty lines of 1974 and 1976,
+the Maldives treaty line and the 2014 Bangladesh award. The line with Pakistan
+is only a median line there, as none is agreed. It is **not imported**: its terms
+say it has no legal standing and is not for navigation. It is the right dataset
+to check an official line against. Legal geometry has to come from the Ministry
+of External Affairs or the National Hydrographic Office.
 
 ### Loading authoritative boundaries
 
 Drop GeoJSON into `backend/data/zones/` and re-run `npm run db:seed:geo`.
-Anything found there is loaded with `official = true`, replaces the derived
-equivalent, and stops being labelled approximate.
+A zone is loaded with `official = true`, and starts producing crossing
+warnings, only if its file names the authority, source, version and permitted
+use, and marks it `"legallyAuthoritative": true`. Anything else is refused. The
+[README there](../backend/data/zones/README.md) has the full shape.
 
-```jsonc
-{
-  "type": "FeatureCollection",
-  "features": [
-    {
-      "type": "Feature",
-      "properties": {
-        "name": "India EEZ",
-        "kind": "eez", // see below for valid kinds
-        "authority": "Ministry of External Affairs",
-        "description": "Official EEZ boundary",
-        // Optional, shown to the user with a boundary warning:
-        // "source", "version", "updated", "restrictions", "usage"
-      },
-      "geometry": { "type": "MultiPolygon", "coordinates": [] },
-    },
-  ],
-}
-```
-
-Valid `kind` values: `eez`, `territorial_waters`, `contiguous_zone`,
-`international_boundary`, `restricted_area`, `marine_protected_area`.
-
-Candidate sources: Marine Regions (VLIZ) for EEZ polygons, the Ministry of
-Ports / Sagarmala datasets for harbours, and state forest or fisheries
-departments for protected-area outlines.
-
-### Coastal reference points
+### Harbours
 
 The 30 seeded ports, fishing harbours and landing centres are real places, but
-their coordinates are approximate (rounded to roughly 100 m) and intended as
-demo reference points. Replace them from the Ministry of Ports registry or the
-CMFRI harbour census before any operational use.
+their coordinates are approximate and intended as demo reference points. Compared
+with GeoNames, 24 have a same-named place or port within about 5 km. Visakhapatnam
+is 6 km from its namesake. The other five (V.O. Chidambaranar, Syama Prasad
+Mookerjee, Mirkarwada, Kasimedu and Chilika Mouth) had no same-named entry close by.
+That supports the positions. It does not verify them.
+
+India has well over a thousand marine landing centres, so "nearest" always means
+nearest **in our list**, and the app says so. Lakshadweep has none listed. The
+list says nothing about depth, shelter, opening hours or which vessels fit.
+Better sources, none of which offers an open download with positions that we
+could find: the CMFRI Marine Fisheries Census, the state fisheries departments,
+and the Ministry of Ports, Shipping and Waterways.
+
+### Place names — GeoNames
+
+`backend/seeds/data/coastal_places.json` holds 962 coastal towns and 93 states
+and districts with their other names, old and new, in several scripts. It is
+taken from [GeoNames](https://www.geonames.org/), **CC BY 4.0**, and built by
+`backend/src/db/buildPlaces.ts`; each entry keeps its GeoNames id.
+
+A few everyday spellings are added by hand in `placeService.ts`. They only add a
+name to a GeoNames entry: no position is ever typed in. The regional spellings
+have not been reviewed by native speakers.
+
+A name that is not found, or fits several places or a whole state, is asked
+about. It is never replaced by the user's position, an earlier place or a
+similar name. Town positions are good for choosing a stretch of sea, not for
+entering a harbour.
+
+---
+
+## What is still missing
+
+Checked in December 2026. "Cost" means what the project would pay.
+
+| Data                             | Where it could come from                                       | What is needed                                     | Settings                                           | Now                                                         |
+| -------------------------------- | -------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------- |
+| Marine bulletins, port warnings  | IMD API                                                        | Register with IMD, then be granted access. No cost | `IMD_API_KEY`, `IMD_AUTH_TOKEN`                    | Built, never run against real credentials                   |
+| Live lightning                   | IITM or IMD                                                    | A written request                                  | None yet                                           | Not available; forecast thunderstorm codes only             |
+| Tide times and heights           | INCOIS or the Survey of India's tide tables                    | Permission to reuse them                           | `TIDE_API_BASE`, `TIDE_API_KEY`                    | Not available, and said so                                  |
+| Chlorophyll as a number          | NOAA CoastWatch ERDDAP (see below); INCOIS ERDDAP ends in 2006 | Nothing: public, no key                            | `INCOIS_ERDDAP_BASE`, `INCOIS_CHLOROPHYLL_DATASET` | Not wired in. The NASA GIBS layer is a picture, not a value |
+| Sea temperature, currents, waves | Open-Meteo Marine                                              | Nothing for non-commercial use                     | `OPEN_METEO_MARINE_URL`                            | Working: model values, not measurements                     |
+| Legal boundaries, closed areas   | Ministry of External Affairs, National Hydrographic Office     | Official geometry with permission to use it        | Files in `backend/data/zones/`                     | Not available. Crossing warnings stay off                   |
+| Harbours and landing centres     | CMFRI, state fisheries departments                             | A list with positions and permission to use it     | `backend/seeds/`                                   | 30 approximate entries                                      |
+
+None of these is filled with an estimate that looks like the real thing.
+
+**Chlorophyll, the next thing worth adding.** NOAA CoastWatch
+(<https://coastwatch.noaa.gov/erddap>) serves measured values in mg/m³, free to
+use and redistribute. One request was made on 17 December 2026: the gap-filled
+daily 9 km dataset `noaacwNPPN20VIIRSDINEOFDaily` answered 0.33 mg/m³ off Kochi,
+dated **3 November 2026**. Its values are partly interpolated and that one was six
+weeks old, so an adapter must show the date and say which values are filled in.
+It also needs its own source name: the current adapter would label it INCOIS.
 
 ---
 

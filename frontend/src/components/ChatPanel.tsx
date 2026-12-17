@@ -125,8 +125,6 @@ interface ChatPanelProps {
    * show. Applied with a `max-lg:` class, so it never hides the desktop panel.
    */
   collapsed?: boolean;
-  /** Unfolds the mobile sheet, so a reply shown in the thread is seen. */
-  onExpand?: () => void;
   locale?: string;
   restoreDraft?: string | null;
   onDraftRestored?: () => void;
@@ -199,7 +197,6 @@ export function ChatPanel({
   onModeChange,
   latestTrip,
   collapsed = false,
-  onExpand,
   locale = 'en',
   restoreDraft = null,
   onDraftRestored,

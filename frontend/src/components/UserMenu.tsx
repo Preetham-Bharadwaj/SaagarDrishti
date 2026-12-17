@@ -55,7 +55,7 @@ export function UserMenu({ locale = 'en' }: { locale?: string }) {
     return (
       <Link
         href="/login"
-        className="rounded-full border border-abyss-700 bg-abyss-900 px-2.5 py-1 text-xs text-foam-300 transition hover:border-signal-teal/50 hover:text-signal-teal"
+        className="inline-flex min-h-11 items-center rounded-full border border-abyss-700 bg-abyss-900 px-3 text-xs text-foam-300 transition hover:border-signal-teal/50 hover:text-signal-teal"
       >
         {t('signIn')}
       </Link>
@@ -69,7 +69,7 @@ export function UserMenu({ locale = 'en' }: { locale?: string }) {
       <button
         type="button"
         onClick={() => setOpen((previous) => !previous)}
-        className="flex h-7 w-7 items-center justify-center rounded-full bg-signal-teal text-xs font-semibold text-abyss-950 transition hover:brightness-110"
+        className="flex h-11 w-11 items-center justify-center rounded-full bg-signal-teal text-xs font-semibold text-abyss-950 transition hover:brightness-110"
         title={user.displayName}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -88,7 +88,7 @@ export function UserMenu({ locale = 'en' }: { locale?: string }) {
             <Link
               href="/dashboard"
               onClick={() => setOpen(false)}
-              className="block rounded-lg px-2.5 py-1.5 text-xs text-foam-300 transition hover:bg-abyss-800 hover:text-foam-100"
+              className="flex min-h-11 items-center rounded-lg px-2.5 text-sm text-foam-300 transition hover:bg-abyss-800 hover:text-foam-100"
             >
               {t('dashboardHistory')}
             </Link>
@@ -98,7 +98,7 @@ export function UserMenu({ locale = 'en' }: { locale?: string }) {
                 signOut();
                 setOpen(false);
               }}
-              className="block w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-signal-coral transition hover:bg-abyss-800"
+              className="block min-h-11 w-full rounded-lg px-2.5 text-left text-sm text-signal-coral transition hover:bg-abyss-800"
             >
               {t('signOut')}
             </button>

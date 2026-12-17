@@ -128,15 +128,16 @@ dev` builds it first.
 ## 6. Checks
 
 ```powershell
-cd backend;  npm run typecheck; npm test
-cd ..\frontend; npm run typecheck; npm run build
+npm run format:check; npm run lint; npm run typecheck; npm test; npm run build
 ```
 
-The spatial safety tests need PostGIS and are skipped by default. They add test
-shapes inside one transaction that is always rolled back:
+Run them from the repository root; `.github/workflows/ci.yml` runs the same.
+
+The database tests need PostGIS and are skipped by default. Use a separate test
+database, never the one with your data:
 
 ```powershell
 cd backend
-$env:TEST_DATABASE_URL = "<a migrated and seeded database>"
-npx vitest run tests/safetyPostgis.test.ts
+$env:TEST_DATABASE_URL = "<a migrated and seeded test database>"
+npx vitest run
 ```

@@ -98,8 +98,8 @@ export function cleanDescription(text: string | null | undefined): string | null
   if (text === null || text === undefined) {
     return null;
   }
-  // eslint-disable-next-line no-control-regex
   const cleaned = text
+    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

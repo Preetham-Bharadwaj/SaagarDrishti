@@ -115,6 +115,10 @@ export default function HomePage() {
   const [communityRefresh, setCommunityRefresh] = useState(0);
 
   const t = uiText(locale);
+  // Screen readers and browser translation choose a voice and fonts by this.
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
   const geolocation = useGeolocation();
   const { position, positionForQuestion } = geolocation;
   const tripMode = useTripMode(position, geolocation.status, geolocation.lowAccuracy);
@@ -272,8 +276,8 @@ export default function HomePage() {
   );
 
   // A chat answer's PFZ wins (the agents chose it); otherwise show what we fetched.
-  const answerPfz = latestMetadata?.layers?.pfz ?? [];
-  const pfz: PfzAdvisory[] = answerPfz.length > 0 ? answerPfz : directPfz;
+  const answerPfz = latestMetadata?.layers?.pfz;
+  const pfz: PfzAdvisory[] = answerPfz?.length ? answerPfz : directPfz;
   const cyclones: CycloneTrack[] = latestMetadata?.layers?.cyclones ?? [];
   const answerAlerts = latestMetadata?.layers?.alerts ?? [];
   const mapAlerts = answerAlerts.length > 0 ? answerAlerts : alerts;
@@ -697,7 +701,7 @@ export default function HomePage() {
 
   // Trip cards for the newest answer's own fishing zones.
   const answerRanked = useMemo(
-    () => rankPfz(answerPfz, effectiveOrigin, features),
+    () => rankPfz(answerPfz ?? [], effectiveOrigin, features),
     [answerPfz, effectiveOrigin, features],
   );
   const latestTrip: LatestTrip | null =
@@ -851,7 +855,6 @@ export default function HomePage() {
               onModeChange={tripMode.setMode}
               latestTrip={latestTrip}
               collapsed={!sheetOpen}
-              onExpand={() => setSheetOpen(true)}
               locale={locale}
               restoreDraft={failedDraft}
               onDraftRestored={() => setFailedDraft(null)}

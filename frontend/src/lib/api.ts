@@ -20,7 +20,7 @@ import {
   type MarineForecast,
   type OceanField,
   type PfzAdvisory,
-  PfzAvailability,
+  type PfzAvailability,
   type ProgressStep,
   type RoutePlanResponse,
   type RouteRequest,

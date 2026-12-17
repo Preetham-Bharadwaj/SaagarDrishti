@@ -12,6 +12,8 @@
     "start": "next start -p 3000",
     "pretypecheck": "npm run build -w @saagardrishti/shared",
     "typecheck": "tsc --noEmit",
+    "pretest": "npm run build -w @saagardrishti/shared",
+    "test": "vitest run",
     "clean": "rimraf .next"
   },
   "dependencies": {
@@ -24,11 +26,14 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.0.0",
+    "@testing-library/react": "^16.3.3",
     "@types/leaflet": "^1.9.16",
     "@types/node": "^22.10.5",
     "@types/react": "^19.0.7",
     "@types/react-dom": "^19.0.3",
+    "jsdom": "^29.1.1",
     "tailwindcss": "^4.0.0",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "vitest": "^5.1.2"
   }
 }

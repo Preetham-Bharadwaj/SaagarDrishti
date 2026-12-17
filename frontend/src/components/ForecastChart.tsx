@@ -107,6 +107,8 @@ export function ForecastChart({ point }: { point: GeoPoint }) {
     return () => {
       cancelled = true;
     };
+    // By value: callers pass a new object for the same place on each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [point.latitude, point.longitude]);
 
   if (state.status === 'loading') {
