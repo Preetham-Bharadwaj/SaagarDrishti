@@ -346,6 +346,8 @@ describe('the graph', () => {
       expect(reply.metadata.clarification?.missing).toBe('location');
       expect(reply.content).toContain('Atlantis');
       expect(reply.content).not.toMatch(/Kochi/);
+      // Or the Evidence tab would chart the sea where the user is.
+      expect(reply.metadata.layers?.focus).toBeNull();
       expect(ran).toEqual([]);
       expect(reply.context?.location).toBeNull();
     });

@@ -10,6 +10,7 @@ import type {
   FishingTime,
   PfzAdvisory,
   PfzState,
+  RiskAssessment,
 } from '@saagardrishti/shared';
 import {
   askDeparture,
@@ -616,6 +617,13 @@ export function communityLines(findings: AgentFindings): string[] {
   return lines;
 }
 
+/** Whether the level rests on model figures alone, not a warning or a cyclone. */
+function fromForecastOnly(risk: RiskAssessment): boolean {
+  return risk.factors
+    .filter((factor) => factor.level === risk.level)
+    .every((factor) => factor.sourceId.startsWith('open-meteo'));
+}
+
 export function describeRisk(findings: AgentFindings): string | null {
   const risk = findings.risk;
   if (!risk || risk.level === 'unknown') {
@@ -623,7 +631,7 @@ export function describeRisk(findings: AgentFindings): string | null {
   }
   const qualifier =
     findings.bulletinsRead === false
-      ? ' from forecast figures only; the official IMD marine bulletin could not be read'
+      ? `${fromForecastOnly(risk) ? ' from forecast figures only' : ''}; the official IMD marine bulletin could not be read`
       : risk.incomplete
         ? ' (based on incomplete data)'
         : '';
@@ -1357,6 +1365,9 @@ function fixedLead(context: AgentContext, findings: AgentFindings): string[] {
     if (level) {
       lead.push(localHazard(context.locale, level) ?? '');
       if (level !== 'unknown' && findings.bulletinsRead === false) {
+        if (findings.risk && fromForecastOnly(findings.risk)) {
+          lead.push(localText(context.locale, 'forecastOnly'));
+        }
         lead.push(localText(context.locale, 'bulletinUnread'));
       }
     }

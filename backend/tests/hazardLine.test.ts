@@ -153,6 +153,27 @@ describe('what the hazard level rests on', () => {
     expect(english.text.split('\n')[0]).toMatch(/LOW from forecast figures only.*IMD.*not be read/);
     const hindi = await composeAnswer(context('hi'), unread);
     expect(hindi.text).toContain(localText('hi', 'bulletinUnread'));
+    expect(hindi.text).toContain(localText('hi', 'forecastOnly'));
+  });
+
+  it('does not credit the forecast with a level that a warning set', async () => {
+    model.reply = '• 3.2 m';
+    const warned = findings('high', { bulletinsRead: false });
+    warned.risk!.factors = [
+      {
+        id: 'official_alert',
+        label: 'Official warning',
+        level: 'high',
+        observed: 'High waves',
+        threshold: 'Any severe alert',
+        sourceId: 'ndma-sachet',
+      },
+    ];
+    const english = await composeAnswer(context('en'), warned);
+    expect(english.text.split('\n')[0]).toMatch(/HIGH; the official IMD.*not be read/);
+    const hindi = await composeAnswer(context('hi'), warned);
+    expect(hindi.text).not.toContain(localText('hi', 'forecastOnly'));
+    expect(hindi.text).toContain(localText('hi', 'bulletinUnread'));
   });
 
   it('does not call a low reading manageable or safe', () => {

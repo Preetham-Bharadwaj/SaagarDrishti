@@ -362,7 +362,10 @@ export const graphOrchestrator: Orchestrator = {
     // Prefer the graph's own `location`: when the browser gave no position,
     // `resolveLocationNode` may have resolved one from a place named in the
     // question, and the map must centre on THAT, not stay with a null input.
-    const effectiveLocation = result.location ?? input.location;
+    // While the place is being asked about there is none: the user's own
+    // position would read as the answer for the place they named.
+    const effectiveLocation =
+      result.clarification?.missing === 'location' ? null : (result.location ?? input.location);
     const layers = await buildLayers(findings as Record<string, unknown>, effectiveLocation);
     const directives = buildDirectives(plan, findings, layers, result.shownZone);
     const sources = mergeSourceRefs(result.sources ?? []);
