@@ -612,16 +612,21 @@ function mapFeaturesFor(
   hazards: readonly Hazard[],
   alerts: readonly MarineAlert[],
 ): SafetyMapFeature[] {
-  const polygons = new Map(alerts.map((alert) => [`official.${alert.id}`, alert.polygon]));
+  const polygons = new Map(
+    alerts.map((alert) => [
+      `official.${alert.id}`,
+      alert.polygons ?? (alert.polygon ? [alert.polygon] : []),
+    ]),
+  );
   const features: SafetyMapFeature[] = [];
   let forecastDrawn = false;
 
   for (const hazard of hazards) {
     const point = onEarth(hazard.location.point);
     const base = { alertId: hazard.id, severity: hazard.severity, point, ring: null };
-    const ring = polygons.get(hazard.id);
-    if (ring && ring.length >= 3) {
-      features.push({ ...base, kind: 'official_area', ring });
+    const rings = (polygons.get(hazard.id) ?? []).filter((ring) => ring.length >= 3);
+    if (rings.length > 0) {
+      for (const ring of rings) features.push({ ...base, kind: 'official_area', ring });
       continue;
     }
     if (!point) continue;

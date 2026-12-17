@@ -183,7 +183,8 @@ export interface SafetySourceStatus {
   name: string;
   url: string | null;
   role: 'official_warnings' | 'cyclones' | 'forecast' | 'boundaries' | 'community';
-  status: 'checked' | 'cached' | 'unavailable';
+  /** `partial`: read just now, but not everything in it could be. */
+  status: 'checked' | 'partial' | 'cached' | 'unavailable';
   retrievedAt: string | null;
   ageSeconds: number | null;
 }

@@ -1,5 +1,6 @@
 import {
   SAFETY_RULES,
+  type AlertFeedReport,
   type CycloneTrack,
   type GeoPoint,
   type MarineBulletin,
@@ -201,6 +202,14 @@ export function sourceStatus(
   };
 }
 
+/** The alert feed's own report, as the status of a source. */
+export function feedSource(feed: AlertFeedReport | null): SafetySourceStatus {
+  return sourceStatus('ndma-sachet', 'official_warnings', {
+    status: !feed ? 'unavailable' : feed.status === 'stale' ? 'cached' : feed.status,
+    retrievedAt: feed?.checkedAt ?? null,
+  });
+}
+
 export function fromRef(
   role: SafetySourceStatus['role'],
   id: SourceId,
@@ -347,10 +356,8 @@ async function gather(
     survey,
     feedChecked,
     sources: [
-      sourceStatus('ndma-sachet', 'official_warnings', {
-        status: feedChecked ? 'checked' : feed?.status === 'stale' ? 'cached' : 'unavailable',
-        retrievedAt: feed?.checkedAt ?? null,
-      }),
+      // Warnings that could not be looked up were not checked, whatever the feed says.
+      feedSource(alerts === null ? null : feed),
       bulletins.source,
       cyclones.source,
       ...here.sources,
@@ -384,7 +391,13 @@ function judgeGaps(
     return { limitations, missing };
   }
   const bulletins = gathered.bulletins !== null;
-  if (!gathered.feedChecked && !bulletins) gap('warnings_unverified', true);
+  const feedPartial = gathered.sources.some(
+    (source) => source.role === 'official_warnings' && source.status === 'partial',
+  );
+  if (feedPartial) {
+    // Something in the feed is a warning nobody here could read.
+    gap('warnings_partial', true);
+  } else if (!gathered.feedChecked && !bulletins) gap('warnings_unverified', true);
   else if (!gathered.feedChecked || !bulletins) gap('warnings_partial', false);
   const forecast = gathered.here?.forecast;
   if (!forecast || forecast.waves.maxM === null || forecast.wind.maxKmh === null) {

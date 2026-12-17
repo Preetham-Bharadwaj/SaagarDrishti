@@ -521,7 +521,7 @@ describe('safety', () => {
     expect(response.status).toBe(200);
     expect(response.body).toEqual({
       alerts: [],
-      feed: { status: 'unavailable', checkedAt: null },
+      feed: { status: 'unavailable', checkedAt: null, coverage: null },
     });
   });
 

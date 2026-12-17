@@ -1,4 +1,4 @@
-import type { MarineAlert } from './alerts';
+import type { AlertFeedReport, MarineAlert } from './alerts';
 import type { ChatMessage } from './chat';
 import type { CommunityFindings, CommunityLayer } from './community';
 import type { CoastalFeature } from './geo';
@@ -113,7 +113,7 @@ export interface AgentFindings {
   /** Set instead of a route when the user is inland and must pick a harbour. */
   departureChoices?: DepartureChoice[];
   /** Whether the official alert feed had actually been read recently. */
-  alertFeed?: { status: 'checked' | 'stale' | 'unavailable'; checkedAt: string | null };
+  alertFeed?: AlertFeedReport;
   /** Harbours near the user, for "where is the nearest shelter" questions. */
   nearbyHarbours?: CoastalFeature[];
   /** The last check of the user's running safety watch. Decided without a model. */

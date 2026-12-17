@@ -1,5 +1,6 @@
 import {
   API_ROUTES,
+  type AlertFeedReport,
   type ApiErrorBody,
   type ChatMessage,
   type ChatStreamEvent,
@@ -334,7 +335,7 @@ export function checkGeofence(origin: GeoPoint, signal?: AbortSignal): Promise<G
 export interface AlertList {
   alerts: MarineAlert[];
   /** Whether the official feed was read recently; an empty list alone proves nothing. */
-  feed: { status: 'checked' | 'stale' | 'unavailable'; checkedAt: string | null };
+  feed: AlertFeedReport;
 }
 
 export function listAlerts(signal?: AbortSignal): Promise<AlertList> {

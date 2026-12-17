@@ -820,9 +820,12 @@ export default function MarineMap({
               const color = MAP_ALERT_COLORS[alert.severity] ?? MAP_INK.unknown;
               return (
                 <Fragment key={alert.id}>
+                  {/* Every area the issuer drew, not only the first. */}
                   {alert.polygon && alert.polygon.length >= 3 ? (
                     <Polygon
-                      positions={alert.polygon.map(([lon, lat]) => [lat, lon] as [number, number])}
+                      positions={(alert.polygons ?? [alert.polygon]).map((ring) => [
+                        ring.map(([lon, lat]) => [lat, lon] as [number, number]),
+                      ])}
                       pathOptions={{ color, weight: 1.5, opacity: 0.85, fillOpacity: 0.14 }}
                     >
                       <Popup>

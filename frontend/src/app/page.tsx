@@ -27,7 +27,7 @@ import { EmergencyBanner } from '@/components/EmergencyBanner';
 import { Header } from '@/components/Header';
 import { MapPanel } from '@/components/MapPanel';
 import { DEFAULT_VISIBLE_LAYERS, MAP_LAYERS, type MapLayerId } from '@/components/mapLayers';
-import { SafetyAlerts, type AlertFeedStatus } from '@/components/SafetyAlerts';
+import { alertFeedState, SafetyAlerts, type AlertFeedStatus } from '@/components/SafetyAlerts';
 import { spokenAlert } from '@/components/SafetyWatchPanel';
 import type { ConnectionState } from '@/components/StatusBadge';
 import * as api from '@/lib/api';
@@ -99,6 +99,7 @@ export default function HomePage() {
   const [bootAttempt, setBootAttempt] = useState(0);
   // "unavailable" must never read as "no warnings": the feed was not read.
   const [alertStatus, setAlertStatus] = useState<AlertFeedStatus>('loading');
+  const [alertsCheckedAt, setAlertsCheckedAt] = useState<string | null>(null);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [alertAttempt, setAlertAttempt] = useState(0);
 
@@ -227,10 +228,8 @@ export default function HomePage() {
           ? await api.listAlertsNear(position, 250, controller.signal)
           : await api.listAlerts(controller.signal);
         setAlerts(result.alerts);
-        // Nothing stored and the feed not read lately is "unknown", not "none".
-        setAlertStatus(
-          result.alerts.length > 0 || result.feed.status === 'checked' ? 'ok' : 'unavailable',
-        );
+        setAlertsCheckedAt(result.feed.checkedAt);
+        setAlertStatus(alertFeedState(result.feed, result.alerts.length));
       } catch (error) {
         if (!isAbort(error)) {
           setAlerts([]);
@@ -739,7 +738,11 @@ export default function HomePage() {
         locationStatus={geolocation.status}
         onRequestLocation={geolocation.requestPosition}
         warningCount={
-          watchedAlerts ? watchedAlerts.length : alertStatus === 'ok' ? groupedWarnings : null
+          watchedAlerts
+            ? watchedAlerts.length
+            : alertStatus === 'ok' || (alertStatus !== 'loading' && groupedWarnings > 0)
+              ? groupedWarnings
+              : null
         }
         warningCritical={warningCritical}
         onOpenWarnings={() => setAlertsOpen((open) => !open)}
@@ -768,7 +771,13 @@ export default function HomePage() {
 
       <SafetyAlerts
         alerts={mapAlerts}
-        status={answerAlerts.length > 0 ? 'ok' : alertStatus}
+        // Warnings from an answer say nothing about what the feed left out.
+        status={
+          answerAlerts.length > 0 && (alertStatus === 'loading' || alertStatus === 'unavailable')
+            ? 'ok'
+            : alertStatus
+        }
+        checkedAt={alertsCheckedAt}
         open={alertsOpen}
         onOpenChange={setAlertsOpen}
         onRetry={() => setAlertAttempt((attempt) => attempt + 1)}

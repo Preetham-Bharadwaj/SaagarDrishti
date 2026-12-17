@@ -1,9 +1,16 @@
+import type { AlertFeedReport } from '@saagardrishti/shared';
+
 import { emptyOutput, makeEvidence, type Agent, type AgentOutput } from './types';
 import { buildSourceRef } from '../datasources';
 import { alertFeedStatus, findAlertsNear } from '../services/alertService';
 import { assessRisk } from '../services/riskService';
 import { checkGeofence, hasInternationalBoundary } from '../services/zoneService';
 import { logger } from '../utils/logger';
+
+const feedNote = (feed: AlertFeedReport): string =>
+  feed.status === 'partial'
+    ? 'Part of the official alert feed could not be read'
+    : 'The official alert feed has not been read recently';
 
 /**
  * GIS & Risk Agent.
@@ -82,15 +89,17 @@ export const gisRiskAgent: Agent = {
         buildSourceRef({
           id: 'ndma-sachet',
           status:
-            feed.status === 'checked' ? 'live' : feed.status === 'stale' ? 'cached' : 'unavailable',
+            feed.status === 'checked' || feed.status === 'partial'
+              ? 'live'
+              : feed.status === 'stale'
+                ? 'cached'
+                : 'unavailable',
           retrievedAt: feed.checkedAt,
-          ...(feed.status === 'checked'
-            ? {}
-            : { note: 'The official alert feed has not been read recently.' }),
+          ...(feed.status === 'checked' ? {} : { note: feedNote(feed) }),
         }),
       );
       if (feed.status !== 'checked') {
-        degraded.push('the official alert feed has not been read recently');
+        degraded.push(feedNote(feed));
       }
     } catch (error) {
       logger.warn({ err: error }, 'Alert lookup failed');

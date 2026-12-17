@@ -56,6 +56,7 @@ import {
   fromRef,
   readBulletins,
   readCyclones,
+  feedSource,
   sourceStatus,
 } from './safetyMonitor';
 import { hasInternationalBoundary } from './zoneService';
@@ -400,15 +401,7 @@ async function gatherShared(
       return work;
     },
     sources: [
-      sourceStatus('ndma-sachet', 'official_warnings', {
-        status:
-          feed?.status === 'checked'
-            ? 'checked'
-            : feed?.status === 'stale'
-              ? 'cached'
-              : 'unavailable',
-        retrievedAt: feed?.checkedAt ?? null,
-      }),
+      feedSource(feed),
       bulletins.source,
       cyclones.source,
       sourceStatus('saagardrishti-community', 'community', {
@@ -436,7 +429,10 @@ async function hazardsFor(
   const alerts = new Map<string, MarineAlert>();
   for (const alert of read.flatMap((list) => list ?? [])) {
     // A drawn area concerns the path only if the path enters it.
-    if (!alert.polygon || pathTouchesRing(line, alert.polygon)) alerts.set(alert.id, alert);
+    const rings = alert.polygons ?? (alert.polygon ? [alert.polygon] : []);
+    if (rings.length === 0 || rings.some((ring) => pathTouchesRing(line, ring))) {
+      alerts.set(alert.id, alert);
+    }
   }
   // Nearest approach of each storm to any point of the path.
   const tracks = shared.tracks?.map((track) =>

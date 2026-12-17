@@ -48,7 +48,8 @@ function officialWarningStatus(input: SafetyInput): SafetyReport['officialWarnin
   const alerts = input.findings.alertFeed?.status === 'checked';
   const bulletins = read('imd-marine-bulletin');
   if (alerts && bulletins) return 'checked';
-  return alerts || bulletins ? 'partial' : 'unavailable';
+  const some = input.findings.alertFeed?.status === 'partial';
+  return alerts || bulletins || some ? 'partial' : 'unavailable';
 }
 
 /** True when the question is one a warning would change the answer to. */
@@ -81,9 +82,11 @@ export function validateSafety(input: SafetyInput): SafetyReport {
       add(
         'warnings_partly_verified',
         'caution',
-        findings.alertFeed?.status === 'checked'
-          ? 'IMD sea bulletins could not be read. Only the NDMA SACHET alert feed was checked for warnings.'
-          : 'The NDMA SACHET alert feed could not be read. Only IMD sea bulletins were checked for warnings.',
+        findings.alertFeed?.status === 'partial'
+          ? 'Only part of the official warnings could be read. One that is not shown here may be in force.'
+          : findings.alertFeed?.status === 'checked'
+            ? 'IMD sea bulletins could not be read. Only the NDMA SACHET alert feed was checked for warnings.'
+            : 'The NDMA SACHET alert feed could not be read. Only IMD sea bulletins were checked for warnings.',
       );
     }
   }

@@ -39,6 +39,8 @@ export const FISHER_KEYS = [
   'alertsLoading',
   'alertsNone',
   'alertsUnavailable',
+  'alertsPartial',
+  'alertsStale',
   'alertAreas',
   'alertUntil',
   'alertIssued',
@@ -113,6 +115,9 @@ export const FISHER_EN: Record<FisherKey, string> = {
   alertsLoading: 'Checking official warnings…',
   alertsNone:
     'The NDMA alert feed lists no warnings for your area. This is not an all-clear: check the IMD sea bulletin too.',
+  alertsPartial:
+    'Only part of the official warnings could be read. There may be one we cannot show. Check the IMD sea bulletin.',
+  alertsStale: 'These warnings were last read at {d}. Newer ones may be missing.',
   alertsUnavailable:
     'Warnings could not be loaded. This does not mean the sea is safe. Check IMD or INCOIS before going out.',
   alertAreas: 'Areas',
@@ -186,6 +191,9 @@ export const FISHER_TRANSLATIONS: Readonly<Record<string, Partial<Record<FisherK
     alertsLoading: 'आधिकारिक चेतावनियाँ जाँची जा रही हैं…',
     alertsNone:
       'NDMA की चेतावनी सूची में आपके क्षेत्र के लिए कोई चेतावनी नहीं है। इसका मतलब यह नहीं कि समुद्र सुरक्षित है: IMD का समुद्री बुलेटिन भी देखें।',
+    alertsPartial:
+      'आधिकारिक चेतावनियों का केवल कुछ हिस्सा पढ़ा जा सका। कोई चेतावनी छूटी हो सकती है। IMD का समुद्री बुलेटिन देखें।',
+    alertsStale: 'ये चेतावनियाँ पिछली बार {d} पर पढ़ी गई थीं। नई चेतावनियाँ छूटी हो सकती हैं।',
     alertsUnavailable:
       'चेतावनियाँ लोड नहीं हो सकीं। इसका मतलब यह नहीं कि समुद्र सुरक्षित है। जाने से पहले IMD या INCOIS देखें।',
     alertAreas: 'क्षेत्र',
@@ -257,6 +265,9 @@ export const FISHER_TRANSLATIONS: Readonly<Record<string, Partial<Record<FisherK
     alertsLoading: 'अधिकृत इशारे तपासत आहे…',
     alertsNone:
       'NDMA च्या इशारा यादीत तुमच्या भागासाठी इशारा नाही. याचा अर्थ समुद्र सुरक्षित आहे असा नाही: IMD चे सागरी बुलेटिनही पाहा.',
+    alertsPartial:
+      'अधिकृत इशाऱ्यांचा फक्त काही भाग वाचता आला. एखादा इशारा राहिलेला असू शकतो. IMD चे सागरी बुलेटिन पाहा.',
+    alertsStale: 'हे इशारे शेवटचे {d} वाजता वाचले. नवीन इशारे राहिलेले असू शकतात.',
     alertsUnavailable:
       'इशारे लोड होऊ शकले नाहीत. याचा अर्थ समुद्र सुरक्षित आहे असा नाही. जाण्यापूर्वी IMD किंवा INCOIS पाहा.',
     alertAreas: 'भाग',
@@ -329,6 +340,9 @@ export const FISHER_TRANSLATIONS: Readonly<Record<string, Partial<Record<FisherK
     alertsLoading: 'সরকারি সতর্কতা দেখা হচ্ছে…',
     alertsNone:
       'NDMA-র সতর্কতা তালিকায় আপনার এলাকার জন্য কোনো সতর্কতা নেই। এর মানে এই নয় যে সমুদ্র নিরাপদ: IMD-র সমুদ্র বুলেটিনও দেখুন।',
+    alertsPartial:
+      'সরকারি সতর্কতার শুধু কিছু অংশ পড়া গেছে। কোনো সতর্কতা বাদ পড়ে থাকতে পারে। IMD-এর সমুদ্র বুলেটিন দেখুন।',
+    alertsStale: 'এই সতর্কতাগুলি শেষবার {d} সময়ে পড়া হয়েছে। নতুন সতর্কতা বাদ থাকতে পারে।',
     alertsUnavailable:
       'সতর্কতা লোড করা যায়নি। এর মানে এই নয় যে সমুদ্র নিরাপদ। যাওয়ার আগে IMD বা INCOIS দেখে নিন।',
     alertAreas: 'এলাকা',
@@ -406,6 +420,9 @@ export const FISHER_TRANSLATIONS: Readonly<Record<string, Partial<Record<FisherK
     alertsLoading: 'அதிகாரப்பூர்வ எச்சரிக்கைகள் சரிபார்க்கப்படுகின்றன…',
     alertsNone:
       'NDMA எச்சரிக்கைப் பட்டியலில் உங்கள் பகுதிக்கு எச்சரிக்கை இல்லை. கடல் பாதுகாப்பானது என்று இதற்கு அர்த்தம் இல்லை: IMD கடல் அறிவிப்பையும் பாருங்கள்.',
+    alertsPartial:
+      'அதிகாரப்பூர்வ எச்சரிக்கைகளில் ஒரு பகுதியை மட்டுமே படிக்க முடிந்தது. ஏதேனும் எச்சரிக்கை விடுபட்டிருக்கலாம். IMD கடல் அறிவிப்பைப் பாருங்கள்.',
+    alertsStale: 'இந்த எச்சரிக்கைகள் கடைசியாக {d} மணிக்குப் படிக்கப்பட்டன. புதியவை விடுபட்டிருக்கலாம்.',
     alertsUnavailable:
       'எச்சரிக்கைகளை ஏற்ற முடியவில்லை. கடல் பாதுகாப்பானது என்று இதற்குப் பொருள் இல்லை. புறப்படும் முன் IMD அல்லது INCOIS பாருங்கள்.',
     alertAreas: 'பகுதிகள்',
@@ -478,6 +495,9 @@ export const FISHER_TRANSLATIONS: Readonly<Record<string, Partial<Record<FisherK
     alertsLoading: 'అధికారిక హెచ్చరికలు తనిఖీ చేస్తోంది…',
     alertsNone:
       'NDMA హెచ్చరికల జాబితాలో మీ ప్రాంతానికి హెచ్చరికలు లేవు. దీని అర్థం సముద్రం సురక్షితం అని కాదు: IMD సముద్ర బులెటిన్ కూడా చూడండి.',
+    alertsPartial:
+      'అధికారిక హెచ్చరికలలో కొంత భాగం మాత్రమే చదవగలిగాం. ఏదైనా హెచ్చరిక తప్పిపోయి ఉండవచ్చు. IMD సముద్ర బులెటిన్ చూడండి.',
+    alertsStale: 'ఈ హెచ్చరికలను చివరిగా {d} కి చదివాం. కొత్తవి తప్పిపోయి ఉండవచ్చు.',
     alertsUnavailable:
       'హెచ్చరికలను లోడ్ చేయలేకపోయాము. అంటే సముద్రం సురక్షితమని కాదు. బయలుదేరే ముందు IMD లేదా INCOIS చూడండి.',
     alertAreas: 'ప్రాంతాలు',
@@ -553,6 +573,9 @@ export const FISHER_TRANSLATIONS: Readonly<Record<string, Partial<Record<FisherK
     alertsLoading: 'ഔദ്യോഗിക മുന്നറിയിപ്പുകൾ പരിശോധിക്കുന്നു…',
     alertsNone:
       'NDMA മുന്നറിയിപ്പ് പട്ടികയിൽ നിങ്ങളുടെ പ്രദേശത്തിന് മുന്നറിയിപ്പില്ല. കടൽ സുരക്ഷിതമാണെന്ന് ഇതിനർത്ഥമില്ല: IMD കടൽ ബുള്ളറ്റിനും നോക്കുക.',
+    alertsPartial:
+      'ഔദ്യോഗിക മുന്നറിയിപ്പുകളുടെ ഒരു ഭാഗം മാത്രമേ വായിക്കാനായുള്ളൂ. ഏതെങ്കിലും മുന്നറിയിപ്പ് വിട്ടുപോയിരിക്കാം. IMD കടൽ ബുള്ളറ്റിൻ നോക്കുക.',
+    alertsStale: 'ഈ മുന്നറിയിപ്പുകൾ അവസാനമായി വായിച്ചത് {d}-ന്. പുതിയവ വിട്ടുപോയിരിക്കാം.',
     alertsUnavailable:
       'മുന്നറിയിപ്പുകൾ ലോഡ് ചെയ്യാനായില്ല. കടൽ സുരക്ഷിതമാണെന്ന് ഇതിനർത്ഥമില്ല. പോകുന്നതിന് മുൻപ് IMD അല്ലെങ്കിൽ INCOIS നോക്കുക.',
     alertAreas: 'പ്രദേശങ്ങൾ',
@@ -624,6 +647,9 @@ export const FISHER_TRANSLATIONS: Readonly<Record<string, Partial<Record<FisherK
     alertsLoading: 'ಅಧಿಕೃತ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಪರಿಶೀಲಿಸುತ್ತಿದೆ…',
     alertsNone:
       'NDMA ಎಚ್ಚರಿಕೆ ಪಟ್ಟಿಯಲ್ಲಿ ನಿಮ್ಮ ಪ್ರದೇಶಕ್ಕೆ ಎಚ್ಚರಿಕೆ ಇಲ್ಲ. ಸಮುದ್ರ ಸುರಕ್ಷಿತ ಎಂದು ಇದರ ಅರ್ಥವಲ್ಲ: IMD ಸಮುದ್ರ ಬುಲೆಟಿನ್ ಕೂಡ ನೋಡಿ.',
+    alertsPartial:
+      'ಅಧಿಕೃತ ಎಚ್ಚರಿಕೆಗಳ ಸ್ವಲ್ಪ ಭಾಗವನ್ನು ಮಾತ್ರ ಓದಲು ಆಯಿತು. ಯಾವುದಾದರೂ ಎಚ್ಚರಿಕೆ ತಪ್ಪಿರಬಹುದು. IMD ಸಮುದ್ರ ಬುಲೆಟಿನ್ ನೋಡಿ.',
+    alertsStale: 'ಈ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಕೊನೆಯದಾಗಿ {d} ಕ್ಕೆ ಓದಲಾಗಿದೆ. ಹೊಸವು ತಪ್ಪಿರಬಹುದು.',
     alertsUnavailable:
       'ಎಚ್ಚರಿಕೆಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗಲಿಲ್ಲ. ಸಮುದ್ರ ಸುರಕ್ಷಿತ ಎಂದು ಇದರ ಅರ್ಥವಲ್ಲ. ಹೊರಡುವ ಮೊದಲು IMD ಅಥವಾ INCOIS ನೋಡಿ.',
     alertAreas: 'ಪ್ರದೇಶಗಳು',
@@ -695,6 +721,9 @@ export const FISHER_TRANSLATIONS: Readonly<Record<string, Partial<Record<FisherK
     alertsLoading: 'સત્તાવાર ચેતવણીઓ તપાસી રહ્યા છીએ…',
     alertsNone:
       'NDMA ની ચેતવણી યાદીમાં તમારા વિસ્તાર માટે કોઈ ચેતવણી નથી. આનો અર્થ એ નથી કે દરિયો સુરક્ષિત છે: IMD નું દરિયાઈ બુલેટિન પણ જુઓ.',
+    alertsPartial:
+      'સત્તાવાર ચેતવણીઓનો ફક્ત થોડો ભાગ વાંચી શકાયો. કોઈ ચેતવણી રહી ગઈ હોઈ શકે. IMD નું દરિયાઈ બુલેટિન જુઓ.',
+    alertsStale: 'આ ચેતવણીઓ છેલ્લે {d} વાગ્યે વાંચી હતી. નવી ચેતવણીઓ રહી ગઈ હોઈ શકે.',
     alertsUnavailable:
       'ચેતવણીઓ લોડ થઈ શકી નહીં. તેનો અર્થ એ નથી કે દરિયો સુરક્ષિત છે. જતા પહેલાં IMD અથવા INCOIS જુઓ.',
     alertAreas: 'વિસ્તારો',
@@ -766,6 +795,9 @@ export const FISHER_TRANSLATIONS: Readonly<Record<string, Partial<Record<FisherK
     alertsLoading: 'ସରକାରୀ ଚେତାବନୀ ଯାଞ୍ଚ ହେଉଛି…',
     alertsNone:
       'NDMA ଚେତାବନୀ ତାଲିକାରେ ଆପଣଙ୍କ ଅଞ୍ଚଳ ପାଇଁ ଚେତାବନୀ ନାହିଁ। ଏହାର ଅର୍ଥ ନୁହେଁ ଯେ ସମୁଦ୍ର ସୁରକ୍ଷିତ: IMD ସମୁଦ୍ର ବୁଲେଟିନ୍ ମଧ୍ୟ ଦେଖନ୍ତୁ।',
+    alertsPartial:
+      'ସରକାରୀ ଚେତାବନୀର କେବଳ କିଛି ଅଂଶ ପଢ଼ିହେଲା। କୌଣସି ଚେତାବନୀ ଛାଡ଼ି ଯାଇଥାଇପାରେ। IMD ସମୁଦ୍ର ବୁଲେଟିନ୍ ଦେଖନ୍ତୁ।',
+    alertsStale: 'ଏହି ଚେତାବନୀଗୁଡ଼ିକ ଶେଷଥର {d} ରେ ପଢ଼ାଯାଇଥିଲା। ନୂଆ ଚେତାବନୀ ଛାଡ଼ି ଯାଇଥାଇପାରେ।',
     alertsUnavailable:
       'ଚେତାବନୀ ଲୋଡ ହୋଇପାରିଲା ନାହିଁ। ଏହାର ଅର୍ଥ ନୁହେଁ ଯେ ସମୁଦ୍ର ସୁରକ୍ଷିତ। ଯିବା ପୂର୍ବରୁ IMD କିମ୍ବା INCOIS ଦେଖନ୍ତୁ।',
     alertAreas: 'ଅଞ୍ଚଳ',

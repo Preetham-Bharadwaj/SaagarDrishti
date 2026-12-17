@@ -1,6 +1,6 @@
 'use client';
 
-import type { AlertKind, AlertSeverity, MarineAlert } from '@saagardrishti/shared';
+import type { AlertFeedReport, AlertKind, AlertSeverity, MarineAlert } from '@saagardrishti/shared';
 
 import { ALERT_COLORS } from './mapLayers';
 import { SafetyWatchBar, SafetyWatchDetails } from './SafetyWatchPanel';
@@ -11,8 +11,21 @@ import { uiText, type Translate, type UiKey } from '@/lib/i18n';
  * `unavailable` is NOT the same as "no warnings": the feed could not be read,
  * so the sea may still be under a warning nobody here can see. The two states
  * look and read differently on purpose.
+ *
+ * `partial` and `stale` sit between them: what is listed is real, but the list
+ * may not be all of it, and it has to say so even when it is not empty.
  */
-export type AlertFeedStatus = 'loading' | 'ok' | 'unavailable';
+export type AlertFeedStatus = 'loading' | 'ok' | 'partial' | 'stale' | 'unavailable';
+
+/** What the feed's own report, with how many warnings are held, means here. */
+export function alertFeedState(
+  feed: AlertFeedReport,
+  held: number,
+): Exclude<AlertFeedStatus, 'loading'> {
+  if (feed.status === 'checked') return 'ok';
+  if (feed.status === 'partial') return 'partial';
+  return feed.status === 'stale' && held > 0 ? 'stale' : 'unavailable';
+}
 
 const SEVERITY_ORDER: Record<AlertSeverity, number> = {
   extreme: 3,
@@ -211,6 +224,8 @@ export interface WatchControls {
 interface SafetyAlertsProps {
   alerts: MarineAlert[];
   status: AlertFeedStatus;
+  /** When the feed was last read, for the line that says it is out of date. */
+  checkedAt?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onRetry: () => void;
@@ -226,6 +241,7 @@ interface SafetyAlertsProps {
 export function SafetyAlerts({
   alerts,
   status,
+  checkedAt = null,
   open,
   onOpenChange,
   onRetry,
@@ -245,6 +261,13 @@ export function SafetyAlerts({
   );
   const others = grouped.filter((group) => !listed.has(group.alert.headline));
 
+  const incomplete =
+    status === 'partial'
+      ? t('alertsPartial')
+      : status === 'stale'
+        ? t('alertsStale', { d: formatWhen(checkedAt, locale) ?? '—' })
+        : null;
+
   return (
     <div className="relative z-[1500] shrink-0">
       {watchSpeaks ? null : (
@@ -257,6 +280,15 @@ export function SafetyAlerts({
           t={t}
         />
       )}
+      {incomplete && !watchSpeaks ? (
+        <p
+          role="status"
+          className="flex items-center gap-2 border-b border-signal-amber/40 bg-signal-amber/15 px-4 py-2 text-sm text-signal-amber"
+        >
+          <WarningIcon className="h-5 w-5 shrink-0" />
+          {incomplete}
+        </p>
+      ) : null}
       <SafetyWatchBar controls={controls} open={open} onOpenChange={onOpenChange} locale={locale} />
 
       {open ? (
@@ -328,6 +360,9 @@ function OfficialBanner({
   }
 
   const worst = grouped[0];
+  if (!worst && status !== 'ok') {
+    return null; // The line below it says the list is incomplete.
+  }
   if (!worst) {
     // Not green: an empty list is not a statement that the sea is safe.
     return (

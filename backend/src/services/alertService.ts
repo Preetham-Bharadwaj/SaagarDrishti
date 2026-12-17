@@ -1,4 +1,5 @@
 import type {
+  AlertFeedReport,
   AlertKind,
   AlertSeverity,
   GeoPoint,
@@ -7,11 +8,15 @@ import type {
 } from '@saagardrishti/shared';
 
 import { env } from '../config/env';
-import { fetchSachetAlerts } from '../datasources';
+import { fetchSachetAlerts, type FeedProblem, type SachetEntry } from '../datasources';
+import type { PoolClient } from 'pg';
+
 import { query, withTransaction } from '../db/pool';
 import { findNearestFeature } from './geoService';
 import { roundTo } from '../utils/geo';
 import { logger } from '../utils/logger';
+
+const FEED_ID = 'ndma-sachet';
 
 interface AlertRow {
   id: string;
@@ -27,7 +32,7 @@ interface AlertRow {
   effective_from: Date | null;
   expires_at: Date | null;
   source_url: string | null;
-  polygon_json: string | null;
+  area_json: string | null;
   centroid_lon: number | null;
   centroid_lat: number | null;
   distance_km: number | null;
@@ -47,25 +52,28 @@ const ALERT_COLUMNS = `
   a.effective_from,
   a.expires_at,
   a.source_url,
-  ST_AsGeoJSON(a.polygon::geometry) AS polygon_json,
+  ST_AsGeoJSON(a.area::geometry) AS area_json,
   ST_X(a.centroid::geometry) AS centroid_lon,
   ST_Y(a.centroid::geometry) AS centroid_lat
 `;
 
-function parsePolygon(json: string | null): Position[] | null {
+/** The outer ring of every affected polygon. */
+function parseArea(json: string | null): Position[][] {
   if (!json) {
-    return null;
+    return [];
   }
   try {
-    const parsed = JSON.parse(json) as { type: string; coordinates: number[][][] };
-    const ring = parsed.coordinates?.[0];
-    return Array.isArray(ring) && ring.length >= 3 ? (ring as Position[]) : null;
+    const parsed = JSON.parse(json) as { coordinates: number[][][][] };
+    return parsed.coordinates
+      .map((polygon) => polygon[0] as Position[] | undefined)
+      .filter((ring): ring is Position[] => ring !== undefined && ring.length >= 3);
   } catch {
-    return null;
+    return [];
   }
 }
 
 function toAlert(row: AlertRow): MarineAlert {
+  const rings = parseArea(row.area_json);
   return {
     id: row.id,
     kind: row.kind,
@@ -77,7 +85,8 @@ function toAlert(row: AlertRow): MarineAlert {
     issuedAt: row.issued_at?.toISOString() ?? null,
     effectiveFrom: row.effective_from?.toISOString() ?? null,
     expiresAt: row.expires_at?.toISOString() ?? null,
-    polygon: parsePolygon(row.polygon_json),
+    polygon: rings[0] ?? null,
+    ...(rings.length > 1 ? { polygons: rings } : {}),
     centroid:
       row.centroid_lon === null || row.centroid_lat === null
         ? null
@@ -106,81 +115,159 @@ function polygonWkt(points: Position[]): string {
 }
 
 export interface RefreshResult {
+  /** Entries in the feed, usable or not. */
   fetched: number;
   stored: number;
+  rejected: number;
+  unresolved: number;
   status: 'ok' | 'degraded' | 'failed';
   message: string;
+}
+
+/** `$13` is one WKT polygon per affected area; overlapping ones are merged. */
+const UPSERT_ALERT = `
+  INSERT INTO alerts (external_id, source_id, kind, severity, headline, description,
+                      areas, issued_by, issued_at, effective_from, expires_at, source_url,
+                      area, polygon, centroid, raw, last_seen_at)
+  SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10::timestamptz, $11::timestamptz, $12,
+         shape.area, ST_GeometryN(shape.area::geometry, 1)::geography,
+         CASE WHEN shape.area IS NULL THEN NULL
+              ELSE ST_Centroid(shape.area::geometry)::geography END,
+         $14::jsonb, now()
+    FROM (
+      SELECT CASE WHEN ST_IsEmpty(merged.g) THEN NULL ELSE ST_Multi(merged.g)::geography END AS area
+        FROM (
+          SELECT ST_Union(
+                   ST_CollectionExtract(ST_MakeValid(ST_GeomFromText(wkt, 4326)), 3)
+                 ) AS g
+            FROM unnest($13::text[]) AS wkt
+        ) merged
+    ) shape
+  ON CONFLICT (source_id, external_id) DO UPDATE
+    SET severity = EXCLUDED.severity,
+        kind = EXCLUDED.kind,
+        headline = EXCLUDED.headline,
+        description = EXCLUDED.description,
+        areas = EXCLUDED.areas,
+        issued_by = EXCLUDED.issued_by,
+        issued_at = EXCLUDED.issued_at,
+        effective_from = EXCLUDED.effective_from,
+        expires_at = EXCLUDED.expires_at,
+        area = EXCLUDED.area,
+        polygon = EXCLUDED.polygon,
+        centroid = EXCLUDED.centroid,
+        last_seen_at = now()
+  RETURNING area IS NOT NULL AS placed`;
+
+type Stored = 'stored' | 'stored_without_shape' | 'failed';
+
+/**
+ * Stores one warning without putting the others at risk.
+ *
+ * PostgreSQL abandons a whole transaction at the first error, so catching the
+ * error in JavaScript is not enough: each warning needs its own savepoint.
+ * One whose shape cannot be used is kept without it, and then counts for the
+ * whole coast it names. A missed warning is far worse than a wide one.
+ */
+async function storeAlert(client: PoolClient, entry: SachetEntry): Promise<Stored> {
+  const { alert } = entry;
+  const write = async (polygons: Position[][]): Promise<boolean> => {
+    await client.query('SAVEPOINT one_alert');
+    try {
+      const { rows } = await client.query<{ placed: boolean }>(UPSERT_ALERT, [
+        alert.id,
+        alert.sourceId,
+        alert.kind,
+        alert.severity,
+        alert.headline.slice(0, 500),
+        alert.description,
+        alert.areas,
+        alert.issuedBy,
+        alert.issuedAt,
+        alert.effectiveFrom,
+        alert.expiresAt,
+        alert.sourceUrl,
+        polygons.map(polygonWkt),
+        JSON.stringify({ kind: alert.kind, resolved: entry.resolved }),
+      ]);
+      await client.query('RELEASE SAVEPOINT one_alert');
+      return polygons.length === 0 || rows[0]?.placed === true;
+    } catch (error) {
+      await client.query('ROLLBACK TO SAVEPOINT one_alert');
+      logger.debug({ err: error, alert: alert.id }, 'A warning could not be stored as it came');
+      return false;
+    }
+  };
+
+  const shapes = alert.polygons ?? (alert.polygon ? [alert.polygon] : []);
+  if (await write(shapes)) {
+    return 'stored';
+  }
+  return shapes.length > 0 && (await write([])) ? 'stored_without_shape' : 'failed';
 }
 
 /**
  * Pulls the official feed and upserts it.
  *
  * Alerts are keyed on (source, upstream id), so re-running is safe and an
- * amended alert replaces its earlier version rather than duplicating it.
+ * amended alert replaces its earlier version rather than duplicating it. What
+ * was read, and what could not be, is recorded in the same transaction:
+ * `alertFeedStatus` then speaks about warnings stored, not bytes received.
  */
 export async function refreshAlerts(): Promise<RefreshResult> {
   const outcome = await fetchSachetAlerts();
 
   if (!outcome.ok) {
+    // Nothing is written: the stored warnings stay in force, and the last
+    // check ages until the interface says it is out of date.
     return {
       fetched: 0,
       stored: 0,
+      rejected: 0,
+      unresolved: 0,
       status: 'failed',
       message: `Could not reach the alert feed: ${outcome.error}`,
     };
   }
 
+  const feed = outcome.value;
+  const problems: FeedProblem[] = [...feed.problems];
   let stored = 0;
+  let rejected = feed.rejected;
 
   await withTransaction(async (client) => {
-    for (const alert of outcome.value) {
-      const polygon = alert.polygon && alert.polygon.length >= 3 ? polygonWkt(alert.polygon) : null;
-      const centroid = alert.centroid;
+    const lost = new Set<string>();
+    for (const entry of feed.entries) {
+      const result = await storeAlert(client, entry);
+      if (result === 'failed') {
+        lost.add(entry.alert.id);
+        rejected += 1;
+        problems.push({ entry: null, reason: 'not_storable' });
+        continue;
+      }
+      stored += 1;
+      if (result === 'stored_without_shape') {
+        problems.push({ entry: null, reason: 'bad_polygon' });
+      }
+      // The headline-only copy is keyed on the link. It goes once the details
+      // are known, and comes back if a newer version cannot be read.
+      await client.query(
+        `UPDATE alerts SET superseded_by = $3
+          WHERE source_id = $1 AND external_id = $2`,
+        entry.resolved
+          ? [FEED_ID, entry.alert.sourceUrl, entry.alert.id]
+          : [FEED_ID, entry.alert.id, null],
+      );
+    }
 
-      try {
+    for (const old of feed.superseded) {
+      // A replacement that was lost replaces nothing.
+      if (old.by !== old.externalId && !lost.has(old.by)) {
         await client.query(
-          `INSERT INTO alerts (external_id, source_id, kind, severity, headline, description,
-                               areas, issued_by, issued_at, effective_from, expires_at, source_url,
-                               polygon, centroid, raw, last_seen_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10::timestamptz, $11::timestamptz, $12,
-                   CASE WHEN $13::text IS NULL THEN NULL
-                        ELSE ST_SetSRID(ST_GeomFromText($13::text), 4326)::geography END,
-                   CASE WHEN $14::double precision IS NULL OR $15::double precision IS NULL THEN NULL
-                        ELSE ST_SetSRID(ST_MakePoint($14::double precision, $15::double precision), 4326)::geography END,
-                   $16::jsonb, now())
-           ON CONFLICT (source_id, external_id) DO UPDATE
-             SET severity = EXCLUDED.severity,
-                 kind = EXCLUDED.kind,
-                 headline = EXCLUDED.headline,
-                 description = EXCLUDED.description,
-                 areas = EXCLUDED.areas,
-                 expires_at = EXCLUDED.expires_at,
-                 polygon = EXCLUDED.polygon,
-                 centroid = EXCLUDED.centroid,
-                 last_seen_at = now()`,
-          [
-            alert.id,
-            alert.sourceId,
-            alert.kind,
-            alert.severity,
-            alert.headline.slice(0, 500),
-            alert.description,
-            alert.areas,
-            alert.issuedBy,
-            alert.issuedAt,
-            alert.effectiveFrom,
-            alert.expiresAt,
-            alert.sourceUrl,
-            polygon,
-            centroid?.longitude ?? null,
-            centroid?.latitude ?? null,
-            JSON.stringify({ kind: alert.kind }),
-          ],
+          `UPDATE alerts SET superseded_by = $4
+            WHERE source_id = $1 AND external_id = $2 AND issued_by = $3`,
+          [FEED_ID, old.externalId, old.issuedBy, old.by],
         );
-        stored += 1;
-      } catch (error) {
-        // One malformed alert must not abandon the rest of the feed.
-        logger.debug({ err: error, alert: alert.id }, 'Skipped an alert that could not be stored');
       }
     }
 
@@ -190,21 +277,55 @@ export async function refreshAlerts(): Promise<RefreshResult> {
         WHERE last_seen_at < now() - interval '14 days'
           AND (expires_at IS NULL OR expires_at < now())`,
     );
+
+    await client.query(
+      `INSERT INTO feed_coverage AS c
+              (source_id, checked_at, retrieved, valid, rejected, unresolved, duplicates, problems)
+       VALUES ($1, $2::timestamptz, $3, $4, $5, $6, $7, $8::jsonb)
+       ON CONFLICT (source_id) DO UPDATE
+         SET checked_at = EXCLUDED.checked_at,
+             retrieved = EXCLUDED.retrieved,
+             valid = EXCLUDED.valid,
+             rejected = EXCLUDED.rejected,
+             unresolved = EXCLUDED.unresolved,
+             duplicates = EXCLUDED.duplicates,
+             problems = EXCLUDED.problems,
+             -- The feed holds only the newest warnings. If its oldest is newer
+             -- than the last check, some came and went unseen in between.
+             gap_at = CASE WHEN $9::timestamptz > c.checked_at THEN now() ELSE c.gap_at END`,
+      [
+        FEED_ID,
+        outcome.source.retrievedAt ?? new Date().toISOString(),
+        feed.retrieved,
+        Math.max(0, stored - feed.unresolved),
+        rejected,
+        feed.unresolved,
+        feed.duplicates,
+        JSON.stringify(problems.slice(0, 50)),
+        feed.oldest,
+      ],
+    );
   });
 
-  const degraded = stored < outcome.value.length;
+  if (problems.length > 0) {
+    logger.warn({ problems: problems.slice(0, 20) }, 'Some official warnings had problems');
+  }
+
+  const cached = outcome.source.status === 'cached';
   return {
-    fetched: outcome.value.length,
+    fetched: feed.retrieved,
     stored,
-    status: outcome.source.status === 'cached' ? 'degraded' : degraded ? 'degraded' : 'ok',
-    message:
-      outcome.source.status === 'cached'
-        ? 'Alert feed served from cache; upstream was unreachable.'
-        : `Stored ${stored} of ${outcome.value.length} alerts from the official feed.`,
+    rejected,
+    unresolved: feed.unresolved,
+    status: cached || rejected > 0 || feed.unresolved > 0 ? 'degraded' : 'ok',
+    message: cached
+      ? 'Alert feed served from cache; upstream was unreachable.'
+      : `Read all ${feed.retrieved} entries: ${stored} warnings stored, ${rejected} unusable, ${feed.unresolved} with a headline only.`,
   };
 }
 
-const ACTIVE_PREDICATE = '(a.expires_at IS NULL OR a.expires_at > now())';
+const ACTIVE_PREDICATE =
+  '(a.superseded_by IS NULL AND (a.expires_at IS NULL OR a.expires_at > now()))';
 
 export async function listActiveAlerts(limit = 50): Promise<MarineAlert[]> {
   const { rows } = await query<AlertRow>(
@@ -315,8 +436,8 @@ export function alertConcernsState(
 }
 
 /**
- * Alerts affecting a position: either the official polygon contains it, or the
- * alert's centroid is within the radius. Alerts with no geometry at all are
+ * Alerts affecting a position: any part of the official area is within the
+ * radius, measured from its edge. Alerts with no geometry at all are
  * included only when `includeUnlocated` is set, because a national bulletin
  * still matters even though it cannot be placed on the map; of those, the ones
  * about another state are left out.
@@ -336,15 +457,14 @@ export async function findAlertsNear(
        SELECT ST_SetSRID(ST_MakePoint($1::double precision, $2::double precision), 4326)::geography AS g
      )
      SELECT ${ALERT_COLUMNS},
-            CASE WHEN a.centroid IS NULL THEN NULL
-                 ELSE ST_Distance(a.centroid, o.g) / 1000.0 END AS distance_km
+            ST_Distance(COALESCE(a.area, a.centroid), o.g) / 1000.0 AS distance_km
        FROM alerts a
        CROSS JOIN origin o
       WHERE ${ACTIVE_PREDICATE}
         AND (
-          (a.polygon IS NOT NULL AND ST_Covers(a.polygon, o.g))
-          OR (a.centroid IS NOT NULL AND ST_DWithin(a.centroid, o.g, $3::double precision))
-          OR ($4::boolean AND a.polygon IS NULL AND a.centroid IS NULL)
+          ST_DWithin(a.area, o.g, $3::double precision)
+          OR (a.area IS NULL AND ST_DWithin(a.centroid, o.g, $3::double precision))
+          OR ($4::boolean AND a.area IS NULL AND a.centroid IS NULL)
         )
       ORDER BY
         CASE a.severity
@@ -390,27 +510,44 @@ export async function countAlertsBySeverity(): Promise<Record<AlertSeverity, num
 /** Two missed polls and a margin; never tighter than an hour. */
 const FEED_FRESH_MS = Math.max(3_600_000, env.alerts.pollIntervalSeconds * 3_000);
 
+/** How long warnings missed between two checks could still be in force. */
+const GAP_MATTERS = '24 hours';
+
 /**
- * Whether the official alert feed was actually read recently.
+ * Whether the official alert feed was actually read recently, and all of it.
  *
- * The alert table being empty means "no alerts" only if someone looked. When
- * the feed has been failing, an empty result must be reported as unverified,
- * never as an all-clear.
+ * The alert table being empty means "no alerts" only if someone looked at
+ * every entry. When the feed has been failing, or part of it could not be
+ * read, an empty result must be reported as unverified, never as an all-clear.
  */
-export async function alertFeedStatus(): Promise<{
-  status: 'checked' | 'stale' | 'unavailable';
-  checkedAt: string | null;
-}> {
-  const { rows } = await query<{ last_success_at: Date | null }>(
-    'SELECT last_success_at FROM source_health WHERE source_id = $1',
-    ['ndma-sachet'],
+export async function alertFeedStatus(): Promise<AlertFeedReport> {
+  const { rows } = await query<{
+    checked_at: Date;
+    retrieved: number;
+    valid: number;
+    rejected: number;
+    unresolved: number;
+    gap: boolean;
+  }>(
+    `SELECT checked_at, retrieved, valid, rejected, unresolved,
+            COALESCE(gap_at > now() - interval '${GAP_MATTERS}', false) AS gap
+       FROM feed_coverage WHERE source_id = $1`,
+    [FEED_ID],
   );
-  const last = rows[0]?.last_success_at ?? null;
-  if (!last) {
-    return { status: 'unavailable', checkedAt: null };
+  const row = rows[0];
+  if (!row) {
+    return { status: 'unavailable', checkedAt: null, coverage: null };
   }
+  const { retrieved, valid, rejected, unresolved, gap } = row;
+  const complete = rejected === 0 && unresolved === 0 && !gap;
   return {
-    status: Date.now() - last.getTime() <= FEED_FRESH_MS ? 'checked' : 'stale',
-    checkedAt: last.toISOString(),
+    status:
+      Date.now() - row.checked_at.getTime() > FEED_FRESH_MS
+        ? 'stale'
+        : complete
+          ? 'checked'
+          : 'partial',
+    checkedAt: row.checked_at.toISOString(),
+    coverage: { retrieved, valid, rejected, unresolved, gap },
   };
 }
