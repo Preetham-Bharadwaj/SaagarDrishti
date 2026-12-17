@@ -8,12 +8,19 @@ import { z } from 'zod';
 
 import { isTimezone } from '../llm/timeExpressions';
 import { describeError } from '../middleware/errorHandler';
+import { requesterForNewSession, requesterOf } from '../middleware/requester';
 import * as chatService from '../services/chatService';
 import { asyncRoute } from '../utils/asyncRoute';
 import { logger } from '../utils/logger';
 import { parseOrThrow } from '../utils/validate';
 
 export const chatRouter: Router = Router();
+
+// Conversations carry exact positions: no proxy or browser cache may keep one.
+chatRouter.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 
 const STREAM_TYPE = 'application/x-ndjson';
 
@@ -82,7 +89,13 @@ const ClientContextBody = z.object({
 
 const SendMessageBody = z.object({
   sessionId: uuidString('sessionId'),
-  content: z.string().trim().min(1, 'Message cannot be empty').max(MAX_MESSAGE_LENGTH),
+  content: z
+    .string()
+    // PostgreSQL cannot store a NUL character.
+    .refine((value) => !value.includes('\0'), 'Message contains an invalid character')
+    .trim()
+    .min(1, 'Message cannot be empty')
+    .max(MAX_MESSAGE_LENGTH),
   location: LocationBody.optional(),
   context: ClientContextBody.optional(),
 });
@@ -93,7 +106,7 @@ chatRouter.post(
     const body = parseOrThrow(CreateSessionBody, req.body ?? {});
     const session = await chatService.createSession({
       ...body,
-      userId: req.user?.id ?? null,
+      owner: await requesterForNewSession(req, res),
       // A signed-in user's saved language wins when none was asked for.
       locale: body.locale ?? req.user?.locale,
     });
@@ -105,7 +118,7 @@ chatRouter.get(
   '/sessions',
   asyncRoute(async (req, res) => {
     const { limit } = parseOrThrow(ListQuery, req.query);
-    const sessions = await chatService.listSessions(limit, req.user?.id ?? null);
+    const sessions = await chatService.listSessions(limit, await requesterOf(req));
     res.json({ sessions });
   }),
 );
@@ -114,7 +127,7 @@ chatRouter.get(
   '/sessions/:id',
   asyncRoute(async (req, res) => {
     const { id } = parseOrThrow(SessionIdParams, req.params);
-    const session = await chatService.getSession(id, req.user?.id ?? null);
+    const session = await chatService.getSession(id, await requesterOf(req));
     res.json({ session });
   }),
 );
@@ -124,7 +137,7 @@ chatRouter.get(
   asyncRoute(async (req, res) => {
     const { id } = parseOrThrow(SessionIdParams, req.params);
     const { limit } = parseOrThrow(ListQuery, req.query);
-    const messages = await chatService.listMessages(id, limit, req.user?.id ?? null);
+    const messages = await chatService.listMessages(id, limit, await requesterOf(req));
     res.json({ messages });
   }),
 );
@@ -133,7 +146,7 @@ chatRouter.post(
   '/messages',
   asyncRoute(async (req, res) => {
     const body = parseOrThrow(SendMessageBody, req.body ?? {});
-    const input = { ...body, requesterId: req.user?.id ?? null };
+    const input = { ...body, requester: await requesterOf(req) };
 
     if (!req.get('accept')?.includes(STREAM_TYPE)) {
       res.status(201).json(await chatService.sendMessage(input));

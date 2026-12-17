@@ -8,6 +8,7 @@ import {
   listActiveAlerts,
   refreshAlerts,
 } from '../services/alertService';
+import { requireOperator } from '../middleware/auth';
 import { asyncRoute } from '../utils/asyncRoute';
 import { parseOrThrow } from '../utils/validate';
 
@@ -55,9 +56,13 @@ alertsRouter.get(
   }),
 );
 
-/** Pulls the official feed on demand; the poller does this on a schedule too. */
+/**
+ * Pulls the official feed on demand; the poller does this on a schedule too.
+ * For the operator: anyone else could use us to hammer NDMA's server.
+ */
 alertsRouter.post(
   '/refresh',
+  requireOperator,
   asyncRoute(async (_req, res) => {
     const result = await refreshAlerts();
     res.status(result.status === 'failed' ? 503 : 200).json(result);

@@ -1,6 +1,14 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+
 import type { NextFunction, Request, Response } from 'express';
 
-import { findUserById, verifyToken, type PublicUser } from '../services/authService';
+import { env } from '../config/env';
+import {
+  findUserByToken,
+  verifyToken,
+  type PublicUser,
+  type TokenPayload,
+} from '../services/authService';
 import { HttpError } from '../utils/httpError';
 
 /**
@@ -16,6 +24,8 @@ import { HttpError } from '../utils/httpError';
 declare module 'express-serve-static-core' {
   interface Request {
     user?: PublicUser;
+    /** The token `user` came from, so signing out can end it. */
+    token?: TokenPayload;
   }
 }
 
@@ -49,9 +59,10 @@ export async function optionalAuth(
   try {
     // Look the user up rather than trusting the token's claims: this way a
     // deleted account's token stops working immediately.
-    const user = await findUserById(payload.sub);
+    const user = await findUserByToken(payload);
     if (user) {
       req.user = user;
+      req.token = payload;
     }
     next();
   } catch (error) {
@@ -65,4 +76,16 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
     return;
   }
   next();
+}
+
+/**
+ * For the person running the server: the `X-Admin-Token` header must match
+ * ADMIN_TOKEN. Without one set, open in development and closed in production.
+ */
+export function requireOperator(req: Request, _res: Response, next: NextFunction): void {
+  const expected = env.adminToken;
+  const given = req.header('x-admin-token') ?? '';
+  const digest = (text: string): Buffer => createHash('sha256').update(text).digest();
+  const allowed = expected ? timingSafeEqual(digest(given), digest(expected)) : !env.isProduction;
+  next(allowed ? undefined : HttpError.notFound());
 }

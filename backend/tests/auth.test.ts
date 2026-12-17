@@ -45,3 +45,15 @@ describe('session tokens', () => {
     expect(verifyToken(foreign)).toBeNull();
   });
 });
+
+describe('signing secrets and passwords', () => {
+  it('does not accept a token signed with the secret once written in the source', async () => {
+    const { default: jwt } = await import('jsonwebtoken');
+    const forged = jwt.sign(
+      { sub: USER.id, email: USER.email, jti: USER.id },
+      'saagardrishti-development-only-secret-do-not-use-in-production',
+      { expiresIn: '1h' },
+    );
+    expect(verifyToken(forged)).toBeNull();
+  });
+});

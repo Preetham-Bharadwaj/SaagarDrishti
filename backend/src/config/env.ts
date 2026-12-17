@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import dotenv from 'dotenv';
@@ -45,17 +46,30 @@ const EnvSchema = z.object({
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(120),
 
   /** Enable only when the API genuinely sits behind a reverse proxy. */
-  TRUST_PROXY: booleanString.default(false),
+  /*
+   * `true` is one proxy; a number is how many sit in front. Too many lets a
+   * caller invent its own address; too few puts everyone on one rate limit.
+   */
+  TRUST_PROXY: z
+    .union([booleanString.transform(Number), z.coerce.number().int().min(0).max(5)])
+    .default(0),
+
+  /** `none` only when the app and the API are on different sites, over HTTPS. */
+  COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  /** Opens operator endpoints. Without it they are closed in production. */
+  ADMIN_TOKEN: z.string().min(24, 'ADMIN_TOKEN must be at least 24 characters').optional(),
 
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   DATABASE_SSL: booleanString.default(false),
+  /** PEM text or a file path. With it, the server's certificate is verified. */
+  DATABASE_SSL_CA: z.string().min(1).optional(),
   // Minimum of 2: a single connection can deadlock when a transaction and a
   // nested read are in flight at the same time.
   DATABASE_POOL_MAX: z.coerce.number().int().min(2).max(100).default(10),
 
   // --- Authentication ------------------------------------------------------
-  // Signs session tokens. Required in production; development falls back to a
-  // fixed throwaway value so a fresh clone runs without setup.
+  // Signs session tokens. Required in production; development makes up a new
+  // one at each start, so sign-ins there end with a restart.
   JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters').optional(),
   JWT_EXPIRES_IN: z.string().min(2).default('7d'),
 
@@ -204,8 +218,19 @@ export const env = {
   database: {
     url: raw.DATABASE_URL,
     ssl: raw.DATABASE_SSL,
+    sslCa: raw.DATABASE_SSL_CA?.includes('BEGIN CERTIFICATE')
+      ? raw.DATABASE_SSL_CA.replace(/\\n/g, '\n')
+      : raw.DATABASE_SSL_CA
+        ? readFileSync(raw.DATABASE_SSL_CA, 'utf8')
+        : undefined,
     poolMax: raw.DATABASE_POOL_MAX,
   },
+
+  cookies: {
+    sameSite: raw.COOKIE_SAMESITE,
+    secure: raw.NODE_ENV === 'production' || raw.COOKIE_SAMESITE === 'none',
+  },
+  adminToken: raw.ADMIN_TOKEN,
 
   auth: {
     /**
@@ -223,7 +248,9 @@ export const env = {
         );
         process.exit(1);
       }
-      return 'saagardrishti-development-only-secret-do-not-use-in-production';
+      // Never a fixed value: one written here is public, and would let anyone
+      // sign in as anyone on a server started without NODE_ENV=production.
+      return randomBytes(48).toString('base64url');
     })(),
     expiresIn: raw.JWT_EXPIRES_IN,
     usingDevelopmentSecret: raw.JWT_SECRET === undefined,

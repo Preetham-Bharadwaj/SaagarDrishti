@@ -4,12 +4,25 @@ import type { NextFunction, Request, Response } from 'express';
 
 import { logger } from '../utils/logger';
 
+/** A caller's own id is kept only if it is plainly an id, not log text. */
+const readRequestId = (req: Request): string => {
+  const given = req.header('x-request-id');
+  return given && /^[\w-]{1,64}$/.test(given) ? given : randomUUID();
+};
+
+/**
+ * The path without its query, which carries the boat's position, and without
+ * the id of a safety watch, which opens it.
+ */
+const loggedPath = (req: Request): string =>
+  (req.originalUrl.split('?')[0] ?? '').replace(/(\/monitors\/)[^/]+/, '$1…');
+
 /**
  * Tags every request with an id (echoed as X-Request-Id) and logs a single
  * line when the response finishes.
  */
 export function requestLogger(req: Request, res: Response, next: NextFunction): void {
-  const requestId = req.header('x-request-id') ?? randomUUID();
+  const requestId = readRequestId(req);
   const startedAt = process.hrtime.bigint();
 
   res.locals.requestId = requestId;
@@ -20,7 +33,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     const payload = {
       requestId,
       method: req.method,
-      path: req.originalUrl,
+      path: loggedPath(req),
       status: res.statusCode,
       durationMs: Number(durationMs.toFixed(1)),
     };

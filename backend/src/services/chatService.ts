@@ -10,9 +10,10 @@ import type {
 import type { PoolClient } from 'pg';
 
 import { query, withTransaction } from '../db/pool';
+import { NOBODY, type Requester } from '../middleware/requester';
 import { logger } from '../utils/logger';
 import { graphOrchestrator, type Orchestrator } from './agentOrchestrator';
-import { loadContext, saveContext, type ConversationContext } from './conversationContext';
+import { loadContext, saveContext } from './conversationContext';
 import { monitoringEvidence } from './safetyMonitor';
 import type { ProgressListener } from '../orchestrator/graph';
 import { HttpError } from '../utils/httpError';
@@ -21,26 +22,23 @@ interface SessionRow {
   id: string;
   title: string;
   locale: string;
-  user_id: string | null;
   created_at: Date;
   updated_at: Date;
 }
 
-const SESSION_COLUMNS = 'id, title, locale, user_id, created_at, updated_at';
+const SESSION_COLUMNS = 'id, title, locale, created_at, updated_at';
 
 /**
- * A conversation that belongs to an account is readable only by that account.
- * An anonymous conversation (user_id IS NULL) stays reachable by anyone
- * holding its id, which is how signed-out use works.
+ * A conversation is open to its owner and to nobody else: the account, or the
+ * browser holding the anonymous credential it was started with. Knowing its id
+ * is not enough. One with no owner at all (from before credentials existed, or
+ * after the credential expired) is open to nobody.
  *
- * Denial is a 404, not a 403: telling a stranger "this exists but is not
- * yours" leaks which session ids are real.
+ * Part of the query rather than a check afterwards, so a row that is not the
+ * caller's is never even read. `$2` is the account, `$3` the credential hash.
  */
-function assertCanAccess(row: SessionRow, requesterId: string | null): void {
-  if (row.user_id !== null && row.user_id !== requesterId) {
-    throw HttpError.notFound(`Chat session ${row.id} was not found`);
-  }
-}
+const OWNED = `CASE WHEN $2::uuid IS NOT NULL THEN user_id = $2::uuid
+                    ELSE user_id IS NULL AND visitor_hash = $3::bytea END`;
 
 interface MessageRow {
   id: string;
@@ -102,16 +100,21 @@ const DEFAULT_SESSION_LOCALE = 'en';
 export async function createSession(input: {
   title?: string;
   locale?: string;
-  userId?: string | null;
+  owner: Requester;
 }): Promise<ChatSession> {
+  const { owner } = input;
+  if (owner.userId === null && owner.visitorHash === null) {
+    throw HttpError.internal('A conversation needs an owner');
+  }
   const { rows } = await query<SessionRow>(
-    `INSERT INTO chat_sessions (title, locale, user_id)
-     VALUES ($1, $2, $3)
+    `INSERT INTO chat_sessions (title, locale, user_id, visitor_hash)
+     VALUES ($1, $2, $3, $4)
      RETURNING ${SESSION_COLUMNS}`,
     [
       input.title ?? DEFAULT_SESSION_TITLE,
       input.locale ?? DEFAULT_SESSION_LOCALE,
-      input.userId ?? null,
+      owner.userId,
+      owner.visitorHash,
     ],
   );
 
@@ -122,54 +125,52 @@ export async function createSession(input: {
   return toSession(row);
 }
 
-/**
- * Signed in: that account's conversations. Signed out: only anonymous ones,
- * so a visitor never sees a list of other people's chats.
- */
-export async function listSessions(limit: number, userId: string | null): Promise<ChatSession[]> {
+/** The caller's own conversations; none for a caller who owns nothing. */
+export async function listSessions(limit: number, requester: Requester): Promise<ChatSession[]> {
   const { rows } = await query<SessionRow>(
     `SELECT ${SESSION_COLUMNS}
        FROM chat_sessions
-      WHERE user_id IS NOT DISTINCT FROM $2::uuid
+      WHERE ${OWNED}
       ORDER BY updated_at DESC
       LIMIT $1`,
-    [limit, userId],
+    [limit, requester.userId, requester.visitorHash],
   );
   return rows.map(toSession);
 }
 
-export async function getSession(
-  id: string,
-  requesterId: string | null = null,
-): Promise<ChatSession> {
+export async function getSession(id: string, requester: Requester = NOBODY): Promise<ChatSession> {
   const { rows } = await query<SessionRow>(
-    `SELECT ${SESSION_COLUMNS} FROM chat_sessions WHERE id = $1`,
-    [id],
+    `SELECT ${SESSION_COLUMNS} FROM chat_sessions WHERE id = $1 AND ${OWNED}`,
+    [id, requester.userId, requester.visitorHash],
   );
 
   const row = rows[0];
   if (!row) {
+    // The same answer whether it does not exist or is not theirs: telling a
+    // stranger which would reveal that the id is real.
     throw HttpError.notFound(`Chat session ${id} was not found`);
   }
-  assertCanAccess(row, requesterId);
   return toSession(row);
 }
 
 export async function listMessages(
   sessionId: string,
   limit: number,
-  requesterId: string | null = null,
+  requester: Requester = NOBODY,
 ): Promise<ChatMessage[]> {
   // Confirms the session exists and belongs to the caller, so an unknown or
   // someone else's id is a 404 rather than an empty list.
-  await getSession(sessionId, requesterId);
+  await getSession(sessionId, requester);
 
   const { rows } = await query<MessageRow>(
-    `SELECT ${MESSAGE_COLUMNS}
-       FROM chat_messages
-      WHERE session_id = $1
-      ORDER BY seq ASC
-      LIMIT $2`,
+    // The newest ones, oldest first: a long chat used to show only its start.
+    `SELECT * FROM (
+       SELECT ${MESSAGE_COLUMNS}, seq
+         FROM chat_messages
+        WHERE session_id = $1
+        ORDER BY seq DESC
+        LIMIT $2
+     ) newest ORDER BY seq ASC`,
     [sessionId, limit],
   );
   return rows.map(toMessage);
@@ -183,10 +184,11 @@ async function insertMessage(
     content: string;
     location: GeoPoint | null;
     metadata: Record<string, unknown>;
+    at: Date;
   },
 ): Promise<ChatMessage> {
   const { rows } = await client.query<MessageRow>(
-    `INSERT INTO chat_messages (session_id, role, content, location, metadata)
+    `INSERT INTO chat_messages (session_id, role, content, location, metadata, created_at)
      VALUES (
        $1,
        $2,
@@ -195,7 +197,8 @@ async function insertMessage(
          WHEN $4::double precision IS NULL OR $5::double precision IS NULL THEN NULL
          ELSE ST_SetSRID(ST_MakePoint($4::double precision, $5::double precision), 4326)::geography
        END,
-       $6::jsonb
+       $6::jsonb,
+       $7::timestamptz
      )
      RETURNING ${MESSAGE_COLUMNS}`,
     [
@@ -205,6 +208,7 @@ async function insertMessage(
       input.location?.longitude ?? null,
       input.location?.latitude ?? null,
       JSON.stringify(input.metadata),
+      input.at.toISOString(),
     ],
   );
 
@@ -215,11 +219,6 @@ async function insertMessage(
   return toMessage(row);
 }
 
-/**
- * Stores the user's turn, asks the orchestrator for a reply, stores that too,
- * and returns both. The whole exchange is one transaction, so a failure part
- * way through never leaves a dangling half-conversation.
- */
 /**
  * Community reports and positions expire and can be withdrawn, so a chat
  * transcript must not become a permanent copy of them. The counts stay; the
@@ -236,61 +235,93 @@ export function withoutCommunityRecords(metadata: AssistantMetadata): AssistantM
   };
 }
 
+/** One row per agent run, for the dashboard. Never allowed to cost the answer. */
+async function recordAgentRuns(
+  sessionId: string,
+  messageId: string,
+  trace: AssistantMetadata['trace'],
+): Promise<void> {
+  for (const entry of trace) {
+    try {
+      await query(
+        `INSERT INTO agent_runs (session_id, message_id, agent, status, duration_ms, summary)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [
+          sessionId,
+          messageId,
+          entry.agent,
+          entry.status,
+          Math.max(0, Math.round(entry.durationMs)),
+          entry.summary.slice(0, 500),
+        ],
+      );
+    } catch (error) {
+      logger.debug({ err: error, agent: entry.agent }, 'Could not record an agent run');
+    }
+  }
+}
+
+/**
+ * Asks the orchestrator for a reply, then stores the question and the answer
+ * together and returns both. Storing is one short transaction at the end, so a
+ * failure part way through never leaves a dangling half-conversation, and no
+ * database connection is held while slow providers are waited for: ten people
+ * asking at once used to be enough to stop the whole API.
+ */
 export async function sendMessage(
   input: {
     sessionId: string;
     content: string;
     location?: GeoPoint;
-    requesterId?: string | null;
+    requester?: Requester;
     context?: ChatClientContext;
     onProgress?: ProgressListener;
   },
   orchestrator: Orchestrator = graphOrchestrator,
 ): Promise<SendMessageResponse> {
-  const session = await getSession(input.sessionId, input.requesterId ?? null);
+  const askedAt = new Date();
+  const requester = input.requester ?? NOBODY;
+  const session = await getSession(input.sessionId, requester);
   const location = input.location ?? null;
   // After the access check above, so one person's memory is never read for
-  // another, and outside the transaction, so a problem with it cannot lose
-  // the exchange.
+  // another.
   const conversation = await loadContext(session.id);
   // Null unless the watch belongs to the person asking.
-  const monitoring = await monitoringEvidence(input.context?.monitorId, input.requesterId ?? null);
-  let remembered: ConversationContext | undefined;
+  const monitoring = await monitoringEvidence(input.context?.monitorId, requester.userId);
+
+  // This turn is not stored yet, so "history" means the turns before this
+  // question. Reading it afterwards made every follow-up ("and what about
+  // there?") look back at its own text and resolve nothing.
+  const priorTurns = await query<{ role: ChatRole; content: string }>(
+    `SELECT role, content
+       FROM chat_messages
+      WHERE session_id = $1
+      ORDER BY seq DESC
+      LIMIT 6`,
+    [session.id],
+  );
+
+  const reply = await orchestrator.handle({
+    content: input.content,
+    location,
+    locale: session.locale,
+    history: priorTurns.rows.reverse().map((row) => ({ role: row.role, content: row.content })),
+    viewerId: requester.userId,
+    conversation,
+    ...(input.context ? { client: input.context } : {}),
+    ...(monitoring ? { monitoring } : {}),
+    ...(input.onProgress ? { onProgress: input.onProgress } : {}),
+  });
 
   const response = await withTransaction(async (client) => {
-    // Read the thread BEFORE this turn is written, so "history" means the
-    // turns that came before this question — not the question itself. Reading
-    // it afterwards made every follow-up ("and what about there?") look back
-    // at its own text and resolve nothing.
-    const priorTurns = await client.query<{ role: ChatRole; content: string }>(
-      `SELECT role, content
-         FROM chat_messages
-        WHERE session_id = $1
-        ORDER BY seq DESC
-        LIMIT 6`,
-      [session.id],
-    );
-
     const userMessage = await insertMessage(client, {
       sessionId: session.id,
       role: 'user',
       content: input.content,
       location,
       metadata: {},
+      at: askedAt,
     });
-
-    const reply = await orchestrator.handle({
-      content: input.content,
-      location,
-      locale: session.locale,
-      history: priorTurns.rows.reverse().map((row) => ({ role: row.role, content: row.content })),
-      viewerId: input.requesterId ?? null,
-      conversation,
-      ...(input.context ? { client: input.context } : {}),
-      ...(monitoring ? { monitoring } : {}),
-      ...(input.onProgress ? { onProgress: input.onProgress } : {}),
-    });
-    remembered = reply.context;
 
     const assistantMessage = await insertMessage(client, {
       sessionId: session.id,
@@ -299,28 +330,8 @@ export async function sendMessage(
       location: null,
       // AssistantMetadata is a closed shape; the column stores arbitrary jsonb.
       metadata: withoutCommunityRecords(reply.metadata) as unknown as Record<string, unknown>,
+      at: new Date(),
     });
-
-    // Agent telemetry: one row per agent run, for the dashboard.
-    for (const entry of reply.metadata.trace) {
-      try {
-        await client.query(
-          `INSERT INTO agent_runs (session_id, message_id, agent, status, duration_ms, summary)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [
-            session.id,
-            assistantMessage.id,
-            entry.agent,
-            entry.status,
-            Math.max(0, Math.round(entry.durationMs)),
-            entry.summary.slice(0, 500),
-          ],
-        );
-      } catch (error) {
-        // Telemetry is never allowed to cost the user their answer.
-        logger.debug({ err: error, agent: entry.agent }, 'Could not record an agent run');
-      }
-    }
 
     // First user turn names the conversation; the trigger refreshes updated_at.
     await client.query(
@@ -341,8 +352,9 @@ export async function sendMessage(
     };
   });
 
-  if (remembered) {
-    await saveContext(session.id, remembered);
+  if (reply.context) {
+    await saveContext(session.id, reply.context);
   }
+  await recordAgentRuns(session.id, response.assistantMessage.id, reply.metadata.trace);
   return response;
 }

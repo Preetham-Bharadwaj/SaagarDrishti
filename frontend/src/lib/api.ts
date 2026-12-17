@@ -68,6 +68,8 @@ interface RequestOptions {
   body?: unknown;
   signal?: AbortSignal;
   accept?: string;
+  /** Used instead of the stored token, for a request made while signing out. */
+  token?: string;
 }
 
 /**
@@ -118,7 +120,7 @@ export function loadAuthToken(): string | null {
 async function send(path: string, options: RequestOptions): Promise<Response> {
   const { method = 'GET', body, signal, accept } = options;
   try {
-    const token = loadAuthToken();
+    const token = options.token ?? loadAuthToken();
     const headers: Record<string, string> = {};
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -136,6 +138,9 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
       body: body === undefined ? undefined : JSON.stringify(body),
       ...(signal ? { signal } : {}),
       cache: 'no-store',
+      // Carries the HttpOnly cookie that makes a signed-out chat this
+      // browser's own. Scripts, ours included, cannot read it.
+      credentials: 'include',
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
@@ -481,8 +486,18 @@ export async function login(email: string, password: string): Promise<AuthUser> 
   return result.user;
 }
 
-export function logout(): void {
+/**
+ * Signs out here at once, then on the server: location sharing is stopped
+ * first, because that needs the sign-in that the second request ends.
+ */
+export async function logout(): Promise<void> {
+  const token = loadAuthToken();
   setAuthToken(null);
+  if (!token) {
+    return;
+  }
+  await request(API_ROUTES.communitySharing, { method: 'DELETE', token }).catch(() => undefined);
+  await request('/api/v1/auth/logout', { method: 'POST', token }).catch(() => undefined);
 }
 
 /** Returns null when there is no token or it is no longer valid. */

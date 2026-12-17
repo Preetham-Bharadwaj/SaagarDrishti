@@ -21,6 +21,17 @@ function toHttpError(error: unknown): HttpError {
     return HttpError.badRequest('Request body is not valid JSON');
   }
 
+  // Too large, a broken encoding: the body parser says which 4xx it is.
+  if (error instanceof Error && 'type' in error && 'status' in error) {
+    const { status } = error as Error & { status: unknown };
+    if (status === 413) {
+      return new HttpError(413, 'VALIDATION_ERROR', 'The request is too large');
+    }
+    if (typeof status === 'number' && status >= 400 && status < 500) {
+      return HttpError.badRequest('The request could not be read');
+    }
+  }
+
   if (error instanceof ZodError) {
     return HttpError.badRequest(
       'Request validation failed',

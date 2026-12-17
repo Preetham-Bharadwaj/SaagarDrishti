@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { query } from '../db/pool';
+import { requesterOf } from '../middleware/requester';
 import { buildDashboard } from '../services/dashboardService';
 import { asyncRoute } from '../utils/asyncRoute';
 import { parseOrThrow } from '../utils/validate';
@@ -27,11 +28,13 @@ const HistoryQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 
-/** Recent conversations with their agent activity, for the history view. */
+/** The caller's own recent conversations with their agent activity, for the history view. */
 dashboardRouter.get(
   '/history',
   asyncRoute(async (req, res) => {
     const { limit } = parseOrThrow(HistoryQuery, req.query);
+    const requester = await requesterOf(req);
+    res.setHeader('Cache-Control', 'no-store');
 
     const { rows } = await query<{
       id: string;
@@ -52,10 +55,11 @@ dashboardRouter.get(
                 WHERE r.session_id = s.id AND r.status IN ('failed', 'degraded'))::text AS failures
          FROM chat_sessions s
         WHERE EXISTS (SELECT 1 FROM chat_messages m WHERE m.session_id = s.id)
-          AND s.user_id IS NOT DISTINCT FROM $2::uuid
+          AND CASE WHEN $2::uuid IS NOT NULL THEN s.user_id = $2::uuid
+                   ELSE s.user_id IS NULL AND s.visitor_hash = $3::bytea END
         ORDER BY s.updated_at DESC
         LIMIT $1`,
-      [limit, req.user?.id ?? null],
+      [limit, requester.userId, requester.visitorHash],
     );
 
     res.json({

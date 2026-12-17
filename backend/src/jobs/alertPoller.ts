@@ -2,6 +2,7 @@ import { cachePrune } from '../datasources';
 import { env } from '../config/env';
 import { refreshAlerts } from '../services/alertService';
 import { purgeExpiredMonitors } from '../services/safetyMonitor';
+import { purgeExpiredCredentials } from '../services/visitorService';
 import { logger } from '../utils/logger';
 
 /**
@@ -30,6 +31,7 @@ async function tick(): Promise<void> {
     log({ fetched: result.fetched, stored: result.stored, status: result.status }, result.message);
 
     await purgeExpiredMonitors();
+    await purgeExpiredCredentials();
     const pruned = await cachePrune();
     if (pruned > 0) {
       logger.debug({ pruned }, 'Pruned expired cache entries');

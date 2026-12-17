@@ -88,7 +88,9 @@ const ALICE = {
 const BOB = { ...ALICE, id: '22222222-2222-4333-8444-555555555555', email: 'bob@example.com' };
 vi.mock('../src/services/authService', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/services/authService')>()),
-  findUserById: vi.fn(async (id: string) => [ALICE, BOB].find((user) => user.id === id) ?? null),
+  findUserByToken: vi.fn(
+    async ({ sub }: { sub: string }) => [ALICE, BOB].find((user) => user.id === sub) ?? null,
+  ),
 }));
 
 const world = {

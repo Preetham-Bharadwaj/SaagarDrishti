@@ -2,6 +2,7 @@
 export type ApiErrorCode =
   | 'VALIDATION_ERROR'
   | 'NOT_FOUND'
+  | 'FORBIDDEN'
   | 'RATE_LIMITED'
   | 'DATABASE_UNAVAILABLE'
   | 'UPSTREAM_UNAVAILABLE'

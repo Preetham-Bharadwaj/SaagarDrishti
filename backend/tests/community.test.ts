@@ -35,7 +35,7 @@ vi.mock('../src/services/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('../src/services/authService')>();
   return {
     ...original,
-    findUserById: vi.fn(async (id: string) => (id === ALICE.id ? ALICE : null)),
+    findUserByToken: vi.fn(async ({ sub }: { sub: string }) => (sub === ALICE.id ? ALICE : null)),
   };
 });
 

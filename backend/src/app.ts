@@ -7,6 +7,7 @@ import { optionalAuth } from './middleware/auth';
 import { errorHandler } from './middleware/errorHandler';
 import { notFound } from './middleware/notFound';
 import { rateLimiter } from './middleware/rateLimiter';
+import { sameOriginWrites } from './middleware/requester';
 import { requestLogger } from './middleware/requestLogger';
 import { apiRouter } from './routes';
 import { healthRouter } from './routes/health';
@@ -18,7 +19,7 @@ export function createApp(): Express {
   // Only trust proxy headers when deployed behind one; otherwise an attacker
   // could spoof X-Forwarded-For and dodge the rate limiter.
   if (env.trustProxy) {
-    app.set('trust proxy', 1);
+    app.set('trust proxy', env.trustProxy);
   }
   app.disable('x-powered-by');
 
@@ -40,6 +41,9 @@ export function createApp(): Express {
       allowedHeaders: ['Content-Type', 'X-Request-Id', 'Authorization'],
       exposedHeaders: ['X-Request-Id'],
       maxAge: 86_400,
+      // The anonymous credential is a cookie. Never with `*`: any site could
+      // then read a visitor's chats.
+      credentials: !env.corsOrigins.includes('*'),
     }),
   );
 
@@ -49,13 +53,13 @@ export function createApp(): Express {
   app.get('/', (_req, res) => {
     res.json({
       service: 'saagardrishti-api',
-      phase: 1,
       docs: '/health',
     });
   });
 
   app.use(healthRouter);
   app.use('/api', rateLimiter);
+  app.use('/api', sameOriginWrites);
   // Attaches req.user when a valid token is present; anonymous use continues.
   app.use('/api', optionalAuth);
   app.use('/api/v1', apiRouter);

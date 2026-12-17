@@ -573,11 +573,11 @@ export default function HomePage() {
       };
       setMessages((previous) => [...previous, pending]);
 
-      const ask = async () => {
+      const ask = async (sessionId: string) => {
         const fix = await positionForQuestion();
         return api.sendMessage(
           {
-            sessionId: session.id,
+            sessionId,
             content,
             ...(fix.position ? { location: fix.position } : {}),
             context: {
@@ -612,7 +612,19 @@ export default function HomePage() {
           setProgress,
         );
       };
-      ask()
+      ask(session.id)
+        .catch(async (error: unknown) => {
+          // This browser no longer owns the chat: it expired, or somebody
+          // signed in or out in another tab. The question still deserves an
+          // answer, in a new conversation.
+          if (!(error instanceof api.ApiRequestError) || error.status !== 404) {
+            throw error;
+          }
+          const { session: fresh } = await api.createSessionWithLocale(session.locale);
+          setSession(fresh);
+          setMessages([pending]);
+          return ask(fresh.id);
+        })
         .then((result) => {
           // Swap the echo for the stored message, which carries the real id.
           setMessages((previous) => [

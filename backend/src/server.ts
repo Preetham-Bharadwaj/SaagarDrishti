@@ -8,7 +8,26 @@ import { logger } from './utils/logger';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
+/** Settings that are fine on a laptop and wrong on a public server. */
+function reportRiskySettings(): void {
+  if (!env.isProduction) {
+    logger.warn('Development mode: set NODE_ENV=production before anyone else can reach this');
+  } else if (env.trustProxy === 0) {
+    logger.warn('TRUST_PROXY is off: behind a proxy, every user shares one rate limit');
+  }
+  if (env.auth.usingDevelopmentSecret) {
+    logger.warn('JWT_SECRET is not set: everyone is signed out when the API restarts');
+  }
+  if (env.database.ssl && !env.database.sslCa) {
+    logger.warn('DATABASE_SSL_CA is not set: the database server is not verified');
+  }
+  if (env.corsOrigins.includes('*')) {
+    logger.warn('CORS_ORIGINS=* cannot carry the chat cookie: signed-out chats will not work');
+  }
+}
+
 async function start(): Promise<void> {
+  reportRiskySettings();
   const app = createApp();
 
   const server: Server = app.listen(env.port, env.host, () => {

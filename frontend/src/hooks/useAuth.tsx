@@ -64,9 +64,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(() => {
     // Signing out ends location sharing too: afterwards there would be no
-    // control left on screen to stop it. Sent before the token is dropped.
-    void api.stopSharing().catch(() => undefined);
-    api.logout();
+    // control left on screen to stop it.
+    void api.logout();
     setUser(null);
   }, []);
 

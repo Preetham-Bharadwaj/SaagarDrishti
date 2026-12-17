@@ -4,7 +4,14 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth';
-import { authenticate, issueToken, registerUser, updateLocale } from '../services/authService';
+import { endVisitor } from '../middleware/requester';
+import {
+  authenticate,
+  issueToken,
+  registerUser,
+  revokeToken,
+  updateLocale,
+} from '../services/authService';
 import { asyncRoute } from '../utils/asyncRoute';
 import { HttpError } from '../utils/httpError';
 import { parseOrThrow } from '../utils/validate';
@@ -59,6 +66,7 @@ authRouter.post(
   asyncRoute(async (req, res) => {
     const body = parseOrThrow(RegisterBody, req.body ?? {});
     const user = await registerUser(body);
+    await endVisitor(req, res);
     const { token, expiresIn } = issueToken(user);
     res.status(201).json({ user, token, expiresIn });
   }),
@@ -70,18 +78,23 @@ authRouter.post(
   asyncRoute(async (req, res) => {
     const body = parseOrThrow(LoginBody, req.body ?? {});
     const user = await authenticate(body.email, body.password);
+    await endVisitor(req, res);
     const { token, expiresIn } = issueToken(user);
     res.json({ user, token, expiresIn });
   }),
 );
 
-/**
- * Tokens are stateless, so there is nothing server-side to revoke; the client
- * discards it. The endpoint exists so the client has one obvious thing to call.
- */
-authRouter.post('/logout', (_req, res) => {
-  res.json({ ok: true });
-});
+/** Ends this sign-in on the server too: a copied token is worthless after it. */
+authRouter.post(
+  '/logout',
+  asyncRoute(async (req, res) => {
+    if (req.token) {
+      await revokeToken(req.token);
+    }
+    await endVisitor(req, res);
+    res.json({ ok: true });
+  }),
+);
 
 authRouter.get(
   '/me',

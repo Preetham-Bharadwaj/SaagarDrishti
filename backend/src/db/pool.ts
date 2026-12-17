@@ -6,7 +6,13 @@ import { logger } from '../utils/logger';
 export const pool = new Pool({
   connectionString: env.database.url,
   max: env.database.poolMax,
-  ssl: env.database.ssl ? { rejectUnauthorized: false } : undefined,
+  // Without the provider's CA the connection is encrypted but not verified;
+  // server.ts says so at start-up.
+  ssl: env.database.ssl
+    ? env.database.sslCa
+      ? { ca: env.database.sslCa, rejectUnauthorized: true }
+      : { rejectUnauthorized: false }
+    : undefined,
   // Fail fast when the database is down instead of hanging the request.
   connectionTimeoutMillis: 5_000,
   idleTimeoutMillis: 30_000,

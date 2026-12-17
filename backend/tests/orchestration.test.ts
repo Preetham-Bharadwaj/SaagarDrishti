@@ -408,9 +408,9 @@ describe('a conversation', () => {
         return { rows: [{ context: mine ? { ...emptyContext(), mode: 'sea' } : {} }] };
       }
       if (text.includes('FROM chat_sessions')) {
-        return {
-          rows: [{ id: values[0], title: 't', locale: 'en', user_id: 'alice', ...times }],
-        };
+        // As the owner condition in the query would: only Alice's account.
+        const rows = [{ id: values[0], title: 't', locale: 'en', ...times }];
+        return { rows: values[1] === 'alice' ? rows : [] };
       }
       if (text.includes('INSERT INTO chat_messages')) {
         return {
@@ -436,12 +436,18 @@ describe('a conversation', () => {
       context: emptyContext(),
     }));
 
-    await sendMessage({ sessionId: 'mine', content: 'hi', requesterId: 'alice' }, { handle });
+    await sendMessage(
+      { sessionId: 'mine', content: 'hi', requester: { userId: 'alice', visitorHash: null } },
+      { handle },
+    );
     expect(handle.mock.calls[0]?.[0].conversation).toMatchObject({ mode: 'sea' });
 
     queried.length = 0;
     await expect(
-      sendMessage({ sessionId: 'mine', content: 'hi', requesterId: 'bob' }, { handle }),
+      sendMessage(
+        { sessionId: 'mine', content: 'hi', requester: { userId: 'bob', visitorHash: null } },
+        { handle },
+      ),
     ).rejects.toMatchObject({ status: 404 });
     expect(queried.some((text) => text.includes('SELECT context'))).toBe(false);
     expect(handle).toHaveBeenCalledTimes(1);
