@@ -128,6 +128,8 @@ export interface ZoneConditions {
   level: RiskLevel;
   /** Headline of an official alert whose area covers the zone. */
   officialWarning: string | null;
+  /** False when the alerts could not be read in full, so null says nothing. */
+  warningsChecked: boolean;
 }
 
 // --- Ocean fields (sampled overlays) ---------------------------------------

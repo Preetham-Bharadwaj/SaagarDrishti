@@ -23,6 +23,7 @@ const PRESSURE_TEXT: Record<PressureLevel, UiKey> = {
 const WHY_TEXT: Record<RankedPfz['whyKind'], UiKey> = {
   old: 'pfzWhyOld',
   far: 'pfzWhyFar',
+  unchecked: 'pfzWhyUnchecked',
   avoid: 'pfzWhyAvoid',
   rough: 'pfzWhyRough',
   closestQuiet: 'pfzWhyClosestQuiet',

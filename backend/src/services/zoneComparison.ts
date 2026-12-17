@@ -16,7 +16,7 @@ import {
 import type { TimeWindow } from '../agents/types';
 import { fetchMarineForecast, fetchWeatherForecast, sliceHours } from '../datasources';
 import { logger } from '../utils/logger';
-import { findAlertsNear } from './alertService';
+import { alertFeedStatus, findAlertsNear } from './alertService';
 import { worstRiskLevel } from './riskService';
 
 /**
@@ -52,14 +52,15 @@ async function conditionsAt(
   window: TimeWindow,
 ): Promise<{ conditions: ZoneConditions; sources: SourceRef[] }> {
   const days = Date.parse(window.toIso) - Date.now() > 2 * 86_400_000 ? 4 : 3;
-  const [marine, weather, alerts] = await Promise.all([
+  const [marine, weather, feed, alerts] = await Promise.all([
     fetchMarineForecast(point, days),
     fetchWeatherForecast(point, days),
+    alertFeedStatus().catch(() => null),
     // Only alerts that PostGIS can actually place over the zone.
     findAlertsNear(point, ZONE_ALERT_RADIUS_KM, { limit: 3, includeUnlocated: false }).catch(
       (error: unknown) => {
         logger.debug({ err: error }, 'Could not check alerts at a fishing zone');
-        return [];
+        return null;
       },
     ),
   ]);
@@ -98,8 +99,9 @@ async function conditionsAt(
         ]),
       ]),
       officialWarning:
-        alerts.find((alert) => alert.severity === 'extreme' || alert.severity === 'severe')
+        (alerts ?? []).find((alert) => alert.severity === 'extreme' || alert.severity === 'severe')
           ?.headline ?? null,
+      warningsChecked: alerts !== null && feed?.status === 'checked',
     },
     sources: [marine.source, weather.source],
   };

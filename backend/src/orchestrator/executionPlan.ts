@@ -9,7 +9,6 @@ import {
 import { z } from 'zod';
 
 import type { TimeWindow } from '../agents/types';
-import { ZONE_CAPABILITIES } from '../llm/capabilities';
 import type { QueryPlan } from '../llm/planner';
 
 /**
@@ -159,10 +158,9 @@ const rounded = (value: number): number => Math.round(value * 100) / 100;
 /** Tools this question needs, and nothing else. */
 export function selectTools(plan: QueryPlan): ToolName[] {
   const planned = new Set<AgentName>(plan.agents);
-  const comparesZones =
-    planned.has('pfz_agent') &&
-    (plan.zoneReference !== null ||
-      plan.capabilities.some((capability) => ZONE_CAPABILITIES.has(capability)));
+  // Whenever zones are shown, the water at each is checked: one that was not
+  // looked at cannot be recommended. Forecasts are cached, so this costs little.
+  const comparesZones = planned.has('pfz_agent');
   return ORDER.filter(
     (tool) =>
       tool === 'safety_validation' ||

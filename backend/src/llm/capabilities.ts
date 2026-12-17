@@ -579,15 +579,6 @@ export const CAPABILITY_AGENTS: Readonly<Record<Capability, readonly AgentName[]
   GENERAL_MARINE_QUERY: ['weather_agent'],
 };
 
-/** Capabilities answered by looking at several fishing zones side by side. */
-export const ZONE_CAPABILITIES: ReadonlySet<Capability> = new Set<Capability>([
-  'FIND_PFZ',
-  'COMPARE_PFZ',
-  'FIND_LESS_CROWDED_PFZ',
-  'EXPLAIN_PREVIOUS_RESULT',
-  'PLAN_FISHING_ROUTE',
-]);
-
 /**
  * Whether the rules can be trusted on their own. Short, recognised and about
  * one or two things: no model call is worth its latency or quota there.

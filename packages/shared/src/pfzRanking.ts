@@ -136,6 +136,19 @@ function isRough(advisory: PfzAdvisory): boolean {
   );
 }
 
+/**
+ * Whether the water at the zone was looked at: waves, wind and official
+ * warnings. Not knowing is not the same as finding nothing wrong.
+ */
+function isChecked({ conditions }: PfzAdvisory): boolean {
+  return (
+    conditions !== undefined &&
+    conditions.maxWaveHeightM !== null &&
+    conditions.maxWindKmh !== null &&
+    conditions.warningsChecked === true
+  );
+}
+
 export interface RankedPfz {
   advisory: PfzAdvisory;
   point: GeoPoint;
@@ -161,6 +174,7 @@ export interface RankedPfz {
   whyKind:
     | 'old'
     | 'far'
+    | 'unchecked'
     | 'avoid'
     | 'rough'
     | 'closestQuiet'
@@ -197,7 +211,8 @@ export function rankPfz(
     // Rough water forecast AT the zone, or an official warning over it, sinks it
     // the same way: proximity must not outrank danger.
     const rough = isRough(advisory);
-    const avoidPenalty = (advisory.geofenceWarning ? 10 : 0) + (rough ? 5 : 0);
+    const avoidPenalty =
+      (advisory.geofenceWarning ? 10 : 0) + (rough ? 5 : 0) + (isChecked(advisory) ? 0 : 1);
     // An answer left open overnight is ranked against now, not against the day
     // it was asked; one about tomorrow is ranked against tomorrow.
     const from = Math.max(now.getTime(), Date.parse(advisory.checkedFor?.from ?? '') || 0);
@@ -235,7 +250,8 @@ export function rankPfz(
       zone.usable &&
       !far &&
       !zone.advisory.geofenceWarning &&
-      !isRough(zone.advisory);
+      !isRough(zone.advisory) &&
+      isChecked(zone.advisory);
     const distanceText =
       zone.distanceKm === null ? 'distance unknown' : `${zone.distanceKm.toFixed(0)} km away`;
     if (!zone.usable) {
@@ -250,6 +266,9 @@ export function rankPfz(
     } else if (far) {
       zone.whyKind = 'far';
       zone.why = `Out of reach for a day trip (${distanceText}).`;
+    } else if (!isChecked(zone.advisory)) {
+      zone.whyKind = 'unchecked';
+      zone.why = `The sea and warnings there have not been checked (${distanceText}).`;
     } else if (zone.recommended) {
       zone.whyKind = zone.pressure.level === 'low' ? 'closestQuiet' : 'bestBalance';
       zone.why =

@@ -157,7 +157,19 @@ beforeEach(() => {
   crossings.mockReset().mockResolvedValue([]);
   zoneConditions.mockReset().mockImplementation(async (advisories: PfzAdvisory[]) => {
     ran.push('compare:start');
-    return { advisories, sources: [], checked: advisories.length };
+    const conditions = {
+      windowLabel: 'today',
+      maxWaveHeightM: 0.8,
+      maxWindKmh: 15,
+      level: 'low',
+      officialWarning: null,
+      warningsChecked: true,
+    };
+    return {
+      advisories: advisories.map((advisory) => ({ ...advisory, conditions })),
+      sources: [],
+      checked: advisories.length,
+    };
   });
   fake('weather', WAVES);
   fake('pfz', { pfz: ZONES });
@@ -304,6 +316,7 @@ describe('the graph', () => {
           maxWindKmh: 20,
           level: advisory.id === 'z-near' ? 'high' : 'low',
           officialWarning: null,
+          warningsChecked: true,
         },
       })),
       sources: [],

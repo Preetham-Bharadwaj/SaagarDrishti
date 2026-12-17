@@ -36,6 +36,15 @@ const NOW = new Date('2026-12-17T06:00:00Z');
 const day = (offset: number, from = NOW): string =>
   new Date(from.getTime() + offset * DAY).toISOString().slice(0, 10);
 
+const CHECKED = {
+  windowLabel: 'today',
+  maxWaveHeightM: 0.8,
+  maxWindKmh: 15,
+  level: 'low' as const,
+  officialWarning: null,
+  warningsChecked: true,
+};
+
 const advisory = (more: Partial<PfzAdvisory> = {}): PfzAdvisory => ({
   id: 'z',
   advisoryDate: day(0),
@@ -45,6 +54,7 @@ const advisory = (more: Partial<PfzAdvisory> = {}): PfzAdvisory => ({
   bearingDeg: 270,
   description: null,
   geofenceWarning: null,
+  conditions: CHECKED,
   ...more,
 });
 
@@ -125,6 +135,22 @@ describe('ranking', () => {
     });
   });
 
+  it.each([
+    ['never looked at', undefined],
+    ['without a wave forecast', { ...CHECKED, maxWaveHeightM: null }],
+    ['without a wind forecast', { ...CHECKED, maxWindKmh: null }],
+    ['with warnings unread', { ...CHECKED, warningsChecked: false }],
+  ])('does not recommend a zone %s, and prefers one that was checked', (_name, conditions) => {
+    const { conditions: _dropped, ...bare } = advisory({ id: 'near', distanceKm: 5 });
+    const near = conditions ? { ...bare, conditions } : bare;
+    expect(rankPfz([near], HERE, none, NOW)[0]).toMatchObject({
+      recommended: false,
+      whyKind: 'unchecked',
+    });
+    const both = rankPfz([near, advisory({ id: 'far', distanceKm: 60 })], HERE, none, NOW);
+    expect(both[0]).toMatchObject({ advisory: { id: 'far' }, recommended: true });
+  });
+
   it('does not call any zone safe', () => {
     for (const zone of rankPfz([advisory(), advisory({ id: 'b' })], HERE, none, NOW)) {
       expect(zone.why).not.toMatch(/safe/i);
@@ -192,6 +218,7 @@ async function answer(question = 'Where is the nearest fishing zone?', locale = 
   } as unknown as AgentContext;
   const output = await pfzAgent.run(context);
   const { findings } = output;
+  findings.pfz = findings.pfz?.map((zone) => ({ ...zone, conditions: CHECKED }));
   findings.zoneRanking = rankZones(findings.pfz ?? [], HERE, []).map((zone) => ({
     id: zone.advisory.id,
     rank: zone.rank,
