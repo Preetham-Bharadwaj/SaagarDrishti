@@ -22,8 +22,9 @@
  * labelled as derived wherever it reaches the user.
  *
  * To use authoritative data instead, drop GeoJSON files into
- * backend/data/zones/ (see docs/DATA_SOURCES.md). Anything found there is
- * loaded with official = true and replaces the derived equivalent.
+ * backend/data/zones/ (see the README there). A zone that names its authority,
+ * source, version and permitted use, and is marked as the legal line, is loaded
+ * with official = true and replaces the derived equivalent.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -33,6 +34,7 @@ import * as topojson from 'topojson-client';
 import type { PoolClient } from 'pg';
 
 import { closePool, pool, query } from './pool';
+import { zoneFileProblem, type ZoneProperties } from './zoneFile';
 import { logger } from '../utils/logger';
 
 const ZONES_DIR = resolve(__dirname, '../../data/zones');
@@ -334,7 +336,7 @@ async function insertDerivedZones(
 
 /** Loads any authoritative GeoJSON the team has dropped in. */
 async function loadOfficialZones(): Promise<number> {
-  let files: string[] = [];
+  let files: string[];
   try {
     files = readdirSync(ZONES_DIR).filter((file) => file.endsWith('.geojson'));
   } catch {
@@ -351,30 +353,14 @@ async function loadOfficialZones(): Promise<number> {
   for (const file of files) {
     try {
       const raw = JSON.parse(readFileSync(resolve(ZONES_DIR, file), 'utf8')) as {
-        type: string;
-        features?: Array<{
-          geometry: unknown;
-          properties?: Partial<
-            Record<
-              | 'name'
-              | 'kind'
-              | 'authority'
-              | 'description'
-              | 'source'
-              | 'version'
-              | 'updated'
-              | 'restrictions'
-              | 'usage',
-              string
-            >
-          >;
-        }>;
+        features?: Array<{ geometry: { type?: string }; properties?: ZoneProperties }>;
       };
 
       for (const feature of raw.features ?? []) {
         const properties = feature.properties ?? {};
-        if (!properties.name || !properties.kind) {
-          logger.warn({ file }, 'Skipped a zone feature missing name or kind');
+        const problem = zoneFileProblem(feature);
+        if (problem) {
+          logger.error({ file, zone: properties.name, problem }, 'Zone not loaded as official');
           continue;
         }
         await query(
@@ -397,7 +383,7 @@ async function loadOfficialZones(): Promise<number> {
           [
             properties.name,
             properties.kind,
-            properties.authority ?? 'Official dataset',
+            properties.authority,
             properties.description ?? null,
             JSON.stringify(feature.geometry),
             properties.source ?? null,
