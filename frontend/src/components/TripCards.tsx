@@ -21,6 +21,8 @@ const PRESSURE_TEXT: Record<PressureLevel, UiKey> = {
 };
 
 const WHY_TEXT: Record<RankedPfz['whyKind'], UiKey> = {
+  old: 'pfzWhyOld',
+  far: 'pfzWhyFar',
   avoid: 'pfzWhyAvoid',
   rough: 'pfzWhyRough',
   closestQuiet: 'pfzWhyClosestQuiet',
@@ -115,6 +117,11 @@ export function TripCards({
                     {t('pfzRecommended')}
                   </span>
                 ) : null}
+                {zone.usable ? null : (
+                  <span className="rounded-full bg-signal-amber px-2 py-0.5 text-xs font-semibold text-abyss-950">
+                    {t('pfzOldBadge')}
+                  </span>
+                )}
                 {zone.advisory.geofenceWarning ? (
                   <span className="rounded-full bg-signal-coral px-2 py-0.5 text-xs font-semibold text-abyss-950">
                     {t('pfzAvoidBadge')}
@@ -145,6 +152,7 @@ export function TripCards({
                         ? t('tripAdvisory', { d: formatDate(zone.advisory.advisoryDate, locale) })
                         : t('tripAdvisoryUndated')}
                     </dd>
+                    {zone.usable && !zone.advisory.validTo ? <dd>{t('pfzNoEndDate')}</dd> : null}
                   </div>
                   {seaState && seaState !== 'unknown' ? (
                     <div className="flex gap-1.5">
@@ -169,6 +177,8 @@ export function TripCards({
               <div className="mt-2 flex flex-wrap gap-2">
                 <button
                   type="button"
+                  // An old advisory is kept for reference, never as somewhere to go.
+                  hidden={!zone.usable}
                   onClick={() => onShowOnMap(id, zone.point)}
                   className="min-h-11 rounded-lg bg-signal-teal px-3 text-sm font-semibold text-abyss-950 hover:brightness-110"
                 >

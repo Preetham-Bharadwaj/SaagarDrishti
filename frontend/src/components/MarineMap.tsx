@@ -918,15 +918,22 @@ export default function MarineMap({
           : null}
 
         {shows('pfz')
-          ? pfz.flatMap((advisory) =>
-              advisory.lines.map((line, index) => (
+          ? pfz.flatMap((advisory) => {
+              // Drawn faint and broken, and named as old, so that a line from last
+              // week is not taken for a place to fish today.
+              const old = rankedPfz.some((zone) => zone.advisory === advisory && !zone.usable);
+              return advisory.lines.map((line, index) => (
                 <Polyline
                   key={`${advisory.id}-${index}`}
                   positions={line.map(([lon, lat]) => [lat, lon] as [number, number])}
-                  pathOptions={{ color: MAP_INK.pfz, weight: 3.5, opacity: 0.9 }}
+                  pathOptions={
+                    old
+                      ? { color: '#64748b', weight: 2, opacity: 0.8, dashArray: '4 6' }
+                      : { color: MAP_INK.pfz, weight: 3.5, opacity: 0.9, dashArray: '' }
+                  }
                 >
                   <Popup>
-                    <strong>Potential fishing zone</strong>
+                    <strong>{old ? t('pfzOldBadge') : t('layerPfz')}</strong>
                     <br />
                     <span className="text-xs">
                       INCOIS advisory
@@ -937,8 +944,8 @@ export default function MarineMap({
                     </span>
                   </Popup>
                 </Polyline>
-              )),
-            )
+              ));
+            })
           : null}
 
         {/* Tappable zone chips — the most reachable ones, tap to route. Hidden
@@ -947,6 +954,7 @@ export default function MarineMap({
             and scattering every advisory nationwide is clutter, not a feature. */}
         {shows('pfz') && rankedPfz.some((zone) => zone.distanceKm !== null)
           ? rankedPfz
+              .filter((zone) => zone.usable)
               .slice(0, MAP_CHIP_LIMIT)
               .map((zone) => (
                 <Marker

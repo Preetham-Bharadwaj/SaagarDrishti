@@ -7,11 +7,16 @@ import type {
   CommunityReportCategory,
   Evidence,
   MarineAlert,
+  FishingTime,
   PfzAdvisory,
+  PfzState,
 } from '@saagardrishti/shared';
 import {
   askDeparture,
   describeSafetyAlert,
+  PFZ_REACH_KM,
+  pfzUsable,
+  pfzValidity,
   routeSentence,
   SAFETY_DISCLAIMER,
   SAFETY_DISCLAIMER_TEXT,
@@ -203,6 +208,45 @@ function zoneNumber(findings: AgentFindings, id: string): number | null {
   return findings.zoneRanking?.find((zone) => zone.id === id)?.rank ?? null;
 }
 
+function fishingTime(context: AgentContext): FishingTime {
+  const window = windowFor(context.plan);
+  return { from: new Date(window.fromIso), to: new Date(window.toIso) };
+}
+
+/** The INCOIS state for this answer, or null when zones were not looked for. */
+function pfzState(context: AgentContext, findings: AgentFindings): PfzState | null {
+  if (findings.pfzAvailability) return findings.pfzAvailability.state;
+  // The agent was planned and left nothing behind: it failed or timed out.
+  return context.plan.agents.includes('pfz_agent') && findings.pfz === undefined
+    ? 'unavailable'
+    : null;
+}
+
+/** What has to be said before any zone is listed. Null when nothing has. */
+function pfzStateLine(
+  state: PfzState | null,
+  findings: AgentFindings,
+  when: string,
+): string | null {
+  const dated = findings.pfzAvailability?.newestDate;
+  switch (state) {
+    case 'unavailable':
+      return 'The INCOIS fishing-zone advisory could not be read just now. This does not mean there are no fishing zones. Try again later, or ask your harbour for the bulletin.';
+    case 'none':
+      return 'INCOIS lists no fishing zones in its current advisory. It does not issue one during the fishing ban or bad weather, or when cloud hides the sea.';
+    case 'none_nearby':
+      return `INCOIS lists no fishing zone within ${PFZ_REACH_KM} km of you. The nearest ones are out of reach for a day trip, so none is recommended.`;
+    case 'historical':
+      return `There is no current INCOIS fishing-zone advisory for ${when}. The newest one ${dated ? `is dated ${dated}` : 'has no date'}. It is on the map as an old advisory only: do not plan a trip on it.`;
+    case 'cached':
+      return `INCOIS could not be reached. These zones are from the last stored advisory${dated ? `, dated ${dated}` : ''}.`;
+    case 'partial':
+      return 'Part of the INCOIS list could not be read, so some zones may be missing here.';
+    default:
+      return null;
+  }
+}
+
 function describeZoneConditions(advisory: PfzAdvisory): string {
   const conditions = advisory.conditions;
   if (!conditions) {
@@ -250,6 +294,11 @@ function choiceLines(context: AgentContext, findings: AgentFindings): string[] {
       const km = zones.find((zone) => zone.id === entry.id)?.distanceKm;
       return km == null ? [] : [`zone ${entry.rank} is ${km.toFixed(0)} km`];
     });
+  if (!pfzUsable(target, fishingTime(context))) {
+    return [
+      `That fishing zone is in an old INCOIS advisory${target.advisoryDate ? `, dated ${target.advisoryDate}` : ''}. It is not recommended.`,
+    ];
+  }
   const lines = [
     `Zone ${fact.rank} is ${fact.recommended ? 'recommended' : `number ${fact.rank}`} in SaagarDrishti's own order. INCOIS lists fishing zones but does not rank them.`,
   ];
@@ -730,12 +779,18 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
 
   // --- Fishing zones -------------------------------------------------------
   const pfz = findings.pfz ?? [];
-  if (pfz.length > 0) {
-    const nearestId = [...pfz].sort(
+  const zoneState = pfzState(context, findings);
+  const trip = fishingTime(context);
+  const stateLine = pfzStateLine(zoneState, findings, windowFor(context.plan).label);
+  const current = pfz.filter((advisory) => pfzUsable(advisory, trip));
+  if (current.length === 0 && stateLine) {
+    sections.push({ key: 'pfz', heading: 'INCOIS fishing zones', lines: [stateLine] });
+  } else if (pfz.length > 0) {
+    const nearestId = [...current].sort(
       (x, y) => (x.distanceKm ?? Infinity) - (y.distanceKm ?? Infinity),
     )[0]?.id;
     const asked = askedZone(context, findings);
-    const located = pfz
+    const located = current
       .filter((advisory) => advisory.distanceKm !== null)
       .sort(
         (a, b) =>
@@ -753,7 +808,7 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
         key: 'pfz',
         heading: 'Fishing zones',
         lines: [
-          `${pfz.length} INCOIS ${pfz.length === 1 ? 'advisory is' : 'advisories are'} shown on the map. ` +
+          `${stateLine ? `${stateLine} ` : ''}${current.length} INCOIS ${current.length === 1 ? 'advisory is' : 'advisories are'} shown on the map. ` +
             'Share your position, or name a harbour, and I can say which is nearest.',
         ],
       });
@@ -778,8 +833,20 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
             : `Zone ${number}${tags.length > 0 ? ` (${tags.join(', ')})` : ''}: `;
         return `${name}${advisory.distanceKm?.toFixed(0)} km${bearing}${dated}.${avoid}${describeZoneConditions(advisory)}`;
       });
+      if (located.some((advisory) => pfzValidity(advisory, trip) === 'unknown')) {
+        lines.push(
+          'INCOIS does not say how long these zones hold. Fish move: check the date and the newest bulletin.',
+        );
+      }
+      if (stateLine) {
+        lines.unshift(stateLine);
+      }
       const reference = context.plan.zoneReference;
-      if (context.shownZone && !asked) {
+      if (asked && !pfzUsable(asked, trip)) {
+        lines.unshift(
+          `The fishing zone you asked about is in an old advisory${asked.advisoryDate ? `, dated ${asked.advisoryDate}` : ''}. These are the current ones.`,
+        );
+      } else if (context.shownZone && !asked) {
         lines.unshift(
           'The fishing zone you asked about is no longer in the current INCOIS advisory. These are the current ones.',
         );
@@ -1031,7 +1098,7 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
       );
     }
 
-    const advisories = findings.pfz ?? [];
+    const advisories = (findings.pfz ?? []).filter((zone) => pfzUsable(zone, trip));
     if (advisories.length > 0) {
       const nearestPfz = advisories[0];
       observed.push(
@@ -1043,7 +1110,9 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
       );
     } else if (context.plan.agents.includes('pfz_agent')) {
       observed.push(
-        'No INCOIS fishing-zone advisory is in force near here right now, which on its own means the advisory did not cover this water, not that the water is empty.',
+        zoneState === 'unavailable'
+          ? 'The INCOIS fishing-zone advisory could not be read, so it cannot be used as a clue here.'
+          : 'No current INCOIS fishing-zone advisory covers this water, which on its own does not mean the water is empty.',
       );
     }
 
@@ -1278,6 +1347,21 @@ function fixedLead(context: AgentContext, findings: AgentFindings): string[] {
   if (context.locale !== 'en' && (level === 'high' || level === 'severe')) {
     lead.push(localHazard(context.locale, level) ?? '');
   }
+  // "We could not look" and "this is an old one" must not become "there are
+  // none" in a translation.
+  const state = pfzState(context, findings);
+  const aboutZones = context.plan.capabilities.some((capability) =>
+    SECTIONS_BY_CAPABILITY[capability].includes('pfz'),
+  );
+  if (context.locale !== 'en' && aboutZones) {
+    if (state === 'unavailable') {
+      lead.push(localText(context.locale, 'zonesUnread'));
+    } else if (state === 'historical') {
+      lead.push(localText(context.locale, 'zonesOld'));
+    } else if (state === 'none' || state === 'none_nearby') {
+      lead.push(localText(context.locale, 'zonesNone'));
+    }
+  }
   return lead.filter((line) => line.length > 0);
 }
 
@@ -1302,7 +1386,12 @@ export function localSummary(context: AgentContext, findings: AgentFindings): st
   }
   for (const { id, rank } of findings.zoneRanking ?? []) {
     const zone = findings.pfz?.find((advisory) => advisory.id === id);
-    if (zone && zone.distanceKm !== null && !zone.geofenceWarning) {
+    if (
+      zone &&
+      zone.distanceKm !== null &&
+      !zone.geofenceWarning &&
+      pfzUsable(zone, fishingTime(context))
+    ) {
       lines.push(
         localText(locale, 'zone', {
           n: rank,

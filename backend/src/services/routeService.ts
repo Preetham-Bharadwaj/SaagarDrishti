@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  pfzUsable,
   DEFAULT_VESSEL_SPEED_KMH,
   distanceToPath,
   MAX_ROUTE_DISTANCE_KM,
@@ -202,10 +203,12 @@ async function zoneTarget(request: RouteRequest): Promise<Target> {
       'That fishing zone is not in the current INCOIS advisory, so no route was planned.',
     );
   }
-  const issued = Date.parse(zone.advisoryDate ?? '');
-  if (Date.now() - issued > (ROUTE_RULES.advisoryMaxAgeDays + 1) * 86_400_000) {
+  const departing = request.departAt ? new Date(request.departAt) : new Date();
+  if (!pfzUsable(zone, { from: departing })) {
     throw HttpError.notFound(
-      `That fishing-zone advisory is dated ${zone.advisoryDate} and is too old to plan a trip on.`,
+      zone.advisoryDate
+        ? `That fishing-zone advisory is dated ${zone.advisoryDate} and does not cover this trip, so no route was planned to it.`
+        : 'That fishing-zone advisory has no date, so it cannot be shown to be current and no route was planned to it.',
     );
   }
   const point =

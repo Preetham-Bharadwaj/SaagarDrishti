@@ -11,6 +11,7 @@ export * from './risk';
 export * from './sources';
 export * from './planning';
 export * from './pfzRanking';
+export * from './pfzValidity';
 export * from './safety';
 export * from './safetyAlertText';
 export * from './safetyText';

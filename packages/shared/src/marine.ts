@@ -95,6 +95,11 @@ export interface PfzAdvisory {
   id: string;
   /** Advisory date as published by INCOIS, if derivable. */
   advisoryDate: string | null;
+  /** Validity as INCOIS states it. Null or absent when it states none. */
+  validFrom?: string | null;
+  validTo?: string | null;
+  /** The fishing time this advisory was checked for, set by the PFZ agent. */
+  checkedFor?: { from: string; to: string };
   /** PFZ line geometry: INCOIS publishes these as multi-line strings. */
   lines: Position[][];
   /** Representative point used for distance calculations. */

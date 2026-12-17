@@ -1,3 +1,4 @@
+import { pfzAvailability } from '@saagardrishti/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 
@@ -67,7 +68,21 @@ marineRouter.get(
     const origin =
       lat !== undefined && lon !== undefined ? { latitude: lat, longitude: lon } : null;
     const result = await fetchPfzAdvisories(origin);
-    res.json({ advisories: result.advisories, source: result.source });
+    const { advisories, source, stored, unreadable } = result;
+    res.json({
+      advisories,
+      source,
+      availability: pfzAvailability(
+        {
+          advisories,
+          available: source.status !== 'unavailable',
+          stored,
+          unreadable,
+          retrievedAt: source.retrievedAt,
+        },
+        { from: new Date() },
+      ),
+    });
   }),
 );
 

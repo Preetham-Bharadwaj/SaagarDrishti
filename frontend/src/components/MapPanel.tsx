@@ -37,6 +37,7 @@ interface MapPanelProps {
   searchRadiusKm: number;
   pfz: PfzAdvisory[];
   rankedPfz: RankedPfz[];
+  pfzUnread: boolean;
   selectedPfzId: string | null;
   onSelectPfz: (advisoryId: string, point: GeoPoint) => void;
   alerts: MarineAlert[];
@@ -89,6 +90,7 @@ export function MapPanel(props: MapPanelProps) {
     searchRadiusKm,
     pfz,
     rankedPfz,
+    pfzUnread,
     selectedPfzId,
     onSelectPfz,
     alerts,
@@ -209,6 +211,7 @@ export function MapPanel(props: MapPanelProps) {
         <RoutePanel
           locale={locale}
           rankedPfz={rankedPfz}
+          pfzUnread={pfzUnread}
           selectedPfzId={selectedPfzId}
           onSelectPfz={onSelectPfz}
           planner={planner}

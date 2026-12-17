@@ -39,8 +39,6 @@ export const ROUTE_RULES = {
   assessmentTtlMs: 60 * 60_000,
   /** Latest departure that can be planned: the forecast goes no further usefully. */
   maxDepartureHours: 72,
-  /** INCOIS advisories hold for a few days at most. */
-  advisoryMaxAgeDays: 3,
   /** User-reported hazards this close to the path are mentioned. */
   communityRadiusKm: 10,
   /** Two exposures this close count as equal, and the shorter path comes first. */

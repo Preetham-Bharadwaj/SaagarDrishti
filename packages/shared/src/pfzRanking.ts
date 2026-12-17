@@ -19,6 +19,7 @@
 
 import type { CoastalFeature, GeoPoint } from './geo';
 import type { PfzAdvisory } from './marine';
+import { PFZ_REACH_KM, pfzUsable } from './pfzValidity';
 
 const EARTH_RADIUS_KM = 6371;
 
@@ -103,25 +104,25 @@ export function pressureFor(point: GeoPoint, harbours: CoastalFeature[]): ZonePr
   return { level, score: Math.round(score * 100) / 100, label };
 }
 
-/** 1 for a fresh advisory, decaying to ~0 over a week; 0.5 when undated. */
-function freshness(advisoryDate: string | null): number {
+/** 1 for a fresh advisory, decaying to ~0 over a week; 0 when undated. */
+function freshness(advisoryDate: string | null, at: Date): number {
   if (!advisoryDate) {
-    return 0.5;
+    return 0;
   }
   const then = Date.parse(advisoryDate);
   if (Number.isNaN(then)) {
-    return 0.5;
+    return 0;
   }
-  const ageDays = (Date.now() - then) / 86_400_000;
+  const ageDays = (at.getTime() - then) / 86_400_000;
   return Math.max(0, Math.min(1, 1 - ageDays / 7));
 }
 
-/** Closer zones score higher; falls off to 0 by 200 km (a day-boat's reach). */
+/** Closer zones score higher; falls off to 0 at a day boat's reach. */
 function proximityScore(distanceKm: number | null): number {
   if (distanceKm === null) {
     return 0.3;
   }
-  return Math.max(0, 1 - distanceKm / 200);
+  return Math.max(0, 1 - distanceKm / PFZ_REACH_KM);
 }
 
 /** Poor conditions at the zone itself, when they were checked. */
@@ -147,6 +148,8 @@ export interface RankedPfz {
   overallScore: number;
   /** 1-based position after sorting by overallScore. */
   rank: number;
+  /** False when the advisory does not cover the trip: shown as an old one. */
+  usable: boolean;
   /** The single balanced pick: good access AND not the most crowded. */
   recommended: boolean;
   /** Plain-language one-liner explaining the rank. */
@@ -155,7 +158,15 @@ export interface RankedPfz {
    * Which reason `why` states, so the UI can say it in the user's own
    * language. `why` stays as the English sentence, for the report export.
    */
-  whyKind: 'avoid' | 'rough' | 'closestQuiet' | 'bestBalance' | 'quieterAlt' | 'alternative';
+  whyKind:
+    | 'old'
+    | 'far'
+    | 'avoid'
+    | 'rough'
+    | 'closestQuiet'
+    | 'bestBalance'
+    | 'quieterAlt'
+    | 'alternative';
 }
 
 /**
@@ -166,6 +177,7 @@ export function rankPfz(
   advisories: PfzAdvisory[],
   userLocation: GeoPoint | null,
   harbours: CoastalFeature[],
+  now: Date = new Date(),
 ): RankedPfz[] {
   const scored = advisories.flatMap((advisory): RankedPfz[] => {
     const point = representativePoint(advisory);
@@ -175,7 +187,8 @@ export function rankPfz(
     const distanceKm =
       advisory.distanceKm ?? (userLocation ? haversineKm(userLocation, point) : null);
     const pressure = pressureFor(point, harbours);
-    const accessScore = 0.75 * proximityScore(distanceKm) + 0.25 * freshness(advisory.advisoryDate);
+    const accessScore =
+      0.75 * proximityScore(distanceKm) + 0.25 * freshness(advisory.advisoryDate, now);
     const pressurePenalty = Math.min(1, pressure.score / 3) * 0.4;
     // A zone geofenced as restricted/near a boundary is never the recommended
     // pick, however close or quiet it looks — sinks it below every zone that
@@ -185,7 +198,12 @@ export function rankPfz(
     // the same way: proximity must not outrank danger.
     const rough = isRough(advisory);
     const avoidPenalty = (advisory.geofenceWarning ? 10 : 0) + (rough ? 5 : 0);
-    const overallScore = accessScore - pressurePenalty - avoidPenalty;
+    // An answer left open overnight is ranked against now, not against the day
+    // it was asked; one about tomorrow is ranked against tomorrow.
+    const from = Math.max(now.getTime(), Date.parse(advisory.checkedFor?.from ?? '') || 0);
+    const to = Math.max(from, Date.parse(advisory.checkedFor?.to ?? '') || 0);
+    const usable = pfzUsable(advisory, { from: new Date(from), to: new Date(to) });
+    const overallScore = accessScore - pressurePenalty - avoidPenalty - (usable ? 0 : 20);
 
     return [
       {
@@ -197,6 +215,7 @@ export function rankPfz(
         accessScore,
         overallScore,
         rank: 0,
+        usable,
         recommended: false,
         why: '',
         whyKind: 'alternative',
@@ -210,20 +229,32 @@ export function rankPfz(
     zone.rank = index + 1;
     // Never recommend a zone carrying a real geofence warning, no matter
     // where it lands after the score penalty above.
-    zone.recommended = index === 0 && !zone.advisory.geofenceWarning && !isRough(zone.advisory);
+    const far = (zone.distanceKm ?? 0) > PFZ_REACH_KM;
+    zone.recommended =
+      index === 0 &&
+      zone.usable &&
+      !far &&
+      !zone.advisory.geofenceWarning &&
+      !isRough(zone.advisory);
     const distanceText =
       zone.distanceKm === null ? 'distance unknown' : `${zone.distanceKm.toFixed(0)} km away`;
-    if (zone.advisory.geofenceWarning) {
+    if (!zone.usable) {
+      zone.whyKind = 'old';
+      zone.why = `Not a current advisory${zone.advisory.advisoryDate ? ` (dated ${zone.advisory.advisoryDate})` : ' (no date given)'}.`;
+    } else if (zone.advisory.geofenceWarning) {
       zone.whyKind = 'avoid';
       zone.why = `Avoid — ${zone.advisory.geofenceWarning}`;
     } else if (isRough(zone.advisory)) {
       zone.whyKind = 'rough';
       zone.why = `Poor conditions expected there (${distanceText}).`;
+    } else if (far) {
+      zone.whyKind = 'far';
+      zone.why = `Out of reach for a day trip (${distanceText}).`;
     } else if (zone.recommended) {
       zone.whyKind = zone.pressure.level === 'low' ? 'closestQuiet' : 'bestBalance';
       zone.why =
         zone.pressure.level === 'low'
-          ? `Closest safe reach (${distanceText}) and likely quieter.`
+          ? `Closest to reach (${distanceText}) and likely quieter.`
           : `Best balance of reach (${distanceText}) and conditions.`;
     } else {
       zone.whyKind = zone.pressure.level === 'low' ? 'quieterAlt' : 'alternative';

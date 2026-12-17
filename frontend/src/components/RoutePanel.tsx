@@ -9,6 +9,8 @@ import type { PressureLevel, RankedPfz } from '@/lib/pfzRanking';
 
 interface RoutePanelProps {
   rankedPfz: RankedPfz[];
+  /** INCOIS could not be read: an empty list then says nothing about the sea. */
+  pfzUnread: boolean;
   selectedPfzId: string | null;
   onSelectPfz: (advisoryId: string, point: { latitude: number; longitude: number }) => void;
   planner: RoutePlanner;
@@ -36,6 +38,8 @@ const PRESSURE_TEXT: Record<PressureLevel, UiKey> = {
 };
 
 const WHY_TEXT: Record<RankedPfz['whyKind'], UiKey> = {
+  old: 'pfzWhyOld',
+  far: 'pfzWhyFar',
   avoid: 'pfzWhyAvoid',
   rough: 'pfzWhyRough',
   closestQuiet: 'pfzWhyClosestQuiet',
@@ -84,6 +88,7 @@ function PressureMeter({ level, label }: { level: PressureLevel; label: string }
 export function RoutePanel(props: RoutePanelProps) {
   const {
     rankedPfz,
+    pfzUnread,
     selectedPfzId,
     onSelectPfz,
     planner,
@@ -202,7 +207,7 @@ export function RoutePanel(props: RoutePanelProps) {
 
             {assessment?.mode === 'return' ? null : !hasZones ? (
               <p className="rounded-lg bg-abyss-800/40 px-2.5 py-2 text-[11px] text-foam-300/70">
-                {t('routeNoZones')}
+                {t(pfzUnread ? 'pfzUnread' : 'routeNoZones')}
               </p>
             ) : (
               <ul className="space-y-1.5">
@@ -213,6 +218,7 @@ export function RoutePanel(props: RoutePanelProps) {
                     <li key={zone.advisory.id}>
                       <button
                         type="button"
+                        disabled={!zone.usable}
                         onClick={() => onSelectPfz(zone.advisory.id, zone.point)}
                         className={`w-full rounded-lg border px-2.5 py-2 text-left transition ${
                           avoid
@@ -234,6 +240,11 @@ export function RoutePanel(props: RoutePanelProps) {
                               <span className="text-foam-300/50">{zone.rank}</span>
                             )}
                             {t('layerPfz')} {zone.rank}
+                            {zone.usable ? null : (
+                              <span className="rounded-full bg-signal-amber/15 px-1.5 py-0.5 text-[9px] font-medium text-signal-amber">
+                                {t('pfzOldBadge')}
+                              </span>
+                            )}
                             {avoid ? (
                               <span className="rounded-full bg-signal-coral/15 px-1.5 py-0.5 text-[9px] font-medium text-signal-coral">
                                 {t('pfzAvoidBadge')}

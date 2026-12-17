@@ -20,6 +20,7 @@ import {
   type MarineForecast,
   type OceanField,
   type PfzAdvisory,
+  PfzAvailability,
   type ProgressStep,
   type RoutePlanResponse,
   type RouteRequest,
@@ -362,20 +363,22 @@ export function listAlertsNear(
   });
 }
 
-export function listPfz(
-  origin: GeoPoint | null,
-  signal?: AbortSignal,
-): Promise<{ advisories: PfzAdvisory[]; source: SourceRef }> {
+export interface PfzResponse {
+  advisories: PfzAdvisory[];
+  source: SourceRef;
+  availability: PfzAvailability;
+}
+
+export function listPfz(origin: GeoPoint | null, signal?: AbortSignal): Promise<PfzResponse> {
   const params = new URLSearchParams();
   if (origin) {
     params.set('lat', String(origin.latitude));
     params.set('lon', String(origin.longitude));
   }
   const suffix = params.toString();
-  return request<{ advisories: PfzAdvisory[]; source: SourceRef }>(
-    suffix.length > 0 ? `${API_ROUTES.pfz}?${suffix}` : API_ROUTES.pfz,
-    { ...(signal ? { signal } : {}) },
-  );
+  return request<PfzResponse>(suffix.length > 0 ? `${API_ROUTES.pfz}?${suffix}` : API_ROUTES.pfz, {
+    ...(signal ? { signal } : {}),
+  });
 }
 
 export async function planRoute(

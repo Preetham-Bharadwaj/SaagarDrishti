@@ -1,9 +1,10 @@
 import type { CoastalFeature, PfzAdvisory, RouteOption, RouteRequest } from '@saagardrishti/shared';
-import { routeStatusLabel } from '@saagardrishti/shared';
+import { pfzUsable, routeStatusLabel } from '@saagardrishti/shared';
 
 import {
   emptyOutput,
   makeEvidence,
+  windowFor,
   type Agent,
   type AgentContext,
   type AgentOutput,
@@ -19,13 +20,16 @@ import { HttpError } from '../utils/httpError';
 /** The zone a route question is about: the one pointed at, else the top-ranked. */
 function routeZone(context: AgentContext): PfzAdvisory | null {
   const zones = context.findings.pfz ?? [];
+  const window = windowFor(context.plan);
+  const trip = { from: new Date(window.fromIso), to: new Date(window.toIso) };
   if (context.shownZone) {
-    return matchShownZone(context.shownZone, zones);
+    const shown = matchShownZone(context.shownZone, zones);
+    return shown && pfzUsable(shown, trip) ? shown : null;
   }
   const first = context.findings.zoneRanking?.find((zone) => zone.rank === 1)?.id;
   const best = zones.find((advisory) => advisory.id === first) ?? null;
-  // Never route a boat by default to a zone marked to avoid.
-  return best && !best.geofenceWarning ? best : null;
+  // Never route a boat by default to a zone marked to avoid, or to an old one.
+  return best && !best.geofenceWarning && pfzUsable(best, trip) ? best : null;
 }
 
 const GENERIC_HARBOUR = /^(harbour|harbor|port|landing centre|landing center)$/i;

@@ -124,6 +124,49 @@ export function deriveAdvisoryDate(properties: Record<string, unknown> | null): 
   return null;
 }
 
+/** The first of `keys`, whatever its letter case, read as a time. */
+function timeOf(
+  properties: Record<string, unknown> | null,
+  keys: readonly string[],
+  endOfDay: boolean,
+): string | null {
+  const entry = Object.entries(properties ?? {}).find(([key]) => keys.includes(key.toLowerCase()));
+  if (typeof entry?.[1] !== 'string') return null;
+  const text = entry[1].trim();
+  // A bare date means that day in India, the whole of it.
+  const parsed = Date.parse(
+    /^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T${endOfDay ? '23:59:59' : '00:00:00'}+05:30` : text,
+  );
+  return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
+}
+
+/**
+ * The validity INCOIS states for an advisory. The live layer had no such field
+ * when it was checked (2026-12-17), so this is normally null and the advisory
+ * is reported as "validity not stated"; it is here to be honoured if given.
+ */
+export function deriveValidity(properties: Record<string, unknown> | null): {
+  validFrom: string | null;
+  validTo: string | null;
+} {
+  return {
+    validFrom: timeOf(properties, ['valid_from', 'validfrom'], false),
+    validTo: timeOf(properties, ['valid_to', 'validto', 'valid_upto', 'validupto'], true),
+  };
+}
+
+/**
+ * INCOIS's own identifier (`UID`, for example 2026350001: year, day, number).
+ * Without one the id follows the position in the list, which changes between
+ * bulletins, so callers must also match such a zone by where it is.
+ */
+const advisoryId = (properties: Record<string, unknown> | null, index: number): string =>
+  String(
+    [properties?.UID, properties?.uid, properties?.id, properties?.ID].find(
+      (value) => typeof value === 'string' || typeof value === 'number',
+    ) ?? `pfz-${index}`,
+  );
+
 function toAdvisories(collection: GeoJsonCollection, origin: GeoPoint | null): PfzAdvisory[] {
   return collection.features.flatMap((feature, index) => {
     const lines = linesOf(feature.geometry);
@@ -136,12 +179,9 @@ function toAdvisories(collection: GeoJsonCollection, origin: GeoPoint | null): P
 
     return [
       {
-        id: String(
-          (properties?.id as string | number | undefined) ??
-            (properties?.ID as string | number | undefined) ??
-            `pfz-${index}`,
-        ),
+        id: advisoryId(properties, index),
         advisoryDate: deriveAdvisoryDate(properties),
+        ...deriveValidity(properties),
         lines,
         nearestPoint: nearest?.point ?? null,
         distanceKm: nearest ? roundTo(nearest.distanceKm, 2) : null,
@@ -189,7 +229,10 @@ async function saveSnapshot(collection: GeoJsonCollection): Promise<void> {
 async function loadSnapshot(): Promise<{ collection: GeoJsonCollection; fetchedAt: Date } | null> {
   try {
     const { rows } = await query<{ payload: GeoJsonCollection; fetched_at: Date }>(
-      'SELECT payload, fetched_at FROM pfz_snapshots ORDER BY fetched_at DESC LIMIT 1',
+      // An empty bulletin is not worth falling back to: "INCOIS listed nothing
+      // then" would be read as "there are no zones now".
+      `SELECT payload, fetched_at FROM pfz_snapshots
+        WHERE feature_count > 0 ORDER BY fetched_at DESC LIMIT 1`,
     );
     const row = rows[0];
     return row && isCollection(row.payload)
@@ -204,7 +247,28 @@ async function loadSnapshot(): Promise<{ collection: GeoJsonCollection; fetchedA
 export interface PfzResult {
   advisories: PfzAdvisory[];
   source: SourceRef;
+  /** True when the stored copy is used because INCOIS did not answer. */
+  stored: boolean;
+  /** Entries INCOIS listed that could not be read. */
+  unreadable: number;
 }
+
+/** Entries without a readable line, and entries the server held back. */
+function unreadableIn(collection: GeoJsonCollection): number {
+  const matched = Number((collection as { numberMatched?: unknown }).numberMatched);
+  const withheld = Number.isFinite(matched) ? matched - collection.features.length : 0;
+  return (
+    collection.features.filter((feature) => linesOf(feature.geometry).length === 0).length +
+    Math.max(0, withheld)
+  );
+}
+
+const fromStore = (collection: GeoJsonCollection, origin: GeoPoint | null, source: SourceRef) => ({
+  advisories: toAdvisories(collection, origin),
+  source,
+  stored: true,
+  unreadable: unreadableIn(collection),
+});
 
 export async function fetchPfzAdvisories(origin: GeoPoint | null): Promise<PfzResult> {
   const wfsBase = env.sources.incoisPfzWfsUrl;
@@ -212,18 +276,21 @@ export async function fetchPfzAdvisories(origin: GeoPoint | null): Promise<PfzRe
   if (wfsBase === null) {
     const snapshot = await loadSnapshot();
     if (snapshot) {
-      return {
-        advisories: toAdvisories(snapshot.collection, origin),
-        source: buildSourceRef({
+      return fromStore(
+        snapshot.collection,
+        origin,
+        buildSourceRef({
           id: 'incois-pfz',
           status: 'cached',
           retrievedAt: snapshot.fetchedAt,
           note: 'Live INCOIS PFZ source is not configured; showing the stored snapshot.',
         }),
-      };
+      );
     }
     return {
       advisories: [],
+      stored: false,
+      unreadable: 0,
       source: buildSourceRef({ id: 'incois-pfz', status: 'unavailable', note: PFZ_SETUP_NOTE }),
     };
   }
@@ -254,24 +321,31 @@ export async function fetchPfzAdvisories(origin: GeoPoint | null): Promise<PfzRe
     if (outcome.source.status === 'live') {
       void saveSnapshot(outcome.value);
     }
-    return { advisories: toAdvisories(outcome.value, origin), source: outcome.source };
+    return {
+      advisories: toAdvisories(outcome.value, origin),
+      source: outcome.source,
+      // `cached` is an expired copy handed back because the request failed.
+      stored: outcome.source.status === 'cached',
+      unreadable: unreadableIn(outcome.value),
+    };
   }
 
   const snapshot = await loadSnapshot();
   if (snapshot) {
     const ageHours = Math.round((Date.now() - snapshot.fetchedAt.getTime()) / 3_600_000);
-    return {
-      advisories: toAdvisories(snapshot.collection, origin),
-      source: buildSourceRef({
+    return fromStore(
+      snapshot.collection,
+      origin,
+      buildSourceRef({
         id: 'incois-pfz',
         status: 'cached',
         retrievedAt: snapshot.fetchedAt,
         note: `INCOIS unreachable (${outcome.error}); showing the advisory stored ${ageHours} hour(s) ago. Confirm against the official bulletin before sailing.`,
       }),
-    };
+    );
   }
 
-  return { advisories: [], source: outcome.source };
+  return { advisories: [], source: outcome.source, stored: false, unreadable: 0 };
 }
 
 /**

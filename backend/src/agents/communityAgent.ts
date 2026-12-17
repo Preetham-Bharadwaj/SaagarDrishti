@@ -1,4 +1,5 @@
 import {
+  pfzUsable,
   COMMUNITY_LIMITS,
   type CommunityFindings,
   type GeoPoint,
@@ -26,7 +27,12 @@ export function comparablePfz(
 ): Array<{ id: string; point: GeoPoint }> {
   const located: Array<{ id: string; point: GeoPoint; distanceKm: number }> = [];
   for (const advisory of pfz ?? []) {
-    if (advisory.nearestPoint) {
+    // Boats around a line from an old advisory say nothing about a zone today.
+    const { checkedFor } = advisory;
+    const trip = checkedFor
+      ? { from: new Date(checkedFor.from), to: new Date(checkedFor.to) }
+      : { from: new Date() };
+    if (advisory.nearestPoint && pfzUsable(advisory, trip)) {
       located.push({
         id: advisory.id,
         point: advisory.nearestPoint,

@@ -105,6 +105,7 @@ export default function HomePage() {
 
   // Interactive map: PFZ fetched directly (not via chat), plus tap-to-route state.
   const [directPfz, setDirectPfz] = useState<PfzAdvisory[]>([]);
+  const [pfzUnread, setPfzUnread] = useState(false);
   const [selectedPfzId, setSelectedPfzId] = useState<string | null>(null);
   const [emergency, setEmergency] = useState(false);
   const [oceanField, setOceanField] = useState<OceanField | null>(null);
@@ -254,7 +255,9 @@ export default function HomePage() {
       try {
         const result = await api.listPfz(position, controller.signal);
         setDirectPfz(result.advisories);
+        setPfzUnread(result.availability.state === 'unavailable');
       } catch {
+        if (!controller.signal.aborted) setPfzUnread(true);
         // Zones already read stay: each carries its advisory date, and a boat
         // that loses the network at sea still needs to see them.
       }
@@ -533,11 +536,9 @@ export default function HomePage() {
   );
 
   const handleNextBest = useCallback(() => {
-    if (rankedPfz.length === 0) {
-      return;
-    }
-    const currentIndex = rankedPfz.findIndex((zone) => zone.advisory.id === selectedPfzId);
-    const next = rankedPfz[(currentIndex + 1) % rankedPfz.length] ?? rankedPfz[0];
+    const open = rankedPfz.filter((zone) => zone.usable);
+    const currentIndex = open.findIndex((zone) => zone.advisory.id === selectedPfzId);
+    const next = open[(currentIndex + 1) % open.length];
     if (next) {
       planForZone(next.advisory.id, next.point, next.rank);
     }
@@ -887,6 +888,7 @@ export default function HomePage() {
             locale={locale}
             pfz={pfz}
             rankedPfz={rankedPfz}
+            pfzUnread={pfzUnread}
             selectedPfzId={selectedPfzId}
             onSelectPfz={handleSelectPfz}
             alerts={mapAlerts}

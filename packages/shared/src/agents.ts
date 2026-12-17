@@ -1,3 +1,4 @@
+import type { PfzAvailability } from './pfzValidity';
 import type { AlertFeedReport, MarineAlert } from './alerts';
 import type { ChatMessage } from './chat';
 import type { CommunityFindings, CommunityLayer } from './community';
@@ -30,6 +31,8 @@ import type { AgentName, AgentTrace, Evidence, SourceRef } from './sources';
 export interface MapLayerPayload {
   focus: GeoPoint | null;
   pfz: PfzAdvisory[];
+  /** Absent on answers that did not look for zones. */
+  pfzAvailability?: PfzAvailability;
   alerts: MarineAlert[];
   cyclones: CycloneTrack[];
   route: RoutePlan | null;
@@ -96,6 +99,8 @@ export interface AgentFindings {
   bulletins?: MarineBulletin[];
   cyclones?: CycloneTrack[];
   pfz?: PfzAdvisory[];
+  /** What could be learned from INCOIS. Set on every PFZ run, zones or none. */
+  pfzAvailability?: PfzAvailability;
   /** `pfz` in the order it is numbered, with the factors behind the order. */
   zoneRanking?: ZoneRankFact[];
   ocean?: OceanSnapshot;

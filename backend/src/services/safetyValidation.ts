@@ -5,6 +5,9 @@ import type {
   SafetyReport,
   SourceRef,
 } from '@saagardrishti/shared';
+import { pfzUsable } from '@saagardrishti/shared';
+
+import { windowFor } from '../agents/types';
 
 import type { QueryPlan } from '../llm/planner';
 
@@ -18,7 +21,6 @@ import type { QueryPlan } from '../llm/planner';
  */
 
 /** INCOIS issues PFZ advisories for a few days at most. */
-const ADVISORY_MAX_AGE_DAYS = 3;
 /** A cached forecast older than this no longer describes the coming hours. */
 const FORECAST_MAX_AGE_SECONDS = 6 * 3600;
 
@@ -34,9 +36,6 @@ export interface SafetyInput {
   routeCrossings: string[] | null;
   now?: Date;
 }
-
-const daysOld = (date: string, now: Date): number =>
-  Math.floor((now.getTime() - Date.parse(date)) / 86_400_000);
 
 /** Sources whose word on warnings is official. */
 function officialWarningStatus(input: SafetyInput): SafetyReport['officialWarnings'] {
@@ -152,16 +151,29 @@ export function validateSafety(input: SafetyInput): SafetyReport {
 
   // --- Fishing zones ---------------------------------------------------------
   const pfz = findings.pfz ?? [];
-  const newest = pfz
-    .map((advisory) => advisory.advisoryDate)
-    .filter((date): date is string => date !== null && !Number.isNaN(Date.parse(date)))
-    .sort()
-    .at(-1);
-  if (newest && daysOld(newest, now) > ADVISORY_MAX_AGE_DAYS) {
+  const window = windowFor(input.plan, now);
+  const trip = { from: new Date(window.fromIso), to: new Date(window.toIso) };
+  const old = pfz.filter((advisory) => !pfzUsable(advisory, trip));
+  if (old.length > 0) {
+    const dated = old.map((advisory) => advisory.advisoryDate).find((date) => date !== null);
     add(
       'advisory_expired',
       'caution',
-      `The fishing-zone advisory is dated ${newest}, ${daysOld(newest, now)} days ago. It may no longer hold: check the current INCOIS bulletin.`,
+      `${old.length === pfz.length ? 'The' : 'A'} fishing-zone advisory shown ${dated ? `is dated ${dated}` : 'has no date'} and does not cover ${window.label}. It is shown as an old one and is not recommended.`,
+    );
+  }
+  if (findings.pfzAvailability?.state === 'cached') {
+    add(
+      'advisory_stored',
+      'caution',
+      'INCOIS could not be reached, so these fishing zones come from the last stored advisory.',
+    );
+  }
+  if (findings.pfzAvailability?.state === 'partial') {
+    add(
+      'advisory_partial',
+      'caution',
+      'Part of the INCOIS fishing-zone list could not be read. Some zones may be missing.',
     );
   }
   if (pfz.some((advisory) => advisory.geofenceWarning !== null)) {

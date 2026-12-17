@@ -24,6 +24,11 @@ const EN = {
   wind: 'Strongest wind: {n} km/h.',
   zone: 'Fishing zone {n}: {d} km, {dir}.',
   details: 'Full details in English:',
+  zonesUnread:
+    'Fishing zones could not be read from INCOIS just now. This does not mean there are none.',
+  zonesOld:
+    'There is no current INCOIS fishing-zone advisory, only an old one. Do not plan a trip on it.',
+  zonesNone: 'INCOIS lists no fishing zone within reach right now.',
 } as const;
 
 export type LocalTextKey = keyof typeof EN;
@@ -44,6 +49,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     wind: 'सबसे तेज़ हवा: {n} km/h।',
     zone: 'मछली क्षेत्र {n}: {d} km, {dir}।',
     details: 'पूरी जानकारी अंग्रेज़ी में:',
+    zonesUnread: 'INCOIS से मछली क्षेत्र अभी पढ़े नहीं जा सके। इसका मतलब यह नहीं कि कोई क्षेत्र नहीं है।',
+    zonesOld: 'INCOIS की अभी की मछली क्षेत्र सलाह नहीं है, सिर्फ़ पुरानी है। उसके भरोसे न जाएँ।',
+    zonesNone: 'INCOIS की सूची में अभी पहुँच के अंदर कोई मछली क्षेत्र नहीं है।',
   },
   mr: {
     askLocation: 'तुम्ही कुठे आहात? तुमचे ठिकाण शेअर करा, किंवा जवळच्या बंदराचे नाव सांगा.',
@@ -59,6 +67,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     wind: 'सर्वात जोरदार वारा: {n} km/h.',
     zone: 'मासेमारी क्षेत्र {n}: {d} km, {dir}.',
     details: 'संपूर्ण माहिती इंग्रजीत:',
+    zonesUnread: 'INCOIS कडून मासेमारी क्षेत्रे आत्ता वाचता आली नाहीत. याचा अर्थ क्षेत्रे नाहीत असा नाही.',
+    zonesOld: 'INCOIS चा सध्याचा मासेमारी क्षेत्र सल्ला नाही, फक्त जुना आहे. त्यावर अवलंबून जाऊ नका.',
+    zonesNone: 'INCOIS च्या यादीत सध्या आवाक्यातील मासेमारी क्षेत्र नाही.',
   },
   bn: {
     askLocation: 'আপনি কোথায় আছেন? আপনার অবস্থান জানান, অথবা কাছের বন্দরের নাম বলুন।',
@@ -74,6 +85,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     wind: 'সবচেয়ে জোর বাতাস: {n} km/h।',
     zone: 'মাছ ধরার এলাকা {n}: {d} km, {dir}।',
     details: 'সম্পূর্ণ তথ্য ইংরেজিতে:',
+    zonesUnread: 'INCOIS থেকে মাছ ধরার এলাকা এখন পড়া যায়নি। এর মানে এই নয় যে কোনো এলাকা নেই।',
+    zonesOld: 'INCOIS-এর বর্তমান মাছ ধরার এলাকার পরামর্শ নেই, শুধু পুরনোটি আছে। তার ভরসায় যাবেন না।',
+    zonesNone: 'INCOIS-এর তালিকায় এখন নাগালের মধ্যে কোনো মাছ ধরার এলাকা নেই।',
   },
   ta: {
     askLocation:
@@ -90,6 +104,11 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     wind: 'அதிகபட்ச காற்று வேகம்: {n} km/h.',
     zone: 'மீன்பிடி பகுதி {n}: {d} km, {dir}.',
     details: 'முழு விவரம் ஆங்கிலத்தில்:',
+    zonesUnread:
+      'INCOIS மீன்பிடி மண்டலங்களை இப்போது படிக்க முடியவில்லை. மண்டலங்கள் இல்லை என்று இதற்குப் பொருள் இல்லை.',
+    zonesOld:
+      'தற்போதைய INCOIS மீன்பிடி மண்டல அறிவிப்பு இல்லை, பழையது மட்டுமே உள்ளது. அதை நம்பிப் போக வேண்டாம்.',
+    zonesNone: 'INCOIS பட்டியலில் இப்போது எட்டும் தூரத்தில் மீன்பிடி மண்டலம் இல்லை.',
   },
   te: {
     askLocation: 'మీరు ఎక్కడ ఉన్నారు? మీ స్థానాన్ని పంచుకోండి, లేదా దగ్గరి ఓడరేవు పేరు చెప్పండి.',
@@ -105,6 +124,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     wind: 'అత్యధిక గాలి: {n} km/h.',
     zone: 'చేపల వేట ప్రాంతం {n}: {d} km, {dir}.',
     details: 'పూర్తి వివరాలు ఇంగ్లీషులో:',
+    zonesUnread: 'INCOIS చేపల జోన్లను ఇప్పుడు చదవలేకపోయాం. అంటే జోన్లు లేవని అర్థం కాదు.',
+    zonesOld: 'ప్రస్తుత INCOIS చేపల జోన్ సలహా లేదు, పాతది మాత్రమే ఉంది. దానిపై ఆధారపడి వెళ్లకండి.',
+    zonesNone: 'INCOIS జాబితాలో ఇప్పుడు అందుబాటు దూరంలో చేపల జోన్ లేదు.',
   },
   ml: {
     askLocation: 'നിങ്ങൾ എവിടെയാണ്? നിങ്ങളുടെ സ്ഥലം പങ്കിടുക, അല്ലെങ്കിൽ അടുത്ത തുറമുഖത്തിന്റെ പേര് പറയുക.',
@@ -120,6 +142,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     wind: 'ഏറ്റവും ശക്തമായ കാറ്റ്: {n} km/h.',
     zone: 'മീൻപിടിത്ത മേഖല {n}: {d} km, {dir}.',
     details: 'മുഴുവൻ വിവരങ്ങൾ ഇംഗ്ലീഷിൽ:',
+    zonesUnread: 'INCOIS മീൻപിടി മേഖലകൾ ഇപ്പോൾ വായിക്കാനായില്ല. മേഖലകളില്ല എന്നല്ല ഇതിനർത്ഥം.',
+    zonesOld: 'നിലവിലുള്ള INCOIS മീൻപിടി മേഖല നിർദ്ദേശമില്ല, പഴയതു മാത്രമേയുള്ളൂ. അതിനെ ആശ്രയിച്ച് പോകരുത്.',
+    zonesNone: 'INCOIS പട്ടികയിൽ ഇപ്പോൾ എത്താവുന്ന ദൂരത്തിൽ മീൻപിടി മേഖലയില്ല.',
   },
   kn: {
     askLocation: 'ನೀವು ಎಲ್ಲಿದ್ದೀರಿ? ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಹಂಚಿಕೊಳ್ಳಿ, ಅಥವಾ ಹತ್ತಿರದ ಬಂದರಿನ ಹೆಸರು ಹೇಳಿ.',
@@ -135,6 +160,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     wind: 'ಅತಿ ಜೋರಾದ ಗಾಳಿ: {n} km/h.',
     zone: 'ಮೀನುಗಾರಿಕೆ ವಲಯ {n}: {d} km, {dir}.',
     details: 'ಪೂರ್ಣ ವಿವರ ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ:',
+    zonesUnread: 'INCOIS ಮೀನುಗಾರಿಕೆ ವಲಯಗಳನ್ನು ಈಗ ಓದಲಾಗಲಿಲ್ಲ. ವಲಯಗಳಿಲ್ಲ ಎಂದು ಇದರ ಅರ್ಥವಲ್ಲ.',
+    zonesOld: 'ಈಗಿನ INCOIS ಮೀನುಗಾರಿಕೆ ವಲಯ ಸಲಹೆ ಇಲ್ಲ, ಹಳೆಯದು ಮಾತ್ರ ಇದೆ. ಅದನ್ನು ನಂಬಿ ಹೋಗಬೇಡಿ.',
+    zonesNone: 'INCOIS ಪಟ್ಟಿಯಲ್ಲಿ ಈಗ ತಲುಪುವ ದೂರದಲ್ಲಿ ಮೀನುಗಾರಿಕೆ ವಲಯ ಇಲ್ಲ.',
   },
   gu: {
     askLocation: 'તમે ક્યાં છો? તમારું સ્થાન શેર કરો, અથવા નજીકના બંદરનું નામ કહો.',
@@ -150,6 +178,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     wind: 'સૌથી તેજ પવન: {n} km/h.',
     zone: 'માછીમારી વિસ્તાર {n}: {d} km, {dir}.',
     details: 'સંપૂર્ણ વિગત અંગ્રેજીમાં:',
+    zonesUnread: 'INCOIS ના માછીમારી વિસ્તારો અત્યારે વાંચી શકાયા નથી. એનો અર્થ એ નથી કે કોઈ વિસ્તાર નથી.',
+    zonesOld: 'INCOIS ની હાલની માછીમારી વિસ્તાર સલાહ નથી, ફક્ત જૂની છે. તેના ભરોસે ન જાઓ.',
+    zonesNone: 'INCOIS ની યાદીમાં અત્યારે પહોંચમાં કોઈ માછીમારી વિસ્તાર નથી.',
   },
   or: {
     askLocation: 'ଆପଣ କେଉଁଠି ଅଛନ୍ତି? ଆପଣଙ୍କ ସ୍ଥାନ ସେୟାର କରନ୍ତୁ, କିମ୍ବା ପାଖ ବନ୍ଦରର ନାମ କୁହନ୍ତୁ।',
@@ -165,6 +196,10 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     wind: 'ସବୁଠାରୁ ଜୋର ପବନ: {n} km/h।',
     zone: 'ମାଛ ଧରିବା ଅଞ୍ଚଳ {n}: {d} km, {dir}।',
     details: 'ସମ୍ପୂର୍ଣ୍ଣ ବିବରଣୀ ଇଂରାଜୀରେ:',
+    zonesUnread: 'INCOIS ର ମାଛ ଧରିବା ଅଞ୍ଚଳ ବର୍ତ୍ତମାନ ପଢ଼ାଯାଇପାରିଲା ନାହିଁ। ଏହାର ଅର୍ଥ ନୁହେଁ ଯେ କୌଣସି ଅଞ୍ଚଳ ନାହିଁ।',
+    zonesOld:
+      'INCOIS ର ବର୍ତ୍ତମାନର ମାଛ ଧରିବା ଅଞ୍ଚଳ ପରାମର୍ଶ ନାହିଁ, କେବଳ ପୁରୁଣା ଅଛି। ତା ଉପରେ ଭରସା କରି ଯାଆନ୍ତୁ ନାହିଁ।',
+    zonesNone: 'INCOIS ତାଲିକାରେ ବର୍ତ୍ତମାନ ପହଞ୍ଚ ଭିତରେ କୌଣସି ମାଛ ଧରିବା ଅଞ୍ଚଳ ନାହିଁ।',
   },
 };
 

@@ -1,18 +1,20 @@
 import {
+  PFZ_REACH_KM,
+  pfzAvailability,
+  pfzUsable,
   ZONE_PROXIMITY_WARNING_KM,
   type GeofenceReport,
   type PfzAdvisory,
+  type PfzState,
 } from '@saagardrishti/shared';
 
-import { emptyOutput, makeEvidence, type Agent, type AgentOutput } from './types';
+import { makeEvidence, windowFor, type Agent, type AgentOutput } from './types';
 import { fetchPfzAdvisories } from '../datasources';
 import { matchShownZone } from '../services/conversationContext';
 import { checkGeofence } from '../services/zoneService';
 import { compassLabel } from '../utils/geo';
 import { logger } from '../utils/logger';
 
-/** Advisories further away than this are not worth mentioning to a day boat. */
-const RELEVANT_RADIUS_KM = 200;
 const MAX_REPORTED = 3;
 
 /**
@@ -90,42 +92,52 @@ export const pfzAgent: Agent = {
 
   async run(context): Promise<AgentOutput> {
     const result = await fetchPfzAdvisories(context.location);
+    const window = windowFor(context.plan);
+    const trip = { from: new Date(window.fromIso), to: new Date(window.toIso) };
+    const availability = pfzAvailability(
+      {
+        advisories: result.advisories,
+        available: result.source.status !== 'unavailable',
+        stored: result.stored,
+        unreadable: result.unreadable,
+        retrievedAt: result.source.retrievedAt,
+      },
+      trip,
+    );
 
     const output: AgentOutput = {
-      findings: {},
+      findings: { pfzAvailability: availability },
       evidence: [],
       sources: [result.source],
-      status: 'ok',
-      summary: '',
+      status: STATUS[availability.state],
+      summary: summaryOf(availability.state, availability.usable, window.label),
     };
-
     if (result.advisories.length === 0) {
-      output.status = result.source.status === 'unavailable' ? 'failed' : 'degraded';
-      output.summary =
-        result.source.status === 'unavailable'
-          ? 'INCOIS PFZ advisory could not be retrieved, so no fishing zone is reported.'
-          : 'The INCOIS advisory contained no fishing zone lines for this period.';
       return output;
     }
 
-    const sorted = context.location
-      ? [...result.advisories].sort(
-          (a, b) => (a.distanceKm ?? Number.MAX_VALUE) - (b.distanceKm ?? Number.MAX_VALUE),
-        )
-      : result.advisories;
-
-    const relevant = context.location
-      ? sorted.filter((advisory) => (advisory.distanceKm ?? Number.MAX_VALUE) <= RELEVANT_RADIUS_KM)
-      : sorted;
-
-    const shortlisted = (relevant.length > 0 ? relevant : sorted).slice(0, MAX_REPORTED);
+    // Advisories that cover the trip come first, whatever the distance: an old
+    // line close by is not a zone.
+    const usable = (advisory: PfzAdvisory): boolean => pfzUsable(advisory, trip);
+    const sorted = [...result.advisories].sort(
+      (a, b) =>
+        Number(usable(b)) - Number(usable(a)) ||
+        (a.distanceKm ?? Number.MAX_VALUE) - (b.distanceKm ?? Number.MAX_VALUE),
+    );
+    const good = sorted.filter(
+      (advisory) => usable(advisory) && (advisory.distanceKm ?? 0) <= PFZ_REACH_KM,
+    );
+    const shortlisted = (good.length > 0 ? good : sorted).slice(0, MAX_REPORTED);
     // A zone the user is asking about by number stays in the answer even if
     // the boat has moved and three others are now nearer.
     const asked = context.shownZone ? matchShownZone(context.shownZone, result.advisories) : null;
     if (asked && !shortlisted.some((advisory) => advisory.id === asked.id)) {
       shortlisted.push(asked);
     }
-    const reported = await flagGeofenceConcerns(shortlisted);
+    const reported = (await flagGeofenceConcerns(shortlisted)).map((advisory) => ({
+      ...advisory,
+      checkedFor: { from: window.fromIso, to: window.toIso },
+    }));
     output.findings.pfz = reported;
 
     for (const advisory of reported) {
@@ -135,10 +147,16 @@ export const pfzAgent: Agent = {
           : `${advisory.distanceKm.toFixed(1)} km away`;
       const bearing =
         advisory.bearingDeg === null ? '' : ` to the ${compassLabel(advisory.bearingDeg)}`;
-      const issued = advisory.advisoryDate ? ` (advisory dated ${advisory.advisoryDate})` : '';
+      const issued = advisory.advisoryDate
+        ? ` (advisory dated ${advisory.advisoryDate})`
+        : ' (advisory undated)';
 
       output.evidence.push(
-        makeEvidence('Potential fishing zone', `${distance}${bearing}${issued}`, result.source.id),
+        makeEvidence(
+          usable(advisory) ? 'Potential fishing zone' : 'Old fishing-zone advisory, not current',
+          `${distance}${bearing}${issued}`,
+          result.source.id,
+        ),
       );
       if (advisory.geofenceWarning) {
         output.evidence.push(
@@ -148,26 +166,41 @@ export const pfzAgent: Agent = {
     }
 
     const avoidCount = reported.filter((advisory) => advisory.geofenceWarning !== null).length;
-    const avoidSuffix =
-      avoidCount > 0
-        ? ` ${avoidCount} of them should be avoided — inside a restricted/protected area or close to a boundary.`
-        : '';
-
-    if (result.source.status === 'cached') {
-      output.status = 'degraded';
-      output.summary = `Reporting ${reported.length} cached PFZ advisory line(s); INCOIS was not reachable for a live update.${avoidSuffix}`;
-      return output;
+    if (avoidCount > 0) {
+      output.summary += ` ${avoidCount} of them should be avoided — inside a restricted/protected area or close to a boundary.`;
     }
-
-    if (relevant.length === 0) {
-      output.status = 'degraded';
-      output.summary = `No PFZ advisory within ${RELEVANT_RADIUS_KM} km; reporting the nearest available lines instead.${avoidSuffix}`;
-      return output;
-    }
-
-    output.summary = `Found ${relevant.length} PFZ advisory line(s) within ${RELEVANT_RADIUS_KM} km.${avoidSuffix}`;
     return output;
   },
 };
 
-export { RELEVANT_RADIUS_KM as PFZ_RELEVANT_RADIUS_KM };
+const STATUS: Readonly<Record<PfzState, AgentOutput['status']>> = {
+  current: 'ok',
+  validity_unknown: 'ok',
+  cached: 'degraded',
+  partial: 'degraded',
+  historical: 'degraded',
+  none_nearby: 'degraded',
+  none: 'degraded',
+  unavailable: 'failed',
+};
+
+function summaryOf(state: PfzState, usable: number, when: string): string {
+  switch (state) {
+    case 'unavailable':
+      return 'INCOIS PFZ advisory could not be retrieved, so no fishing zone is reported. This does not mean there are none.';
+    case 'none':
+      return 'The INCOIS advisory contained no fishing zone lines for this period.';
+    case 'historical':
+      return `INCOIS gave no advisory that covers ${when}; only older ones exist, and none is recommended.`;
+    case 'none_nearby':
+      return `No PFZ advisory within ${PFZ_REACH_KM} km; reporting the nearest available lines instead.`;
+    case 'cached':
+      return `Reporting cached PFZ advisories (${usable} within reach); INCOIS was not reachable for a live update.`;
+    case 'partial':
+      return `Found ${usable} PFZ advisory line(s) within ${PFZ_REACH_KM} km, but part of the INCOIS list could not be read.`;
+    case 'validity_unknown':
+      return `Found ${usable} PFZ advisory line(s) within ${PFZ_REACH_KM} km. INCOIS does not state how long they hold.`;
+    case 'current':
+      return `Found ${usable} PFZ advisory line(s) within ${PFZ_REACH_KM} km, valid for ${when}.`;
+  }
+}

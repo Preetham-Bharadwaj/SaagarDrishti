@@ -147,6 +147,8 @@ export interface SafetyIssue {
     | 'warnings_partly_verified'
     | 'cyclone_unverified'
     | 'advisory_expired'
+    | 'advisory_stored'
+    | 'advisory_partial'
     | 'forecast_stale'
     | 'forecast_missing'
     | 'position_stale'

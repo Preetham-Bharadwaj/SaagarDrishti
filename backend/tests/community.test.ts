@@ -510,7 +510,7 @@ describe('community agent', () => {
   it('measures around the nearest located advisories only', () => {
     const advisory = (id: string, distanceKm: number | null): PfzAdvisory => ({
       id,
-      advisoryDate: null,
+      advisoryDate: new Date().toISOString().slice(0, 10),
       lines: [],
       nearestPoint: distanceKm === null ? null : OFF_MANGALURU,
       distanceKm,
