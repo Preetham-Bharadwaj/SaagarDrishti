@@ -45,7 +45,11 @@ type HealthWithLanguage = HealthResponse & {
   language?: { enabled: boolean; model: string | null; note: string };
 };
 
+/** Marks a lost connection, which is said in the reader's own language. */
+const NO_CONNECTION = 'NETWORK_ERROR';
+
 function describeError(error: unknown): string {
+  if (error instanceof api.ApiRequestError && error.code === NO_CONNECTION) return NO_CONNECTION;
   if (error instanceof api.ApiRequestError || error instanceof Error) {
     return error.message;
   }
@@ -838,7 +842,7 @@ export default function HomePage() {
               isSending={isSending}
               progress={progress}
               isReady={isReady}
-              error={chatError}
+              error={chatError === NO_CONNECTION ? t('offlineNotice') : chatError}
               onSend={handleSend}
               onReturnToShore={handleReturnToShore}
               location={position}
@@ -905,7 +909,7 @@ export default function HomePage() {
             visibleLayers={visibleLayers}
             onToggleLayer={toggleLayer}
             isLoading={isLoadingLayers}
-            error={layerError}
+            error={layerError === NO_CONNECTION ? t('offlineNotice') : layerError}
             onRequestLocation={geolocation.requestPosition}
             community={community}
             communityFailed={communityFailed}

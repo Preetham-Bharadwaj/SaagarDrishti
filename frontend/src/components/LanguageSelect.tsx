@@ -21,7 +21,7 @@ export function LanguageSelect({ value, onChange, disabledReason }: LanguageSele
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="min-h-11 rounded-full border border-abyss-700 bg-abyss-900 px-3 text-xs text-foam-300 transition hover:border-signal-teal/50 focus:border-signal-teal/60 focus:outline-none"
+        className="min-h-11 max-w-26 rounded-full border border-abyss-700 bg-abyss-900 px-2.5 text-xs sm:max-w-none text-foam-300 transition hover:border-signal-teal/50 focus:border-signal-teal/60 focus:outline-none"
       >
         {SUPPORTED_LOCALES.map((locale) => (
           <option key={locale.code} value={locale.code} className="bg-abyss-900">

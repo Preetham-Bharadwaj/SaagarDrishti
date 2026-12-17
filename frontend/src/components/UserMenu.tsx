@@ -55,7 +55,7 @@ export function UserMenu({ locale = 'en' }: { locale?: string }) {
     return (
       <Link
         href="/login"
-        className="inline-flex min-h-11 items-center rounded-full border border-abyss-700 bg-abyss-900 px-3 text-xs text-foam-300 transition hover:border-signal-teal/50 hover:text-signal-teal"
+        className="inline-flex min-h-11 items-center rounded-full border border-abyss-700 bg-abyss-900 px-3 text-xs whitespace-nowrap text-foam-300 transition hover:border-signal-teal/50 hover:text-signal-teal"
       >
         {t('signIn')}
       </Link>

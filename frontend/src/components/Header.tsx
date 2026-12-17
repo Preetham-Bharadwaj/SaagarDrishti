@@ -54,7 +54,8 @@ export function Header({
             <path d="M12 3v6M9 6l3-3 3 3" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </span>
-        <h1 className="truncate text-lg font-semibold tracking-tight">
+        {/* A phone has room for the sign but not the name, beside the controls. */}
+        <h1 className="truncate text-lg font-semibold tracking-tight max-sm:sr-only">
           Saagar<span className="text-signal-teal">Drishti</span>
         </h1>
       </div>
