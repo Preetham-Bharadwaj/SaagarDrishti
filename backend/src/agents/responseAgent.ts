@@ -616,12 +616,17 @@ export function communityLines(findings: AgentFindings): string[] {
   return lines;
 }
 
-function describeRisk(findings: AgentFindings): string | null {
+export function describeRisk(findings: AgentFindings): string | null {
   const risk = findings.risk;
   if (!risk || risk.level === 'unknown') {
     return null;
   }
-  const qualifier = risk.incomplete ? ' (based on incomplete data)' : '';
+  const qualifier =
+    findings.bulletinsRead === false
+      ? ' from forecast figures only; the official IMD marine bulletin could not be read'
+      : risk.incomplete
+        ? ' (based on incomplete data)'
+        : '';
   return `Overall hazard: ${risk.level.toUpperCase()}${qualifier}. ${risk.advice}`;
 }
 
@@ -1335,8 +1340,8 @@ export interface ComposedAnswer {
 
 /**
  * Lines that are fixed text in the reader's own language and sit outside
- * anything a model writes: "warnings could not be checked", and the hazard
- * level when it is high.
+ * anything a model writes: whether official warnings could be checked or are
+ * in force, the hazard level, and what it rests on.
  */
 function fixedLead(context: AgentContext, findings: AgentFindings): string[] {
   const lead: string[] = [];
@@ -1344,8 +1349,17 @@ function fixedLead(context: AgentContext, findings: AgentFindings): string[] {
     lead.push(localText(context.locale, 'warningsUnverified'));
   }
   const level = findings.risk?.level;
-  if (context.locale !== 'en' && (level === 'high' || level === 'severe')) {
-    lead.push(localHazard(context.locale, level) ?? '');
+  if (context.locale !== 'en') {
+    const inForce = (findings.alerts ?? []).length + (findings.cyclones ?? []).length;
+    if (inForce > 0) {
+      lead.push(localText(context.locale, 'warningsInForce', { n: inForce }));
+    }
+    if (level) {
+      lead.push(localHazard(context.locale, level) ?? '');
+      if (level !== 'unknown' && findings.bulletinsRead === false) {
+        lead.push(localText(context.locale, 'bulletinUnread'));
+      }
+    }
   }
   // "We could not look" and "this is an old one" must not become "there are
   // none" in a translation.
@@ -1372,10 +1386,6 @@ function fixedLead(context: AgentContext, findings: AgentFindings): string[] {
 export function localSummary(context: AgentContext, findings: AgentFindings): string[] {
   const { locale } = context;
   const lines: string[] = [];
-  const level = findings.risk?.level;
-  if (level === 'low' || level === 'moderate') {
-    lines.push(localHazard(locale, level) ?? '');
-  }
   const wave = findings.marine?.summary.maxWaveHeightM;
   if (wave != null) {
     lines.push(localText(locale, 'waves', { n: wave.toFixed(1) }));
@@ -1445,11 +1455,17 @@ export async function composeAnswer(
     caveats: brief.caveats.filter((caveat) => caveat !== SAFETY_DISCLAIMER),
   };
   const baseline = renderBrief(body);
+  // The hazard verdict is the headline whenever there is one. A model never
+  // gets to word it: in English it goes in as written here, and in other
+  // languages `lead` already carries it as fixed text.
+  const verdict = describeRisk(findings);
+  const forModel = renderBrief(verdict ? { ...body, headline: '' } : body).trim();
+  const fixed = [...lead, ...(verdict && context.locale === 'en' ? [brief.headline] : [])];
 
-  const assemble = (text: string, caveats: string[] = []): string =>
+  const assemble = (text: string, caveats: string[] = [], opening: string[] = lead): string =>
     [
-      ...lead,
-      ...(lead.length > 0 ? [''] : []),
+      ...opening,
+      ...(opening.length > 0 ? [''] : []),
       text,
       ...caveats.map(warningLine),
       warningLine(disclaimer),
@@ -1481,7 +1497,7 @@ export async function composeAnswer(
   const request =
     `Rewrite the brief below in ${languageName}.\n\n` +
     `The fisherman asked: ${context.question.replace(/\s+/g, ' ').slice(0, 500)}\n\n` +
-    `BRIEF:\n${baseline}\n\n` +
+    `BRIEF:\n${forModel}\n\n` +
     `Remember: your whole reply must be in ${languageName}, with every number unchanged.`;
 
   let reason = 'the reply did not match the retrieved data';
@@ -1504,7 +1520,7 @@ export async function composeAnswer(
     }
 
     const { text, truncated, provider, model } = result.value;
-    const grounding = checkGrounding(text, `${baseline}\n${context.question}`);
+    const grounding = checkGrounding(text, forModel, context.question);
     if (!grounding.ok) {
       logger.warn({ provider, problems: grounding.problems }, 'Rejected an ungrounded answer');
       reason = `the reply contained ${grounding.problems.join(' and ')}`;
@@ -1524,7 +1540,7 @@ export async function composeAnswer(
           .trimEnd()
       : text;
     return {
-      text: assemble(cleaned, lost ? body.caveats : []),
+      text: assemble(cleaned, lost ? body.caveats : [], fixed),
       usedModel: true,
       provider,
       model,

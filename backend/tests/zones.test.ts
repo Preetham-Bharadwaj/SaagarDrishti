@@ -22,10 +22,10 @@ describe('EEZ outer-limit warning', () => {
   });
 
   it('still warns offshore, outside territorial waters, near the outer limit', () => {
-    expect(warningFor(eez(5), false)).toMatch(/outer limit/);
+    expect(warningFor(eez(5), false)).toMatch(/approximate line for the limit/);
   });
 
-  it('still says plainly when a position is outside the EEZ', () => {
-    expect(warningFor(eez(5, false), true)).toMatch(/outside/);
+  it('still warns outside our approximate EEZ, without claiming a crossing', () => {
+    expect(warningFor(eez(5, false), true)).toMatch(/cannot tell which side/);
   });
 });

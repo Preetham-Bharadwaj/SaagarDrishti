@@ -149,6 +149,7 @@ interface CellRow {
 
 export function toActivityCell(row: CellRow): SharedActivityCell {
   const grid = COMMUNITY_LIMITS.activityGridDeg;
+  const step = COMMUNITY_LIMITS.activityTimeStepMinutes * 60_000;
   return {
     position: {
       latitude: roundTo((Number(row.cell_lat) + 0.5) * grid, 5),
@@ -156,7 +157,7 @@ export function toActivityCell(row: CellRow): SharedActivityCell {
     },
     cellSizeKm: ACTIVITY_CELL_KM,
     participatingVessels: Number(row.vessels),
-    latestUpdateAt: iso(row.latest),
+    latestUpdateAt: new Date(Math.floor(Date.parse(iso(row.latest)) / step) * step).toISOString(),
   };
 }
 
@@ -171,6 +172,7 @@ function emptyByCategory(): Record<CommunityReportCategory, number> {
 const STANDING_LIMITATIONS = [
   'Reports come from SaagarDrishti users who chose to share them. They are not verified and are not official advisories.',
   'Counts cover participating fishermen only, not every boat in the area.',
+  `Shared positions are shown only where at least ${COMMUNITY_LIMITS.minBoatsPerCell} boats are close together.`,
 ];
 
 /**
@@ -221,7 +223,7 @@ export function buildEvidence(input: {
   const limitations = [...STANDING_LIMITATIONS];
   if (status === 'none') {
     limitations.push(
-      'No one shared a report or position here in this window, so crowding is unknown — not low.',
+      'Too little has been shared here in this window to show anything, so crowding is unknown — not low.',
     );
   } else if (status === 'limited') {
     limitations.push('Only one or two observations: too few to describe the whole area.');
@@ -379,7 +381,10 @@ export async function findReportsNear(
 
 /**
  * Active shared positions, counted per cell INSIDE the database: the query
- * returns only cell indices and counts, never a boat's own coordinates.
+ * returns only cell indices and counts, never a boat's own coordinates. Cells
+ * with too few boats are dropped without a trace: saying "one or two here"
+ * would be enough to follow them. Cells are fixed, and counted whole or not at
+ * all, so overlapping searches cannot be subtracted to find a small one.
  */
 export async function findActivityNear(
   centre: GeoPoint,
@@ -398,6 +403,7 @@ export async function findActivityNear(
         AND ($6::uuid IS NULL OR user_id <> $6::uuid)
         AND ${withinRadiusSql(COMMUNITY_LIMITS.activityGridDeg)}
       GROUP BY 1, 2
+     HAVING count(*) >= $7
       ORDER BY vessels DESC
       LIMIT 200`,
     [
@@ -407,6 +413,7 @@ export async function findActivityNear(
       COMMUNITY_LIMITS.activityGridDeg,
       COMMUNITY_LIMITS.shareStaleMinutes,
       viewerId,
+      COMMUNITY_LIMITS.minBoatsPerCell,
     ],
   );
   return result.rows.map(toActivityCell);

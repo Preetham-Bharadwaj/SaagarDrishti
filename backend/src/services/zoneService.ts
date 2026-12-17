@@ -37,6 +37,16 @@ function toZone(row: ZoneRow): MaritimeZone {
 export function warningFor(row: ZoneRow, inTerritorialWaters = false): string | null {
   const distance = roundTo(row.boundary_km, 1);
 
+  // A line we drew ourselves supports no statement about where a country's
+  // waters end, or about having crossed into another's.
+  if (!row.official && (row.kind === 'eez' || row.kind === 'international_boundary')) {
+    const near = distance <= ZONE_PROXIMITY_WARNING_KM;
+    const harbourSide = row.kind === 'eez' && row.inside && inTerritorialWaters;
+    return (near && !harbourSide) || (row.kind === 'eez' && !row.inside)
+      ? `An approximate line for the limit of Indian waters is about ${distance} km away. It is not the legal boundary, and this app cannot tell which side of the real one you are on. Check with the Coast Guard or your harbour.`
+      : null;
+  }
+
   if (row.kind === 'eez') {
     // The EEZ polygon's landward edge hugs the coast, so boundary_km is small for
     // every harbour. Inside the 12 nm territorial sea the 200 nm outer limit is

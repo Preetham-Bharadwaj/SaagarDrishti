@@ -38,7 +38,7 @@ function worst(levels: RiskLevel[]): RiskLevel {
 }
 
 const ADVICE: Readonly<Record<RiskLevel, string>> = {
-  low: 'Conditions in the data available look manageable for a day trip. Confirm against the current IMD bulletin and your harbour authority before sailing.',
+  low: 'The forecast shows no strong wind or high waves. That is not an all-clear. Confirm against the current IMD bulletin and your harbour authority before sailing.',
   moderate:
     'Conditions are marginal. Small and non-mechanised craft should be cautious, and everyone should confirm the current IMD bulletin before sailing.',
   high: 'Conditions are poor. Official guidance in situations like this is normally to stay ashore. Do not sail on this assessment alone — check the current IMD bulletin.',
@@ -178,7 +178,11 @@ export function assessRisk(input: RiskInput): RiskAssessment {
   // --- Jurisdiction --------------------------------------------------------
   const geofence = input.geofence;
   if (geofence) {
-    const flagged = geofence.checks.filter((check) => check.warning !== null);
+    // The 12 nm line is a jurisdiction, not a hazard: crossing it made a calm
+    // sea "moderate". It is still reported, as a position, in the answer.
+    const flagged = geofence.checks.filter(
+      (check) => check.warning !== null && check.zone.kind !== 'territorial_waters',
+    );
     if (flagged.length > 0) {
       const boundaryIssue = flagged.find(
         (check) =>

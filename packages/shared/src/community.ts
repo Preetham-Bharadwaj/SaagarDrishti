@@ -41,6 +41,13 @@ export const COMMUNITY_LIMITS = {
   reportGridDeg: 0.01,
   /** Shared positions are only ever published as cells this coarse (≈5.5 km). */
   activityGridDeg: 0.05,
+  /**
+   * A cell is published only with this many boats in it. With fewer, reading
+   * the map every few minutes would follow one boat from cell to cell.
+   */
+  minBoatsPerCell: 3,
+  /** Times of shared positions are rounded down to this many minutes. */
+  activityTimeStepMinutes: 15,
   maxRadiusKm: 100,
   /** How far back a summary looks. */
   summaryWindowHours: 12,

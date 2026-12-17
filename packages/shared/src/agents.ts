@@ -97,6 +97,8 @@ export interface AgentFindings {
   marine?: MarineForecast;
   weather?: WeatherForecast;
   bulletins?: MarineBulletin[];
+  /** False when no IMD marine bulletin could be read, so none says nothing. */
+  bulletinsRead?: boolean;
   cyclones?: CycloneTrack[];
   pfz?: PfzAdvisory[];
   /** What could be learned from INCOIS. Set on every PFZ run, zones or none. */

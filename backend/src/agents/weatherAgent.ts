@@ -233,6 +233,7 @@ export const weatherAgent: Agent = {
       ...(portOutcome.ok ? portOutcome.value : []),
     ];
 
+    output.findings.bulletinsRead = seaOutcome.ok || coastalOutcome.ok;
     if (bulletins.length > 0) {
       output.findings.bulletins = bulletins.slice(0, 8);
       for (const bulletin of bulletins.slice(0, 3)) {

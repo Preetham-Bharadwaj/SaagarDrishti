@@ -29,6 +29,9 @@ const EN = {
   zonesOld:
     'There is no current INCOIS fishing-zone advisory, only an old one. Do not plan a trip on it.',
   zonesNone: 'INCOIS lists no fishing zone within reach right now.',
+  warningsInForce: 'Official warnings in force for this area: {n}. Follow them.',
+  bulletinUnread:
+    'This level comes from forecast figures only. The official IMD marine bulletin could not be read.',
 } as const;
 
 export type LocalTextKey = keyof typeof EN;
@@ -52,6 +55,8 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesUnread: 'INCOIS से मछली क्षेत्र अभी पढ़े नहीं जा सके। इसका मतलब यह नहीं कि कोई क्षेत्र नहीं है।',
     zonesOld: 'INCOIS की अभी की मछली क्षेत्र सलाह नहीं है, सिर्फ़ पुरानी है। उसके भरोसे न जाएँ।',
     zonesNone: 'INCOIS की सूची में अभी पहुँच के अंदर कोई मछली क्षेत्र नहीं है।',
+    warningsInForce: 'इस इलाके के लिए लागू सरकारी चेतावनियाँ: {n}। इनका पालन करें।',
+    bulletinUnread: 'यह स्तर सिर्फ़ पूर्वानुमान के आँकड़ों से है। IMD का समुद्री बुलेटिन पढ़ा नहीं जा सका।',
   },
   mr: {
     askLocation: 'तुम्ही कुठे आहात? तुमचे ठिकाण शेअर करा, किंवा जवळच्या बंदराचे नाव सांगा.',
@@ -70,6 +75,8 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesUnread: 'INCOIS कडून मासेमारी क्षेत्रे आत्ता वाचता आली नाहीत. याचा अर्थ क्षेत्रे नाहीत असा नाही.',
     zonesOld: 'INCOIS चा सध्याचा मासेमारी क्षेत्र सल्ला नाही, फक्त जुना आहे. त्यावर अवलंबून जाऊ नका.',
     zonesNone: 'INCOIS च्या यादीत सध्या आवाक्यातील मासेमारी क्षेत्र नाही.',
+    warningsInForce: 'या भागासाठी लागू अधिकृत इशारे: {n}. त्यांचे पालन करा.',
+    bulletinUnread: 'ही पातळी फक्त अंदाजाच्या आकड्यांवरून आहे. IMD चे सागरी बुलेटिन वाचता आले नाही.',
   },
   bn: {
     askLocation: 'আপনি কোথায় আছেন? আপনার অবস্থান জানান, অথবা কাছের বন্দরের নাম বলুন।',
@@ -88,6 +95,8 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesUnread: 'INCOIS থেকে মাছ ধরার এলাকা এখন পড়া যায়নি। এর মানে এই নয় যে কোনো এলাকা নেই।',
     zonesOld: 'INCOIS-এর বর্তমান মাছ ধরার এলাকার পরামর্শ নেই, শুধু পুরনোটি আছে। তার ভরসায় যাবেন না।',
     zonesNone: 'INCOIS-এর তালিকায় এখন নাগালের মধ্যে কোনো মাছ ধরার এলাকা নেই।',
+    warningsInForce: 'এই এলাকার জন্য জারি সরকারি সতর্কতা: {n}। এগুলি মেনে চলুন।',
+    bulletinUnread: 'এই মাত্রা শুধু পূর্বাভাসের হিসাব থেকে। IMD-এর সমুদ্র বুলেটিন পড়া যায়নি।',
   },
   ta: {
     askLocation:
@@ -109,6 +118,8 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesOld:
       'தற்போதைய INCOIS மீன்பிடி மண்டல அறிவிப்பு இல்லை, பழையது மட்டுமே உள்ளது. அதை நம்பிப் போக வேண்டாம்.',
     zonesNone: 'INCOIS பட்டியலில் இப்போது எட்டும் தூரத்தில் மீன்பிடி மண்டலம் இல்லை.',
+    warningsInForce: 'இந்தப் பகுதிக்கு நடப்பில் உள்ள அதிகாரப்பூர்வ எச்சரிக்கைகள்: {n}. அவற்றைப் பின்பற்றுங்கள்.',
+    bulletinUnread: 'இந்த நிலை முன்னறிவிப்பு எண்களிலிருந்து மட்டுமே. IMD கடல் அறிக்கையைப் படிக்க முடியவில்லை.',
   },
   te: {
     askLocation: 'మీరు ఎక్కడ ఉన్నారు? మీ స్థానాన్ని పంచుకోండి, లేదా దగ్గరి ఓడరేవు పేరు చెప్పండి.',
@@ -127,6 +138,8 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesUnread: 'INCOIS చేపల జోన్లను ఇప్పుడు చదవలేకపోయాం. అంటే జోన్లు లేవని అర్థం కాదు.',
     zonesOld: 'ప్రస్తుత INCOIS చేపల జోన్ సలహా లేదు, పాతది మాత్రమే ఉంది. దానిపై ఆధారపడి వెళ్లకండి.',
     zonesNone: 'INCOIS జాబితాలో ఇప్పుడు అందుబాటు దూరంలో చేపల జోన్ లేదు.',
+    warningsInForce: 'ఈ ప్రాంతానికి అమలులో ఉన్న అధికారిక హెచ్చరికలు: {n}. వాటిని పాటించండి.',
+    bulletinUnread: 'ఈ స్థాయి సూచన అంకెల నుండి మాత్రమే. IMD సముద్ర బులెటిన్ చదవలేకపోయాం.',
   },
   ml: {
     askLocation: 'നിങ്ങൾ എവിടെയാണ്? നിങ്ങളുടെ സ്ഥലം പങ്കിടുക, അല്ലെങ്കിൽ അടുത്ത തുറമുഖത്തിന്റെ പേര് പറയുക.',
@@ -145,6 +158,8 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesUnread: 'INCOIS മീൻപിടി മേഖലകൾ ഇപ്പോൾ വായിക്കാനായില്ല. മേഖലകളില്ല എന്നല്ല ഇതിനർത്ഥം.',
     zonesOld: 'നിലവിലുള്ള INCOIS മീൻപിടി മേഖല നിർദ്ദേശമില്ല, പഴയതു മാത്രമേയുള്ളൂ. അതിനെ ആശ്രയിച്ച് പോകരുത്.',
     zonesNone: 'INCOIS പട്ടികയിൽ ഇപ്പോൾ എത്താവുന്ന ദൂരത്തിൽ മീൻപിടി മേഖലയില്ല.',
+    warningsInForce: 'ഈ പ്രദേശത്തിന് നിലവിലുള്ള ഔദ്യോഗിക മുന്നറിയിപ്പുകൾ: {n}. അവ പാലിക്കുക.',
+    bulletinUnread: 'ഈ നില പ്രവചന കണക്കുകളിൽ നിന്ന് മാത്രമാണ്. IMD കടൽ ബുള്ളറ്റിൻ വായിക്കാനായില്ല.',
   },
   kn: {
     askLocation: 'ನೀವು ಎಲ್ಲಿದ್ದೀರಿ? ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಹಂಚಿಕೊಳ್ಳಿ, ಅಥವಾ ಹತ್ತಿರದ ಬಂದರಿನ ಹೆಸರು ಹೇಳಿ.',
@@ -163,6 +178,8 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesUnread: 'INCOIS ಮೀನುಗಾರಿಕೆ ವಲಯಗಳನ್ನು ಈಗ ಓದಲಾಗಲಿಲ್ಲ. ವಲಯಗಳಿಲ್ಲ ಎಂದು ಇದರ ಅರ್ಥವಲ್ಲ.',
     zonesOld: 'ಈಗಿನ INCOIS ಮೀನುಗಾರಿಕೆ ವಲಯ ಸಲಹೆ ಇಲ್ಲ, ಹಳೆಯದು ಮಾತ್ರ ಇದೆ. ಅದನ್ನು ನಂಬಿ ಹೋಗಬೇಡಿ.',
     zonesNone: 'INCOIS ಪಟ್ಟಿಯಲ್ಲಿ ಈಗ ತಲುಪುವ ದೂರದಲ್ಲಿ ಮೀನುಗಾರಿಕೆ ವಲಯ ಇಲ್ಲ.',
+    warningsInForce: 'ಈ ಪ್ರದೇಶಕ್ಕೆ ಜಾರಿಯಲ್ಲಿರುವ ಅಧಿಕೃತ ಎಚ್ಚರಿಕೆಗಳು: {n}. ಅವುಗಳನ್ನು ಪಾಲಿಸಿ.',
+    bulletinUnread: 'ಈ ಮಟ್ಟ ಮುನ್ಸೂಚನೆಯ ಅಂಕಿಗಳಿಂದ ಮಾತ್ರ. IMD ಸಮುದ್ರ ಬುಲೆಟಿನ್ ಓದಲಾಗಲಿಲ್ಲ.',
   },
   gu: {
     askLocation: 'તમે ક્યાં છો? તમારું સ્થાન શેર કરો, અથવા નજીકના બંદરનું નામ કહો.',
@@ -181,6 +198,8 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesUnread: 'INCOIS ના માછીમારી વિસ્તારો અત્યારે વાંચી શકાયા નથી. એનો અર્થ એ નથી કે કોઈ વિસ્તાર નથી.',
     zonesOld: 'INCOIS ની હાલની માછીમારી વિસ્તાર સલાહ નથી, ફક્ત જૂની છે. તેના ભરોસે ન જાઓ.',
     zonesNone: 'INCOIS ની યાદીમાં અત્યારે પહોંચમાં કોઈ માછીમારી વિસ્તાર નથી.',
+    warningsInForce: 'આ વિસ્તાર માટે અમલમાં સત્તાવાર ચેતવણીઓ: {n}. તેનું પાલન કરો.',
+    bulletinUnread: 'આ સ્તર ફક્ત આગાહીના આંકડા પરથી છે. IMD નું દરિયાઈ બુલેટિન વાંચી શકાયું નથી.',
   },
   or: {
     askLocation: 'ଆପଣ କେଉଁଠି ଅଛନ୍ତି? ଆପଣଙ୍କ ସ୍ଥାନ ସେୟାର କରନ୍ତୁ, କିମ୍ବା ପାଖ ବନ୍ଦରର ନାମ କୁହନ୍ତୁ।',
@@ -200,6 +219,8 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesOld:
       'INCOIS ର ବର୍ତ୍ତମାନର ମାଛ ଧରିବା ଅଞ୍ଚଳ ପରାମର୍ଶ ନାହିଁ, କେବଳ ପୁରୁଣା ଅଛି। ତା ଉପରେ ଭରସା କରି ଯାଆନ୍ତୁ ନାହିଁ।',
     zonesNone: 'INCOIS ତାଲିକାରେ ବର୍ତ୍ତମାନ ପହଞ୍ଚ ଭିତରେ କୌଣସି ମାଛ ଧରିବା ଅଞ୍ଚଳ ନାହିଁ।',
+    warningsInForce: 'ଏହି ଅଞ୍ଚଳ ପାଇଁ ଲାଗୁ ଥିବା ସରକାରୀ ଚେତାବନୀ: {n}। ସେଗୁଡ଼ିକ ମାନନ୍ତୁ।',
+    bulletinUnread: 'ଏହି ସ୍ତର କେବଳ ପୂର୍ବାନୁମାନ ସଂଖ୍ୟାରୁ। IMD ର ସମୁଦ୍ର ବୁଲେଟିନ ପଢ଼ାଯାଇପାରିଲା ନାହିଁ।',
   },
 };
 
