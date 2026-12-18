@@ -43,3 +43,6 @@ coverage/
 # Database certificates (public, but kept beside .env rather than in Git)
 *.crt
 *.pem
+
+# Google OAuth downloads hold the client secret
+client_secret_*.json
