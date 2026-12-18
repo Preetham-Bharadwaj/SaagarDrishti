@@ -84,6 +84,26 @@ Free-tier projects pause after a week without activity; resume them from the
 dashboard. Keep the connection string out of Git — it is a password. Tests
 never use it: database tests run only against `TEST_DATABASE_URL`.
 
+## 3a. Sign-in: Google and email (optional)
+
+Without these, the app still runs: people use it signed out, and the sign-in
+page says which ways are switched off. Settings go in `backend/.env` (see
+`backend/.env.example` for every line).
+
+**Google** — <https://console.cloud.google.com/> → new project → **APIs &
+Services → OAuth consent screen** (External; app name, your email) →
+**Credentials → Create credentials → OAuth client ID** → Web application →
+under **Authorised JavaScript origins** add `http://localhost:3000` (and the
+real web address later). Copy the **Client ID** into `GOOGLE_CLIENT_ID`. The
+client secret is not used; keep it out of the project.
+
+**Email** — for the confirmation and reset links. With Gmail: turn on 2-Step
+Verification, create an App Password at
+<https://myaccount.google.com/apppasswords>, then set `SMTP_HOST=smtp.gmail.com`,
+`SMTP_PORT=587`, `SMTP_USER` (the Gmail address), `SMTP_PASS` (the 16-letter
+App Password, not the Gmail password) and `MAIL_FROM`. Set `APP_URL` to the
+web app's address so links open it.
+
 ## 4. AI models (optional)
 
 Without any key the platform still works: queries are planned by rules and

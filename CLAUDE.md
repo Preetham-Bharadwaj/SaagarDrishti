@@ -278,6 +278,12 @@ should also call the existing endpoints directly:
 - **Who owns a chat** — an account, or the browser's HttpOnly visitor cookie.
   An id alone never opens one. Same 404 for "not yours" and "not there".
 - **Hazard verdict** — written by code, never sent to or by a model.
+- **Accounts** — `authService.ts`, `mailer.ts`, `/login`, `/verify-email`,
+  `/reset-password`; design in `docs/ARCHITECTURE.md` ("Accounts"). Rules to
+  keep: no account before its address is confirmed; a link token only after
+  `#`, stored only as a hash, single use; no answer reveals whether an address
+  is registered; a reset ends every earlier sign-in; error text on the page is
+  chosen by code (`authErrorText`), never the API's English.
 - **Supabase** — used only as PostgreSQL (session pooler, SSL with
   `DATABASE_SSL_CA`), never its client libraries, Auth or Data API. Every
   public table has row-level security on with no policies (migration 013); a

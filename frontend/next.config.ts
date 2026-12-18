@@ -4,6 +4,29 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // The shared workspace package is consumed straight from its build output.
   transpilePackages: ['@saagardrishti/shared'],
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          // No other site may show these pages inside its own (clickjacking:
+          // a hidden sign-in form under a fake button).
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          // GPS and the microphone are used by this site only; the camera never.
+          {
+            key: 'Permissions-Policy',
+            value: 'geolocation=(self), microphone=(self), camera=()',
+          },
+          // Google's sign-in popup has to be able to answer this window.
+          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
+        ],
+      },
+    ];
+  },
   // Pages link src/app/icon.svg, but some browsers still ask for /favicon.ico
   // directly; answer with the same icon instead of a 404.
   async rewrites() {

@@ -54,7 +54,7 @@ export function UserMenu({ locale = 'en' }: { locale?: string }) {
   if (!user) {
     return (
       <Link
-        href="/login"
+        href={`/login?lang=${encodeURIComponent(locale)}`}
         className="inline-flex min-h-11 items-center rounded-full border border-abyss-700 bg-abyss-900 px-3 text-xs whitespace-nowrap text-foam-300 transition hover:border-signal-teal/50 hover:text-signal-teal"
       >
         {t('signIn')}

@@ -28,6 +28,7 @@ import {
   type CommunityKey,
 } from './i18nCommunity';
 import { FISHER_EN, FISHER_KEYS, FISHER_TRANSLATIONS, type FisherKey } from './i18nFisherman';
+import { AUTH_EN, AUTH_KEYS, AUTH_TRANSLATIONS, type AuthKey } from './i18nAuth';
 import { ROUTING_EN, ROUTING_KEYS, ROUTING_TRANSLATIONS, type RoutingKey } from './i18nRouting';
 import { SAFETY_EN, SAFETY_KEYS, SAFETY_TRANSLATIONS, type SafetyKey } from './i18nSafety';
 
@@ -131,6 +132,7 @@ export const UI_KEYS = [
   ...ASSISTANT_KEYS,
   ...SAFETY_KEYS,
   ...ROUTING_KEYS,
+  ...AUTH_KEYS,
 ] as const;
 
 export type UiKey = (typeof UI_KEYS)[number];
@@ -141,6 +143,7 @@ const EN: Record<UiKey, string> = {
   ...ASSISTANT_EN,
   ...SAFETY_EN,
   ...ROUTING_EN,
+  ...AUTH_EN,
   tagline: 'Agentic marine intelligence for the Indian coastline',
   ask: 'Ask SaagarDrishti',
   useMyLocation: 'Use my location',
@@ -1169,6 +1172,7 @@ export function uiText(locale: string): Translate {
       ASSISTANT_TRANSLATIONS[locale]?.[key as AssistantKey] ??
       SAFETY_TRANSLATIONS[locale]?.[key as SafetyKey] ??
       ROUTING_TRANSLATIONS[locale]?.[key as RoutingKey] ??
+      AUTH_TRANSLATIONS[locale]?.[key as AuthKey] ??
       EN[key];
     if (!values) {
       return text;

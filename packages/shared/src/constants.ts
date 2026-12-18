@@ -61,6 +61,18 @@ export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]['code'];
 export const API_ROUTES = {
   health: '/health',
 
+  authOptions: '/api/v1/auth/options',
+  authRegister: '/api/v1/auth/register',
+  authLogin: '/api/v1/auth/login',
+  authLogout: '/api/v1/auth/logout',
+  authGoogle: '/api/v1/auth/google',
+  authVerifyEmail: '/api/v1/auth/verify-email',
+  authResendVerification: '/api/v1/auth/resend-verification',
+  authForgotPassword: '/api/v1/auth/forgot-password',
+  authResetPassword: '/api/v1/auth/reset-password',
+  authMe: '/api/v1/auth/me',
+  authMeLocale: '/api/v1/auth/me/locale',
+
   sessions: '/api/v1/chat/sessions',
   session: (id: string) => `/api/v1/chat/sessions/${id}`,
   sessionMessages: (id: string) => `/api/v1/chat/sessions/${id}/messages`,

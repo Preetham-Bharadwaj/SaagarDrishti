@@ -6,7 +6,17 @@ export type ApiErrorCode =
   | 'RATE_LIMITED'
   | 'DATABASE_UNAVAILABLE'
   | 'UPSTREAM_UNAVAILABLE'
-  | 'INTERNAL_ERROR';
+  | 'INTERNAL_ERROR'
+  /** Right password, but the address has not been confirmed yet. */
+  | 'EMAIL_NOT_VERIFIED'
+  /** The server was not set up for this (no mail server, no Google client). */
+  | 'NOT_CONFIGURED'
+  /** An email link that was already used, has expired, or never existed. */
+  | 'LINK_INVALID'
+  /** More than one sign-up was waiting for this address; none is trusted. */
+  | 'SIGNUP_CONFLICT'
+  /** The address already has an account: sign in instead. */
+  | 'ACCOUNT_EXISTS';
 
 export interface ApiErrorBody {
   error: {

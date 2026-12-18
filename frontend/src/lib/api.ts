@@ -466,27 +466,56 @@ interface AuthResponse {
   expiresIn: string;
 }
 
+export interface AuthOptions {
+  /** Public OAuth client id; null when Google sign-in is not set up. */
+  googleClientId: string | null;
+  /** False when the server cannot send email, so password sign-up is off. */
+  emailSignup: boolean;
+}
+
+export function fetchAuthOptions(): Promise<AuthOptions> {
+  return request<AuthOptions>(API_ROUTES.authOptions);
+}
+
+/** Starts a sign-up. No account exists until the emailed link is opened. */
 export async function register(input: {
   email: string;
   password: string;
   displayName: string;
   locale?: string;
-}): Promise<AuthUser> {
-  const result = await request<AuthResponse>('/api/v1/auth/register', {
-    method: 'POST',
-    body: input,
-  });
+}): Promise<void> {
+  await request(API_ROUTES.authRegister, { method: 'POST', body: input });
+}
+
+async function signedIn(path: string, body: unknown): Promise<AuthUser> {
+  const result = await request<AuthResponse>(path, { method: 'POST', body });
   setAuthToken(result.token);
   return result.user;
 }
 
-export async function login(email: string, password: string): Promise<AuthUser> {
-  const result = await request<AuthResponse>('/api/v1/auth/login', {
-    method: 'POST',
-    body: { email, password },
-  });
-  setAuthToken(result.token);
-  return result.user;
+export function login(email: string, password: string): Promise<AuthUser> {
+  return signedIn(API_ROUTES.authLogin, { email, password });
+}
+
+/** `credential` is the ID token Google's button hands the page. */
+export function googleSignIn(credential: string, locale?: string): Promise<AuthUser> {
+  return signedIn(API_ROUTES.authGoogle, { credential, ...(locale ? { locale } : {}) });
+}
+
+export function verifyEmail(token: string): Promise<AuthUser> {
+  return signedIn(API_ROUTES.authVerifyEmail, { token });
+}
+
+export function resetPassword(token: string, password: string): Promise<AuthUser> {
+  return signedIn(API_ROUTES.authResetPassword, { token, password });
+}
+
+export async function resendVerification(email: string): Promise<void> {
+  await request(API_ROUTES.authResendVerification, { method: 'POST', body: { email } });
+}
+
+export async function forgotPassword(email: string): Promise<void> {
+  await request(API_ROUTES.authForgotPassword, { method: 'POST', body: { email } });
 }
 
 /**
@@ -500,7 +529,7 @@ export async function logout(): Promise<void> {
     return;
   }
   await request(API_ROUTES.communitySharing, { method: 'DELETE', token }).catch(() => undefined);
-  await request('/api/v1/auth/logout', { method: 'POST', token }).catch(() => undefined);
+  await request(API_ROUTES.authLogout, { method: 'POST', token }).catch(() => undefined);
 }
 
 /** Returns null when there is no token or it is no longer valid. */
@@ -509,7 +538,7 @@ export async function fetchCurrentUser(signal?: AbortSignal): Promise<AuthUser |
     return null;
   }
   try {
-    const result = await request<{ user: AuthUser }>('/api/v1/auth/me', {
+    const result = await request<{ user: AuthUser }>(API_ROUTES.authMe, {
       ...(signal ? { signal } : {}),
     });
     return result.user;
@@ -524,7 +553,7 @@ export async function fetchCurrentUser(signal?: AbortSignal): Promise<AuthUser |
 }
 
 export async function saveLocale(locale: string): Promise<AuthUser> {
-  const result = await request<{ user: AuthUser }>('/api/v1/auth/me/locale', {
+  const result = await request<{ user: AuthUser }>(API_ROUTES.authMeLocale, {
     method: 'POST',
     body: { locale },
   });

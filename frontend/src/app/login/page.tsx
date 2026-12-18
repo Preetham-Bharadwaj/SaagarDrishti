@@ -1,125 +1,237 @@
 'use client';
 
-import { SUPPORTED_LOCALES } from '@saagardrishti/shared';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
+import {
+  AuthShell,
+  ErrorNote,
+  InfoNote,
+  authErrorText,
+  inputClass,
+  linkButtonClass,
+  primaryButtonClass,
+  useAuthLocale,
+} from '@/components/auth/AuthShell';
+import { GoogleButton } from '@/components/auth/GoogleButton';
 import { useAuth } from '@/hooks/useAuth';
+import * as api from '@/lib/api';
+import { uiText } from '@/lib/i18n';
 
-type Mode = 'signin' | 'signup';
+/**
+ * Sign in, sign up, and "forgot password", on one page.
+ *
+ * A password sign-up ends at "check your email": the account exists only once
+ * the link in it is opened (/verify-email). Google sign-in needs no email,
+ * because Google has already confirmed the address.
+ */
+type Mode = 'signin' | 'signup' | 'checkEmail' | 'forgot' | 'forgotSent';
 
 export default function LoginPage() {
   const router = useRouter();
-  const { user, isLoading, signIn, signUp } = useAuth();
+  const { user, isLoading, signIn, signUp, adopt } = useAuth();
+  const [locale, setLocale] = useAuthLocale();
+  const t = uiText(locale);
 
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [unverified, setUnverified] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
+  const [options, setOptions] = useState<api.AuthOptions | null>(null);
 
-  // Already signed in? Nothing to do here.
   useEffect(() => {
     if (!isLoading && user) {
       router.replace('/');
     }
   }, [isLoading, user, router]);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    setError(null);
-    setIsBusy(true);
+  useEffect(() => {
+    api
+      .fetchAuthOptions()
+      .then(setOptions)
+      .catch(() => setOptions({ googleClientId: null, emailSignup: true }));
+  }, []);
 
+  function go(next: Mode): void {
+    setMode(next);
+    setError(null);
+    setNotice(null);
+    setUnverified(false);
+  }
+
+  async function run(action: () => Promise<void>): Promise<void> {
+    setError(null);
+    setNotice(null);
+    setIsBusy(true);
     try {
-      if (mode === 'signin') {
-        await signIn(email, password);
-      } else {
-        await signUp({ email, password, displayName });
-      }
-      router.replace('/');
+      await action();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Something went wrong.');
+      setUnverified(caught instanceof api.ApiRequestError && caught.code === 'EMAIL_NOT_VERIFIED');
+      setError(authErrorText(caught, t));
     } finally {
       setIsBusy(false);
     }
   }
 
+  function handleSubmit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    void run(async () => {
+      if (mode === 'signin') {
+        await signIn(email, password);
+        router.replace('/');
+      } else if (mode === 'signup') {
+        await signUp({ email, password, displayName, locale });
+        setPassword('');
+        go('checkEmail');
+      } else if (mode === 'forgot') {
+        await api.forgotPassword(email);
+        go('forgotSent');
+      }
+    });
+  }
+
+  const resend = (): void => {
+    void run(async () => {
+      await api.resendVerification(email);
+      setUnverified(false);
+      setNotice(t('authResent'));
+    });
+  };
+
+  const onGoogle = useCallback(
+    (credential: string) => {
+      setError(null);
+      setNotice(null);
+      setIsBusy(true);
+      api
+        .googleSignIn(credential, locale)
+        .then((signedIn) => {
+          adopt(signedIn);
+          router.replace('/');
+        })
+        .catch((caught: unknown) => {
+          setError(
+            caught instanceof api.ApiRequestError && caught.status === 401
+              ? t('authGoogleFailed')
+              : authErrorText(caught, t),
+          );
+        })
+        .finally(() => setIsBusy(false));
+    },
+    [adopt, locale, router, t],
+  );
+
+  const emailField = (
+    <label className="block">
+      <span className="mb-1 block text-xs text-foam-300/70">{t('authEmail')}</span>
+      <input
+        type="email"
+        value={email}
+        onChange={(event) => setEmail(event.target.value)}
+        required
+        autoComplete="email"
+        className={inputClass}
+      />
+    </label>
+  );
+
+  const google =
+    options?.googleClientId && (mode === 'signin' || mode === 'signup') ? (
+      <>
+        <GoogleButton clientId={options.googleClientId} locale={locale} onCredential={onGoogle} />
+        <div className="my-4 flex items-center gap-3 text-[11px] text-foam-300/50">
+          <span className="h-px flex-1 bg-abyss-700" />
+          {t('authOr')}
+          <span className="h-px flex-1 bg-abyss-700" />
+        </div>
+      </>
+    ) : null;
+
+  const errorBox = error ? (
+    <ErrorNote>
+      {error}
+      {unverified ? (
+        <>
+          {' '}
+          <button type="button" onClick={resend} disabled={isBusy} className="underline">
+            {t('authResend')}
+          </button>
+        </>
+      ) : null}
+    </ErrorNote>
+  ) : null;
+
+  if (mode === 'checkEmail' || mode === 'forgotSent') {
+    return (
+      <AuthShell locale={locale} onLocaleChange={setLocale}>
+        <h1 className="text-xl font-semibold tracking-tight">{t('authCheckEmailTitle')}</h1>
+        <p className="mt-2 mb-6 text-sm text-foam-300/80">{t('authCheckEmailBody', { email })}</p>
+        <div className="space-y-3">
+          {notice ? <InfoNote>{notice}</InfoNote> : null}
+          {errorBox}
+          {mode === 'checkEmail' ? (
+            <button type="button" onClick={resend} disabled={isBusy} className={primaryButtonClass}>
+              {isBusy ? t('authWorking') : t('authResend')}
+            </button>
+          ) : null}
+          <button type="button" onClick={() => go('signin')} className={linkButtonClass}>
+            {t('authBackToSignIn')}
+          </button>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  const title =
+    mode === 'signin'
+      ? t('authSignInTitle')
+      : mode === 'signup'
+        ? t('authSignUpTitle')
+        : t('authForgotTitle');
+  const hint =
+    mode === 'signin'
+      ? t('authSignInHint')
+      : mode === 'signup'
+        ? t('authSignUpHint')
+        : t('authForgotHint');
+  const emailOff = options !== null && !options.emailSignup;
+
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="flex items-center justify-between border-b border-abyss-800 bg-abyss-900/60 px-4 py-3 sm:px-6">
-        <Link href="/" className="flex items-center gap-3">
-          <span
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-signal-teal text-abyss-950"
-            aria-hidden
-          >
-            <svg
-              viewBox="0 0 24 24"
-              className="h-5 w-5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path d="M2 17c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2" strokeLinecap="round" />
-              <path d="M2 12c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2" strokeLinecap="round" />
-              <path d="M12 3v6M9 6l3-3 3 3" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
-          <span className="text-base font-semibold tracking-tight">
-            Saagar<span className="text-signal-teal">Drishti</span>
-          </span>
-        </Link>
-        <Link
-          href="/"
-          className="inline-flex min-h-11 items-center rounded-full border border-abyss-700 bg-abyss-900 px-3 text-xs text-foam-300 transition hover:border-signal-teal/50 hover:text-signal-teal"
-        >
-          Continue without an account
-        </Link>
-      </header>
+    <AuthShell locale={locale} onLocaleChange={setLocale}>
+      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+      <p className="mt-1 mb-6 text-sm text-foam-300/70">{hint}</p>
 
-      <main className="flex flex-1 items-center justify-center px-4 py-10">
-        <div className="w-full max-w-sm">
-          <h1 className="text-xl font-semibold tracking-tight">
-            {mode === 'signin' ? 'Sign in' : 'Create an account'}
-          </h1>
-          <p className="mt-1 mb-6 text-sm text-foam-300/70">
-            {mode === 'signin'
-              ? 'Your conversations and history stay private to you.'
-              : 'Keeps your chat history and preferred language across devices.'}
-          </p>
+      {google}
 
-          <form onSubmit={handleSubmit} className="space-y-3">
-            {mode === 'signup' ? (
-              <label className="block">
-                <span className="mb-1 block text-xs text-foam-300/70">Name</span>
-                <input
-                  type="text"
-                  value={displayName}
-                  onChange={(event) => setDisplayName(event.target.value)}
-                  required
-                  maxLength={80}
-                  autoComplete="name"
-                  className="w-full rounded-xl border border-abyss-700 bg-abyss-950 px-3.5 py-2.5 text-sm text-foam-100 placeholder:text-foam-300/40 focus:border-signal-teal/60 focus:ring-1 focus:ring-signal-teal/40 focus:outline-none"
-                />
-              </label>
-            ) : null}
-
+      {mode === 'signup' && emailOff ? (
+        <InfoNote>{t('authEmailOff')}</InfoNote>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-3">
+          {mode === 'signup' ? (
             <label className="block">
-              <span className="mb-1 block text-xs text-foam-300/70">Email</span>
+              <span className="mb-1 block text-xs text-foam-300/70">{t('authName')}</span>
               <input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                type="text"
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
                 required
-                autoComplete="email"
-                className="w-full rounded-xl border border-abyss-700 bg-abyss-950 px-3.5 py-2.5 text-sm text-foam-100 placeholder:text-foam-300/40 focus:border-signal-teal/60 focus:ring-1 focus:ring-signal-teal/40 focus:outline-none"
+                maxLength={80}
+                autoComplete="name"
+                className={inputClass}
               />
             </label>
+          ) : null}
 
+          {emailField}
+
+          {mode !== 'forgot' ? (
             <label className="block">
               <span className="mb-1 block text-xs text-foam-300/70">
-                Password{mode === 'signup' ? ' (at least 8 characters)' : ''}
+                {mode === 'signup' ? t('authPasswordNew') : t('authPassword')}
               </span>
               <input
                 type="password"
@@ -127,46 +239,55 @@ export default function LoginPage() {
                 onChange={(event) => setPassword(event.target.value)}
                 required
                 minLength={mode === 'signup' ? 8 : 1}
+                maxLength={72}
                 autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                className="w-full rounded-xl border border-abyss-700 bg-abyss-950 px-3.5 py-2.5 text-sm text-foam-100 placeholder:text-foam-300/40 focus:border-signal-teal/60 focus:ring-1 focus:ring-signal-teal/40 focus:outline-none"
+                className={inputClass}
               />
             </label>
+          ) : null}
 
-            {error ? (
-              <p className="rounded-lg border border-signal-coral/30 bg-signal-coral/10 px-3 py-2 text-xs text-signal-coral">
-                {error}
-              </p>
-            ) : null}
+          {errorBox}
 
-            <button
-              type="submit"
-              disabled={isBusy}
-              className="w-full rounded-xl bg-signal-teal py-2.5 text-sm font-medium text-abyss-950 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isBusy ? 'Working…' : mode === 'signin' ? 'Sign in' : 'Create account'}
-            </button>
-          </form>
+          <button type="submit" disabled={isBusy} className={primaryButtonClass}>
+            {isBusy
+              ? t('authWorking')
+              : mode === 'signin'
+                ? t('authSignInButton')
+                : mode === 'signup'
+                  ? t('authSignUpButton')
+                  : t('authSendLink')}
+          </button>
 
-          <p className="mt-4 text-center text-xs text-foam-300/60">
-            {mode === 'signin' ? "Don't have an account?" : 'Already have one?'}{' '}
+          {mode === 'signin' && !emailOff ? (
+            <div className="text-right text-xs">
+              <button type="button" onClick={() => go('forgot')} className={linkButtonClass}>
+                {t('authForgot')}
+              </button>
+            </div>
+          ) : null}
+        </form>
+      )}
+
+      <p className="mt-4 text-center text-xs text-foam-300/60">
+        {mode === 'forgot' ? (
+          <button type="button" onClick={() => go('signin')} className={linkButtonClass}>
+            {t('authBackToSignIn')}
+          </button>
+        ) : (
+          <>
+            {mode === 'signin' ? t('authNoAccount') : t('authHaveAccount')}{' '}
             <button
               type="button"
-              onClick={() => {
-                setMode(mode === 'signin' ? 'signup' : 'signin');
-                setError(null);
-              }}
-              className="min-h-11 px-1 text-signal-teal transition hover:brightness-125"
+              onClick={() => go(mode === 'signin' ? 'signup' : 'signin')}
+              className={linkButtonClass}
             >
-              {mode === 'signin' ? 'Create one' : 'Sign in'}
+              {mode === 'signin' ? t('authCreateOne') : t('authSignInButton')}
             </button>
-          </p>
+          </>
+        )}
+      </p>
 
-          <p className="mt-6 text-center text-[11px] text-foam-300/40">
-            You can use SaagarDrishti without an account. Signing in only saves your history and
-            language ({SUPPORTED_LOCALES.length} supported).
-          </p>
-        </div>
-      </main>
-    </div>
+      <p className="mt-6 text-center text-[11px] text-foam-300/40">{t('authNoAccountNeeded')}</p>
+    </AuthShell>
   );
 }

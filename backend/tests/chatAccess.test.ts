@@ -21,6 +21,11 @@ vi.mock('../src/services/agentOrchestrator', () => ({
 const { createApp } = await import('../src/app');
 const { pool, query } = await import('../src/db/pool');
 const { sendMessage } = await import('../src/services/chatService');
+const { setMailSenderForTests } = await import('../src/services/mailer');
+const sent: Array<{ to: string; text: string }> = [];
+setMailSenderForTests(async (mail) => {
+  sent.push(mail);
+});
 const app = createApp();
 const API = '/api/v1';
 const SECRET_SPOT = { latitude: 13.34567, longitude: 74.69999 };
@@ -43,10 +48,17 @@ const emails: string[] = [];
 const signUp = async (browser: Browser): Promise<string> => {
   const email = `t-${randomUUID()}@example.test`;
   emails.push(email);
-  const reply = await browser
+  const asked = await browser
     .post(`${API}/auth/register`)
     .send({ email, password: 'correct horse', displayName: 'Test' });
-  expect(reply.status).toBe(201);
+  expect(asked.status).toBe(202);
+  // An account exists only once the emailed link is opened.
+  const link = sent
+    .filter((mail) => mail.to === email)
+    .at(-1)
+    ?.text.match(/#token=([\w-]{43})/);
+  const reply = await browser.post(`${API}/auth/verify-email`).send({ token: link?.[1] });
+  expect(reply.status).toBe(200);
   return reply.body.token as string;
 };
 

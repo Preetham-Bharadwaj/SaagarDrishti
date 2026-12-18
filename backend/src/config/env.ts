@@ -72,6 +72,20 @@ const EnvSchema = z.object({
   // one at each start, so sign-ins there end with a restart.
   JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters').optional(),
   JWT_EXPIRES_IN: z.string().min(2).default('7d'),
+  /** OAuth client id from Google Cloud. Public; without it there is no Google button. */
+  GOOGLE_CLIENT_ID: z.string().min(10).optional(),
+  /** Where links in emails point: the web app's own address. */
+  APP_URL: z.string().url().optional(),
+
+  // --- Email (verification and password reset) -----------------------------
+  // Without all of these, password sign-up and reset are switched off and say
+  // so; Google sign-in and existing accounts keep working.
+  SMTP_HOST: z.string().min(1).optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_USER: z.string().min(1).optional(),
+  SMTP_PASS: z.string().min(1).optional(),
+  /** e.g. `SaagarDrishti <you@gmail.com>`. Defaults to SMTP_USER. */
+  MAIL_FROM: z.string().min(3).optional(),
 
   // --- Language model (optional) -------------------------------------------
   // Without a key the platform runs fully on its deterministic rule-based
@@ -254,6 +268,23 @@ export const env = {
     })(),
     expiresIn: raw.JWT_EXPIRES_IN,
     usingDevelopmentSecret: raw.JWT_SECRET === undefined,
+    googleClientId: raw.GOOGLE_CLIENT_ID ?? null,
+    appUrl: (
+      raw.APP_URL ??
+      raw.CORS_ORIGINS.split(',')[0]?.trim() ??
+      'http://localhost:3000'
+    ).replace(/\/+$/, ''),
+  },
+
+  mail: {
+    host: raw.SMTP_HOST ?? null,
+    port: raw.SMTP_PORT,
+    user: raw.SMTP_USER ?? null,
+    pass: raw.SMTP_PASS ?? null,
+    from: raw.MAIL_FROM ?? raw.SMTP_USER ?? null,
+    get enabled(): boolean {
+      return Boolean(raw.SMTP_HOST && raw.SMTP_USER && raw.SMTP_PASS);
+    },
   },
 
   gemini: {

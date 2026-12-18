@@ -18,7 +18,15 @@ interface AuthState {
   /** True until the stored token has been checked against the API. */
   isLoading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (input: { email: string; password: string; displayName: string }) => Promise<void>;
+  /** Sends the confirmation email; nobody is signed in until it is opened. */
+  signUp: (input: {
+    email: string;
+    password: string;
+    displayName: string;
+    locale?: string;
+  }) => Promise<void>;
+  /** For sign-ins that finish elsewhere: Google, an email link, a reset. */
+  adopt: (user: api.AuthUser) => void;
   signOut: () => void;
   setLocale: (locale: string) => Promise<void>;
 }
@@ -56,11 +64,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signUp = useCallback(
-    async (input: { email: string; password: string; displayName: string }) => {
-      setUser(await api.register(input));
+    async (input: { email: string; password: string; displayName: string; locale?: string }) => {
+      await api.register(input);
     },
     [],
   );
+
+  const adopt = useCallback((next: api.AuthUser) => {
+    setUser(next);
+  }, []);
 
   const signOut = useCallback(() => {
     // Signing out ends location sharing too: afterwards there would be no
@@ -80,8 +92,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<AuthState>(
-    () => ({ user, isLoading, signIn, signUp, signOut, setLocale }),
-    [user, isLoading, signIn, signUp, signOut, setLocale],
+    () => ({ user, isLoading, signIn, signUp, adopt, signOut, setLocale }),
+    [user, isLoading, signIn, signUp, adopt, signOut, setLocale],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

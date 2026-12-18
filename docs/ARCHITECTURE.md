@@ -69,6 +69,30 @@ A signed-out conversation belongs to the browser that started it, and a signed-i
 one to its account. Knowing a conversation's id gives no access to it. The two
 are never merged by guessing: signing in starts with the account's own chats.
 
+### Accounts
+
+Sign-in is by Google or by email and password; the API issues its own session
+token either way. Supabase is the database only — its Auth is not used.
+
+- **Password sign-up** waits in `pending_signups` until the emailed link is
+  opened; only then is there an account. If two sign-ups were waiting for one
+  address, the link refuses both (`SIGNUP_CONFLICT`): someone who signed up
+  with another person's address cannot set the password that person confirms.
+- **Links** (confirm, reset) carry a 256-bit token after `#`, so it never
+  reaches a server log; only its SHA-256 is stored; each works once and expires
+  (24 hours, 1 hour). One email of a kind per address per minute, and ten an
+  hour per caller.
+- **Password reset** sets `sessions_valid_after`: every sign-in from before it
+  stops working.
+- **Google**: the ID token is verified against Google's keys for this app's
+  client id, and only a Google-confirmed address is accepted. Joining Google to
+  an account whose address nobody had confirmed drops its password, which a
+  stranger may have set.
+- **Nothing says whether an address has an account.** Sign-up, resend and
+  "forgot password" answer the same either way; the email differs. "Not
+  confirmed yet" is told only to someone who gave that sign-up's password.
+- Passwords: bcrypt, cost 12, at most 72 bytes.
+
 ## Places
 
 `services/placeService.ts` reads the place in a question: first our harbours,
