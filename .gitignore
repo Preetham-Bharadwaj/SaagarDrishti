@@ -39,3 +39,7 @@ coverage/
 /docs/PRE_DEPLOYMENT_AUDIT.md
 /docs/REMEDIATION_REPORT.md
 /docs/private/
+
+# Database certificates (public, but kept beside .env rather than in Git)
+*.crt
+*.pem

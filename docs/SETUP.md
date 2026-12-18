@@ -53,20 +53,36 @@ service, so after a reboot start it again:
 
 ## 3. Supabase Free (instead of a local database)
 
-1. Create a project at <https://supabase.com/dashboard>.
-2. **Database → Extensions**: enable `postgis` (the first migration also tries
-   `CREATE EXTENSION IF NOT EXISTS postgis`).
-3. **Connect** (top bar) → **Session pooler** → copy the URI and put your
-   database password into it.
-4. In `backend/.env`:
+1. Create a project at <https://supabase.com/dashboard> (region Mumbai). Use a
+   database password of letters and digits only: other characters have to be
+   percent-encoded in the URI.
+2. **Database → Extensions**: enable `postgis`, in the `extensions` schema
+   (the first migration also tries `CREATE EXTENSION IF NOT EXISTS postgis`).
+3. **Connect** (top bar) → **Connection string** → **Session pooler** (port
+   5432, not the transaction pooler on 6543) → copy the URI. Replace the whole
+   of `[YOUR-PASSWORD]`, square brackets included, with the password.
+4. **Project Settings → Database → SSL Configuration** → download the
+   certificate.
+5. In `backend/.env`:
 
    ```
    DATABASE_URL=postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
    DATABASE_SSL=true
+   DATABASE_SSL_CA=C:/path/to/prod-ca-2021.crt
    ```
 
+6. `npm run db:migrate`, `npm run db:seed`, `npm run db:seed:geo`.
+
+The app does not use Supabase's own client libraries, Auth or Data API: the
+browser talks only to this API, which connects to the database as its owner
+and does its own sign-in. Migration 013 turns row-level security on for every
+table and removes the `anon`/`authenticated` grants, so the project's
+publishable key reads nothing (a request answers `permission denied`). A new
+table needs `ENABLE ROW LEVEL SECURITY` in its own migration.
+
 Free-tier projects pause after a week without activity; resume them from the
-dashboard. Keep the connection string out of Git — it is a password.
+dashboard. Keep the connection string out of Git — it is a password. Tests
+never use it: database tests run only against `TEST_DATABASE_URL`.
 
 ## 4. AI models (optional)
 

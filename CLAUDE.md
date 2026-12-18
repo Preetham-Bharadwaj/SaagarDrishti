@@ -278,6 +278,10 @@ should also call the existing endpoints directly:
 - **Who owns a chat** — an account, or the browser's HttpOnly visitor cookie.
   An id alone never opens one. Same 404 for "not yours" and "not there".
 - **Hazard verdict** — written by code, never sent to or by a model.
+- **Supabase** — used only as PostgreSQL (session pooler, SSL with
+  `DATABASE_SSL_CA`), never its client libraries, Auth or Data API. Every
+  public table has row-level security on with no policies (migration 013); a
+  new table must enable it in its own migration.
 - **Legal lines** — a zone becomes `official` only through `db/zoneFile.ts`.
   An approximate line never produces a crossing warning.
 - **Community counts** — hidden below `COMMUNITY_LIMITS.minBoatsPerCell`.
