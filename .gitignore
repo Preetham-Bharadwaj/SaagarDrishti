@@ -12,8 +12,8 @@ build/
 
 # env
 .env
-.env.local
-.env.*.local
+# Copies too: .env.local, .env.backup, .env.old
+.env.*
 !.env.example
 # A settings file saved without its leading dot still holds real keys.
 /env
@@ -43,6 +43,10 @@ coverage/
 # Database certificates (public, but kept beside .env rather than in Git)
 *.crt
 *.pem
+*.key
+
+# Database backups hold people's accounts and chats
+*.dump
 
 # Google OAuth downloads hold the client secret
 client_secret_*.json
