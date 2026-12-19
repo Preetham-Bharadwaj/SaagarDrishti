@@ -10,24 +10,51 @@ interface HeaderProps {
   onLocaleChange: (locale: string) => void;
   languageDisabledReason: string | null;
   locationStatus: GeolocationStatus;
-  onRequestLocation: () => void;
+  /** Where the answers are for, in words ("Leaving from Chennai Port"). */
+  locationLabel: string;
+  /** The same for a narrow phone ("Chennai Port"). */
+  locationShort?: string;
+  onOpenLocation: () => void;
   /** Distinct official warnings in force; null while the feed is unread or unavailable. */
   warningCount: number | null;
   warningCritical: boolean;
   onOpenWarnings: () => void;
 }
 
+function Logo() {
+  return (
+    // On a narrow phone the place matters more than the sign: it goes first.
+    <span
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-ocean text-white max-sm:hidden"
+      aria-hidden
+    >
+      <svg
+        viewBox="0 0 24 24"
+        className="h-5 w-5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+      >
+        <path d="M2 17c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2" strokeLinecap="round" />
+        <path d="M2 12c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2" strokeLinecap="round" />
+        <path d="M12 3v6M9 6l3-3 3 3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  );
+}
+
 /**
- * A compact header for fishermen: who we are, where you are, what is warned,
- * which language, and who is signed in. Connection and database diagnostics
- * live on the dashboard, not here.
+ * Brand, where the answers are for, language, warnings and account. The
+ * place is said in words; exact coordinates stay in an answer's Details.
  */
 export function Header({
   locale,
   onLocaleChange,
   languageDisabledReason,
   locationStatus,
-  onRequestLocation,
+  locationLabel,
+  locationShort = locationLabel,
+  onOpenLocation,
   warningCount,
   warningCritical,
   onOpenWarnings,
@@ -36,60 +63,48 @@ export function Header({
   const located = locationStatus === 'granted' || locationStatus === 'manual';
 
   return (
-    <header className="relative z-[2000] flex shrink-0 items-center justify-between gap-2 border-b border-abyss-800 bg-abyss-900/80 px-3 py-2 backdrop-blur sm:px-4">
+    <header className="relative z-[2000] flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2 sm:px-4">
       <div className="flex min-w-0 items-center gap-2.5">
-        <span
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-signal-teal text-abyss-950"
-          aria-hidden
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className="h-5 w-5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
-            <path d="M2 17c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2" strokeLinecap="round" />
-            <path d="M2 12c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2" strokeLinecap="round" />
-            <path d="M12 3v6M9 6l3-3 3 3" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </span>
+        <Logo />
         {/* A phone has room for the sign but not the name, beside the controls. */}
-        <h1 className="truncate text-lg font-semibold tracking-tight max-sm:sr-only">
-          Saagar<span className="text-signal-teal">Drishti</span>
+        <h1 className="truncate text-lg font-bold tracking-tight text-ink max-md:sr-only">
+          Saagar<span className="text-ocean">Drishti</span>
         </h1>
-      </div>
-
-      <div className="flex items-center gap-1.5 sm:gap-2">
         <button
           type="button"
-          onClick={onRequestLocation}
-          disabled={locationStatus === 'locating'}
-          aria-label={t('myLocation')}
-          title={t('myLocation')}
-          className={`flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-sm transition disabled:cursor-wait ${
+          onClick={onOpenLocation}
+          aria-label={`${t('locDialogTitle')} — ${locationLabel}`}
+          className={`flex min-h-11 min-w-0 items-center sm:ml-1 gap-1.5 rounded-full border px-3 text-sm font-medium transition ${
             located
-              ? 'border-signal-teal/60 bg-signal-teal/15 text-signal-teal'
-              : 'border-abyss-700 bg-abyss-900 text-foam-100 hover:border-signal-teal/60'
+              ? 'border-ocean/30 bg-ocean-soft text-ocean-dark hover:border-ocean'
+              : 'border-caution/50 bg-caution-soft text-caution-ink hover:border-caution'
           }`}
         >
           <svg
             viewBox="0 0 24 24"
-            className={`h-5 w-5 ${locationStatus === 'locating' ? 'animate-pulse' : ''}`}
-            fill="none"
+            className={`h-4.5 w-4.5 shrink-0 ${locationStatus === 'locating' ? 'animate-pulse' : ''}`}
+            fill={located ? 'currentColor' : 'none'}
             stroke="currentColor"
             strokeWidth="2"
             aria-hidden
           >
-            <circle cx="12" cy="12" r="3.5" fill={located ? 'currentColor' : 'none'} />
-            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" strokeLinecap="round" />
-            <circle cx="12" cy="12" r="7.5" />
+            <path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z" />
+            <circle cx="12" cy="9.5" r="2.5" fill={located ? 'white' : 'none'} />
           </svg>
-          <span className="hidden md:inline">
-            {locationStatus === 'locating' ? t('locating') : t('myLocation')}
+          <span className="truncate max-sm:hidden">{locationLabel}</span>
+          <span className="truncate sm:hidden">{locationShort}</span>
+          <span aria-hidden className="text-xs">
+            ▾
           </span>
         </button>
+      </div>
 
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <LanguageSelect
+          value={locale}
+          onChange={onLocaleChange}
+          disabledReason={languageDisabledReason}
+        />
         <button
           type="button"
           onClick={onOpenWarnings}
@@ -97,11 +112,11 @@ export function Header({
             warningCount === null ? t('notifications') : `${t('notifications')}: ${warningCount}`
           }
           title={t('notifications')}
-          className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-abyss-700 bg-abyss-900 text-foam-100 transition hover:border-signal-teal/60"
+          className="relative flex h-11 w-11 items-center justify-center rounded-full text-ink transition hover:bg-surface-2"
         >
           <svg
             viewBox="0 0 24 24"
-            className="h-5 w-5"
+            className="h-5.5 w-5.5"
             fill="none"
             stroke="currentColor"
             strokeWidth="2"
@@ -115,20 +130,14 @@ export function Header({
           </svg>
           {warningCount !== null && warningCount > 0 ? (
             <span
-              className={`absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-abyss-950 ${
-                warningCritical ? 'bg-signal-coral' : 'bg-signal-amber'
+              className={`absolute top-0.5 right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white ${
+                warningCritical ? 'bg-danger' : 'bg-caution-ink'
               }`}
             >
               {warningCount}
             </span>
           ) : null}
         </button>
-
-        <LanguageSelect
-          value={locale}
-          onChange={onLocaleChange}
-          disabledReason={languageDisabledReason}
-        />
         <UserMenu locale={locale} />
       </div>
     </header>

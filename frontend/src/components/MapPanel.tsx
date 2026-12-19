@@ -71,8 +71,8 @@ const MarineMap = dynamic(() => import('./MarineMap'), {
 
 function MapPlaceholder({ message }: { message: string }) {
   return (
-    <div className="flex h-full w-full items-center justify-center bg-abyss-900">
-      <p className="text-sm text-foam-300/70">{message}</p>
+    <div className="flex h-full w-full items-center justify-center bg-surface-2">
+      <p className="text-sm text-muted">{message}</p>
     </div>
   );
 }
@@ -115,6 +115,9 @@ export function MapPanel(props: MapPanelProps) {
   // Layers switch on by themselves when an answer needs them (see page.tsx),
   // so the toggles stay folded away until someone wants them.
   const [layersOpen, setLayersOpen] = useState(false);
+  // The sea read along a route, segment by segment: off unless asked for, so
+  // the line stays readable. Rough or unread stretches are always marked.
+  const [routeDetails, setRouteDetails] = useState(false);
 
   const counts: Partial<Record<MapLayerId, number>> = {
     features: features.length,
@@ -134,7 +137,7 @@ export function MapPanel(props: MapPanelProps) {
   };
 
   return (
-    <section className="relative flex h-full min-h-0 flex-col border-abyss-800 lg:border-l">
+    <section className="relative flex h-full min-h-0 flex-col">
       {/* Loading says itself with a moving line, needing no translation. */}
       {isLoading ? (
         <span className="absolute inset-x-0 top-0 z-[1001] block h-0.5 overflow-hidden" aria-hidden>
@@ -143,7 +146,7 @@ export function MapPanel(props: MapPanelProps) {
       ) : null}
 
       {error ? (
-        <div className="border-b border-signal-coral/30 bg-signal-coral/10 px-4 py-2 text-xs text-signal-coral">
+        <div className="border-b border-danger/30 bg-danger-soft px-4 py-2 text-sm text-danger-ink">
           {error}
         </div>
       ) : null}
@@ -172,6 +175,7 @@ export function MapPanel(props: MapPanelProps) {
           routeDoubtful={planner.saved || planner.trigger !== null}
           onChooseRoute={planner.choose}
           visibleLayers={visibleLayers}
+          routeDetails={routeDetails}
           locale={locale}
           {...(onRequestLocation ? { onRequestLocation } : {})}
           community={community ?? null}
@@ -199,13 +203,24 @@ export function MapPanel(props: MapPanelProps) {
           </svg>
         </button>
         {layersOpen ? (
-          <div className="absolute inset-x-0 bottom-0 z-[1001] border-t border-abyss-700 bg-abyss-900/95 px-3 py-2 backdrop-blur">
+          <div className="absolute inset-x-0 bottom-0 z-[1001] border-t border-line bg-surface/97 px-3 py-2 shadow-float">
             <LayerToggles
               visible={visibleLayers}
               counts={counts}
               onToggle={onToggleLayer}
               locale={locale}
             />
+            {planner.chosen?.plan ? (
+              <label className="mt-1 flex min-h-11 items-center gap-2 text-sm font-medium text-ink">
+                <input
+                  type="checkbox"
+                  checked={routeDetails}
+                  onChange={(event) => setRouteDetails(event.target.checked)}
+                  className="h-5 w-5 accent-[#087f98]"
+                />
+                {t('mapRouteDetails')}
+              </label>
+            ) : null}
           </div>
         ) : null}
         <RoutePanel

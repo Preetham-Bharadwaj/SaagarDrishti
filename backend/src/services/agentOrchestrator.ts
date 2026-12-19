@@ -18,12 +18,13 @@ import {
   type SourceRef,
 } from '@saagardrishti/shared';
 
-import { claimsFor, collectEvidence } from '../agents/responseAgent';
+import { claimsFor, collectEvidence, detailsFor } from '../agents/responseAgent';
 import { windowFor } from '../agents/types';
 import { env } from '../config/env';
 import { mergeSourceRefs } from '../datasources';
 import { detectLanguage, requestedLanguage } from '../llm/language';
 import { localText } from '../llm/localText';
+import { talk } from '../llm/talkText';
 import { planWithRules, type QueryPlan } from '../llm/planner';
 import { withResults } from '../orchestrator/executionPlan';
 import { getGraph, MAX_GRAPH_STEPS, type ProgressListener } from '../orchestrator/graph';
@@ -155,7 +156,10 @@ export function buildDirectives(
     // Opening the recommended zone would contradict "which should I avoid".
     (plan.capabilities.includes('FIND_ZONES_TO_AVOID')
       ? pfz.find((zone) => zone.geofenceWarning)?.id
-      : ranking.find((zone) => zone.recommended)?.id) ??
+      : // Nor is any zone opened for someone told to stay ashore.
+        findings.risk?.level === 'high' || findings.risk?.level === 'severe'
+        ? null
+        : ranking.find((zone) => zone.recommended)?.id) ??
     null;
 
   const wanted = new Set<string>(
@@ -229,7 +233,11 @@ export function nextContext(
   const now = (turn.now ?? new Date()).toISOString();
 
   let { location } = previous;
-  if (turn.location && turn.placeSource !== 'previous' && turn.placeSource !== 'none') {
+  if (turn.placeSource === 'nearest_port') {
+    // The phone sends where it is with every question, so the port is worked
+    // out again each time; an older place must not outlive it either.
+    location = null;
+  } else if (turn.location && turn.placeSource !== 'previous' && turn.placeSource !== 'none') {
     location = {
       point: turn.location,
       source: turn.placeSource,
@@ -254,6 +262,7 @@ export function nextContext(
     mode: client.mode ?? previous.mode,
     language: requestedLanguage(turn.question) ?? previous.language,
     capabilities: plan.capabilities.slice(0, 8),
+    trip: plan.fishingTrip ?? null,
     timeframe: plan.timeframe,
     window: plan.window,
     // An answer that was not about zones leaves the earlier list standing, so
@@ -272,14 +281,11 @@ export function nextContext(
   };
 }
 
-const NO_ANSWER =
-  'No marine data could be retrieved for that question right now. Please try again shortly, or check the official IMD bulletin.';
-
 /** The reply when the graph itself broke: no data, and no hint of an all-clear. */
 function failedAnswer(locale: string): OrchestratorResult {
   const disclaimer = SAFETY_DISCLAIMER_TEXT[locale] ?? SAFETY_DISCLAIMER;
   return {
-    content: `${localText(locale, 'warningsUnverified')}\n\n${NO_ANSWER}\n⚠ ${disclaimer}`,
+    content: `${localText(locale, 'warningsUnverified')}\n\n${talk(locale, 'noData')}\n\n⚠ ${disclaimer}`,
     metadata: {
       phase: 6,
       locale,
@@ -397,6 +403,8 @@ export const graphOrchestrator: Orchestrator = {
         model: result.usedModel ? (result.llmModel ?? null) : null,
         ...(result.fallbackReason ? { fallbackReason: result.fallbackReason } : {}),
       },
+      ...(result.partlyEnglish ? { partlyEnglish: true } : {}),
+      details: result.brief ? detailsFor(result.brief) : null,
       partial: trace.some((entry) => entry.status === 'degraded' || entry.status === 'failed'),
       understanding: {
         language: result.locale,
@@ -424,7 +432,10 @@ export const graphOrchestrator: Orchestrator = {
     };
 
     return {
-      content: result.answer && result.answer.trim().length > 0 ? result.answer : NO_ANSWER,
+      content:
+        result.answer && result.answer.trim().length > 0
+          ? result.answer
+          : talk(result.locale, 'noData'),
       metadata,
       // A question back keeps what was asked, so that the place alone is enough
       // of a reply, and drops the old place, which is not the one meant.
@@ -435,6 +446,7 @@ export const graphOrchestrator: Orchestrator = {
                 ...conversation,
                 location: null,
                 capabilities: plan.capabilities.slice(0, 8),
+                trip: plan.fishingTrip ?? null,
                 timeframe: plan.timeframe,
                 window: plan.window,
               },

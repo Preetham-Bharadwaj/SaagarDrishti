@@ -64,8 +64,9 @@ export function validateSafety(input: SafetyInput): SafetyReport {
     code: SafetyIssue['code'],
     severity: SafetyIssue['severity'],
     message: string,
+    names?: string,
   ): void => {
-    issues.push({ code, severity, message });
+    issues.push({ code, severity, message, ...(names ? { names } : {}) });
   };
 
   // --- Were official warnings read at all? ---------------------------------
@@ -219,6 +220,7 @@ export function validateSafety(input: SafetyInput): SafetyReport {
         routeWithheld
           ? `The route found would cross ${names}, so it is not shown.`
           : `This way back crosses ${names}. Do not fish there, and ask your harbour or the Coast Guard if unsure.`,
+        names,
       );
     }
     if (findings.route.avoided.length === 0) {

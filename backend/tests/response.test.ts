@@ -80,7 +80,7 @@ const ROUGH: AgentFindings = {
 describe('buildBrief', () => {
   it('leads with the hazard reading when one exists', () => {
     const brief = buildBrief(context('is it safe to go out'), ROUGH);
-    expect(brief.headline).toContain('SEVERE');
+    expect(brief.headline).toContain('Do not go. It is dangerous.');
   });
 
   it('carries every retrieved number through unchanged', () => {
@@ -190,7 +190,7 @@ describe('buildBrief', () => {
     expect(brief.sections.map((section) => section.key)).toContain('pfz');
     expect(brief.sections.map((section) => section.key)).not.toContain('conditions');
     // The verdict is the headline, so scoping the sections never hides it.
-    expect(brief.headline).toContain('SEVERE');
+    expect(brief.headline).toContain('Do not go. It is dangerous.');
     expect(brief.caveats).toContain(SAFETY_DISCLAIMER);
   });
 

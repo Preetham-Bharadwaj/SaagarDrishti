@@ -203,7 +203,8 @@ export const routeAgent: Agent = {
       return { ...output, status: 'skipped', summary: target.none };
     }
 
-    const gps = context.placeIsNamed !== true && client.locationSource === 'gps';
+    const gps =
+      context.placeIsNamed !== true && !context.nearestPort && client.locationSource === 'gps';
     const departAt =
       plan.window && Date.parse(plan.window.fromIso) > Date.now() ? plan.window.fromIso : undefined;
     let result;

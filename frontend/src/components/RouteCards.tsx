@@ -22,10 +22,11 @@ import { uiText, type Translate } from '@/lib/i18n';
 /** Shape and word as well as colour: many readers cannot tell amber from green. */
 export const ROUTE_STATUS_STYLE: Record<RouteStatus, { sign: string; color: string }> = {
   // Blue, not green: green would read as "safe".
-  candidate_for_comparison: { sign: '◆', color: '#7dd3fc' },
-  caution: { sign: '⚠', color: '#fbbf24' },
-  insufficient_evidence: { sign: '?', color: '#cbd5e1' },
-  excluded: { sign: '⛔', color: '#fb7185' },
+  // Darker steps, for text on the light cards and map popups.
+  candidate_for_comparison: { sign: '◆', color: '#0b62a4' },
+  caution: { sign: '⚠', color: '#9a5b00' },
+  insufficient_evidence: { sign: '?', color: '#475569' },
+  excluded: { sign: '⛔', color: '#c93636' },
 };
 
 /** Speeds a small boat may make, km/h. */
@@ -47,8 +48,11 @@ interface RouteCardsProps {
 
 export function optionName(option: RouteOption, t: Translate): string {
   const { type, name } = option.destination;
-  // As on the map's own chips, which read the same in every language.
-  if (type === 'fishing_zone') return `PFZ ${/\d+$/.exec(name ?? '')?.[0] ?? ''}`.trim();
+  // "Zone 1", the same words as the answer, the cards and the map chips.
+  if (type === 'fishing_zone') {
+    const n = /\d+$/.exec(name ?? '')?.[0];
+    return n ? t('spotTitle', { n }) : t('routeZoneWord');
+  }
   return name ?? t('routeZoneWord');
 }
 

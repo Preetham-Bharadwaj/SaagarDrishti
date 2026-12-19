@@ -38,14 +38,14 @@ function worst(levels: RiskLevel[]): RiskLevel {
 }
 
 const ADVICE: Readonly<Record<RiskLevel, string>> = {
-  low: 'The forecast shows no strong wind or high waves. That is not an all-clear. Confirm against the current IMD bulletin and your harbour authority before sailing.',
+  low: 'The forecast shows no strong wind or high waves. That is not an all-clear: check the IMD bulletin and ask your harbour before you go.',
   moderate:
-    'Conditions are marginal. Small and non-mechanised craft should be cautious, and everyone should confirm the current IMD bulletin before sailing.',
-  high: 'Conditions are poor. Official guidance in situations like this is normally to stay ashore. Do not sail on this assessment alone — check the current IMD bulletin.',
+    'Be careful. Small boats need extra care. Check the IMD bulletin and ask your harbour before you go.',
+  high: 'Better not to go: the conditions are poor. Check the IMD bulletin and ask your harbour.',
   severe:
-    'Dangerous conditions. Official advice in situations like this is to remain in harbour and secure your boat. Follow IMD and your harbour authority.',
+    'Do not go. It is dangerous. Stay in harbour, secure your boat, and follow IMD and your harbour.',
   unknown:
-    'There is not enough data to assess conditions at this position. Treat that as a reason for caution and rely on the official IMD bulletin.',
+    'There is not enough data for this place. Do not go on this alone: check the IMD bulletin and ask your harbour.',
 };
 
 export interface RiskInput extends AgentFindings {

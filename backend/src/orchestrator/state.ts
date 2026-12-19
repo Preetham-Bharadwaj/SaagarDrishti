@@ -79,6 +79,11 @@ export const GraphState = Annotation.Root({
     reducer: (_c, n) => n,
     default: () => 'none',
   }),
+  /** The port used because the user is inland, and how far from them it is. */
+  nearestPort: Annotation<{ label: string; km: number } | null>({
+    reducer: (_c, n) => n,
+    default: () => null,
+  }),
   /** Said in the answer when the position is not a fresh fix. */
   locationNote: Annotation<string | null>({ reducer: (_c, n) => n, default: () => null }),
   /** Context reused from earlier turns. */
@@ -93,6 +98,7 @@ export const GraphState = Annotation.Root({
   }),
   safety: Annotation<SafetyReport | null>({ reducer: (_c, n) => n, default: () => null }),
   brief: Annotation<ResponseBrief | null>({ reducer: (_c, n) => n, default: () => null }),
+  partlyEnglish: Annotation<boolean>({ reducer: (_c, n) => n, default: () => false }),
   modelCalls: Annotation<number>({ reducer: (c, n) => c + n, default: () => 0 }),
 
   /** Account asking, or null when anonymous. See `AgentContext.viewerId`. */

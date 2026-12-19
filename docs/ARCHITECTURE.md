@@ -134,15 +134,20 @@ The Response Agent works in two separable steps:
 1. `buildBrief()` assembles a deterministic brief from the agents' findings.
    Every number in the final answer originates here, and this step alone
    produces a complete, correct English answer.
-2. A language model (Gemini, or Groq as the alternative) rewrites that brief
-   into the user's language.
+2. `agents/conversation.ts` says what was asked in a few plain sentences, in the
+   user's language, from fixed text (`llm/talkText.ts`). This is already the
+   whole answer to an ordinary question. The rest of step 1 is sent along as the
+   answer's details.
+3. Only for an open or mixed question is a language model (Gemini, or Groq as
+   the alternative) asked to word it. It is given the facts and never the safety
+   verdict; the verdict, the warnings and what could not be read are put around
+   its text by code.
 
-The model is handed the brief, not the raw data, and is never asked a question
-of fact. Its prompt forbids changing any number, changing the hazard level, or
-stating that it is safe to sail, and `llm/grounding.ts` checks the reply for
-both. A reply with a figure the brief lacks is rejected, retried once, and then
-replaced by step 1's text. In a language other than English that text opens with
-a short summary from fixed translations (`llm/localText.ts`).
+The model is never asked a question of fact. Its prompt forbids changing any
+number, judging safety or naming a cause, and `llm/grounding.ts` checks the
+reply for invented figures and all-clears. A rejected reply is retried once and
+then replaced by step 2's text. "Why has the catch fallen?" never goes to a
+model: one given a wind speed names the wind as the cause.
 
 ## Language-model providers
 
@@ -267,8 +272,9 @@ would vanish between them.
 `POST /api/v1/route/plan` assesses one or more trips and compares them. It is an
 experimental planning aid on a coarse map, not navigation.
 
-1. **Where from.** A boat afloat starts where it is. Someone inland is asked
-   which harbour they leave from.
+1. **Where from.** A boat afloat starts where it is. In the chat, someone
+   on land starts from a port within 50 km, which the answer names; from further
+   inland they are asked which harbour. So does a tap on the map.
 2. **Where to.** A fishing zone is looked up in the current INCOIS advisory and
    the nearest point on its line is used. "Return to shore" takes the nearest
    harbours (up to four within 200 km) and the one the boat left from.

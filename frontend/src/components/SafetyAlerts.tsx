@@ -2,7 +2,6 @@
 
 import type { AlertFeedReport, AlertKind, AlertSeverity, MarineAlert } from '@saagardrishti/shared';
 
-import { ALERT_COLORS } from './mapLayers';
 import { SafetyWatchBar, SafetyWatchDetails } from './SafetyWatchPanel';
 import type { SafetyWatch } from '@/hooks/useSafetyMonitor';
 import { uiText, type Translate, type UiKey } from '@/lib/i18n';
@@ -26,6 +25,18 @@ export function alertFeedState(
   if (feed.status === 'partial') return 'partial';
   return feed.status === 'stale' && held > 0 ? 'stale' : 'unavailable';
 }
+
+/**
+ * Severity chips carry white text on a light page, so they use darker steps
+ * than the map legend's `ALERT_COLORS` (those sit on navy).
+ */
+const CHIP_COLORS: Record<AlertSeverity, string> = {
+  extreme: '#a61b1b',
+  severe: '#c93636',
+  moderate: '#9a5b00',
+  minor: '#3f6475',
+  unknown: '#475569',
+};
 
 const SEVERITY_ORDER: Record<AlertSeverity, number> = {
   extreme: 3,
@@ -137,17 +148,17 @@ export function WarningIcon({ className = 'h-5 w-5' }: { className?: string }) {
 function AlertCard({ group, locale }: { group: GroupedAlert; locale: string }) {
   const t = uiText(locale);
   const { alert } = group;
-  const color = ALERT_COLORS[group.severity] ?? '#94a3b8';
+  const color = CHIP_COLORS[group.severity];
   const until = formatWhen(alert.expiresAt, locale);
   const issued = formatWhen(alert.issuedAt ?? alert.effectiveFrom, locale);
   const issuer = issuerText(group.issuers, t);
 
   return (
-    <li className="rounded-xl border border-abyss-700 bg-abyss-950/70 p-3">
+    <li className="rounded-2xl border border-line bg-surface p-3 shadow-soft">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold text-foam-100">{t(KIND_TEXT[alert.kind])}</span>
         <span
-          className="rounded-full px-2 py-0.5 text-xs font-semibold text-abyss-950"
+          className="rounded-full px-2 py-0.5 text-xs font-semibold text-white"
           style={{ backgroundColor: color }}
         >
           {t(SEVERITY_TEXT[group.severity])}
@@ -201,7 +212,7 @@ function AlertCard({ group, locale }: { group: GroupedAlert; locale: string }) {
       ) : null}
       {/* The only action stated is to follow the issuer: the feeds carry no
           structured instruction, and we do not invent one. */}
-      <p className="mt-2 text-xs font-medium text-signal-amber">
+      <p className="mt-2 text-sm font-medium text-caution-ink">
         {t('alertAction', { name: group.issuers[0] ?? '' })}
       </p>
     </li>
@@ -233,6 +244,11 @@ interface SafetyAlertsProps {
   onRetry: () => void;
   locale?: string;
   controls: WatchControls;
+  /**
+   * `banner` (default): one line across the top that opens a list. `panel`:
+   * everything laid out in the Safety panel, nothing behind a fold.
+   */
+  variant?: 'banner' | 'panel';
 }
 
 /**
@@ -249,6 +265,7 @@ export function SafetyAlerts({
   onRetry,
   locale = 'en',
   controls,
+  variant = 'banner',
 }: SafetyAlertsProps) {
   const t = uiText(locale);
   const { watch } = controls;
@@ -269,6 +286,57 @@ export function SafetyAlerts({
       : status === 'stale'
         ? t('alertsStale', { d: formatWhen(checkedAt, locale) ?? '—' })
         : null;
+
+  if (variant === 'panel') {
+    return (
+      <div className="space-y-4">
+        <section className="space-y-2">
+          <SafetyWatchBar
+            controls={controls}
+            open={open}
+            onOpenChange={onOpenChange}
+            locale={locale}
+          />
+          {open || watch.running ? (
+            <SafetyWatchDetails
+              controls={controls}
+              onClose={() => onOpenChange(false)}
+              locale={locale}
+            />
+          ) : null}
+        </section>
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold text-ink">{t('safetyWarnings')}</h2>
+          {others.length === 0 || status === 'loading' || status === 'unavailable' ? (
+            <OfficialBanner
+              grouped={grouped}
+              status={status}
+              open={open}
+              onOpenChange={onOpenChange}
+              onRetry={onRetry}
+              t={t}
+            />
+          ) : null}
+          {incomplete ? (
+            <p
+              role="status"
+              className="flex items-center gap-2 rounded-xl bg-caution-soft px-3 py-2 text-sm text-caution-ink"
+            >
+              <WarningIcon className="h-5 w-5 shrink-0" />
+              {incomplete}
+            </p>
+          ) : null}
+          {others.length > 0 && status !== 'unavailable' ? (
+            <ul className="grid gap-2">
+              {others.map((group) => (
+                <AlertCard key={group.alert.headline} group={group} locale={locale} />
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="relative z-[1500] shrink-0">

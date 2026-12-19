@@ -122,8 +122,12 @@ or the web/api builds use stale types.
 - **Spatial logic lives in PostGIS**, not JS, wherever a query can do it (`ST_DWithin`, `ST_Covers`, `ST_Distance`).
 - **Map layers** are declared in `frontend/src/components/mapLayers.ts` (`MAP_LAYERS`, colours,
   `DEFAULT_VISIBLE_LAYERS`). Add new layers there so toggles/counts stay in sync.
-- **Colours & theme:** dark "abyss/foam/signal" palette for the shell (see DESIGN.md and
-  `globals.css`) — but **the map itself is light**. OSM tiles are washed out, not inverted
+- **Colours & theme:** a light ocean palette (teal `#087F98`, ink `#123E50`, page
+  `#F6FAFB`; see `globals.css`). The old token names were kept and given light values —
+  `abyss-*` are now surfaces, `foam-*` text, `signal-*` darker accents — so older
+  components still read; new code uses the semantic names (`ocean`, `ink`, `muted`,
+  `surface`, `line`, `success`, `caution`/`caution-ink`, `danger`/`danger-ink`). White
+  text goes on `danger-ink`, never on `danger` or `caution` (contrast). The map is light too. OSM tiles are washed out, not inverted
   (`.map-light-tiles`, `saturate(0.85) brightness(1.07) contrast(0.88)`); a provider whose
   tiles are already quiet sets `NEXT_PUBLIC_MAP_TILE_PREWASHED=true`. Keep the saturation
   high enough that the sea stays blue: a filter cannot pick out water, and below ~0.6 the
@@ -160,7 +164,7 @@ should also call the existing endpoints directly:
   `MarineMap.tsx`, in its own pane so the dark-tile filter doesn't invert it) —
   frontend-only, no API. INCOIS's own chlorophyll dataset is a 2003–2006 archive.
   Chlorophyll as a number comes from NOAA (see 6a).
-- `ForecastChart.tsx` (Evidence tab) calls `/marine/forecast` directly for the
+- `ForecastChart.tsx` (an answer's Details) calls `/marine/forecast` directly for the
   answer's resolved point. Inline SVG — deliberately no chart library.
 
 ## 6a. Capabilities added for the problem statement
@@ -171,9 +175,13 @@ should also call the existing endpoints directly:
   whole polygon ring, whose landward side hugs the coast.
 - **Regional survey** — `plan.surveyRegion` (rule-detected) makes
   `oceanDataAgent` call `sampleOceanField` instead of answering for one point.
-- **Inland route origins** — someone inland is asked which harbour they leave
-  from (`departureChoices`, ordered by user→harbour + harbour→destination);
-  one is never picked for them, unless they are within 5 km of it.
+- **Asking from inland** — a phone on land within 50 km of a port is answered
+  for that port, which the answer names (`nearestPortFor` in
+  `orchestrator/graph.ts`, place source `nearest_port`). From further inland
+  the harbour chosen earlier in the conversation is used; otherwise the user is
+  asked which one, with real harbours to tap. Never for a place the user named,
+  never for "back to shore". A tap on the map from inland still offers the
+  harbours to leave from (`departureChoices`).
 - **Cyclone fallback** — `datasources/gdacs.ts` (UN/EU GDACS, keyless) is used
   only when the IMD cyclone feed fails; answers and risk factors name GDACS via
   `CycloneTrack.sourceId`, never IMD. Cached values must not hold per-caller
@@ -218,11 +226,10 @@ should also call the existing endpoints directly:
   Errors are returned as `UiKey`s, not sentences, so they reach the user in
   their own language.
 - **Report export** — `lib/report.ts`, built only from an answer's own metadata.
-- **Language badge** — `languageBadge()` in `MessageBubble.tsx` reports the
-  language an answer is _actually_ in. `metadata.locale` is only the language it
-  was _meant_ for: when the model is unreachable the deterministic writer gives
-  a short summary in that language and the details in English, and the badge
-  names both ("हिन्दी + English") rather than claiming the whole text.
+- **Language badge** — `languageBadge()` in `MessageBubble.tsx` names two
+  languages ("हिन्दी + English") only when `metadata.partlyEnglish` says part of
+  the answer had to stay in English. `metadata.locale` is only the language it
+  was _meant_ for.
 - **Native-script place names** — `SCRIPT_ALIASES` in `geoService.ts` maps
   native spellings to the Latin ones the gazetteer holds. Two traps, both
   covered by `tests/geo.test.ts`: the text normaliser must keep `\p{M}`
@@ -241,14 +248,11 @@ should also call the existing endpoints directly:
   excluded: diagnostic text (`StatusBadge`'s `PostGIS 4.4.3` detail, agency
   names, API error bodies) and `pfzRanking`'s English `why`/`label`, which are
   kept for the exported report.
-- **Answer length** — `SECTIONS_BY_INTENT` in `responseAgent.ts` decides which
-  brief sections are _said_. "Where is the nearest fishing zone" used to come
-  back with the hazard rating, the wave and wind forecast, the warnings, the
-  zones, the sea temperature, the tide and the maritime boundary. Dropping a
-  section removes supporting detail only: the hazard verdict is the headline,
-  `ALWAYS_KEEP` pins warnings and boundaries, and everything cut is still in
-  the Evidence tab, on the map and in the report. Note the planner reads
-  "fishing zone" as the `zone` intent, so that intent keeps `pfz` too.
+- **Brief and talk** — `responseAgent.ts` builds the whole English brief
+  (`buildBrief`); `conversation.ts` says the short answer. The brief is what the
+  Details view, the report and a model's facts come from, so nothing cut from
+  the chat is lost. `SECTIONS_BY_INTENT` and `ALWAYS_KEEP` order the brief; the
+  planner reads "fishing zone" as the `zone` intent, so that intent keeps `pfz`.
 - **Planning a regional-language question** — `NATIVE_TOPIC_WORDS` in
   `planner.ts` carries the topic vocabularies in all nine Indic scripts.
   Without them `planWithRules` matched nothing in a Kannada question, fell to
@@ -259,15 +263,26 @@ should also call the existing endpoints directly:
   usually gets this right — these rules are the fallback that has to hold when
   it is slow or unreachable, which is when a boat at sea most needs it.
 
-- **Fisherman-first shell** — desktop is ~35% chat / ~65% map; on a phone the
-  map comes first and the chat is a bottom sheet (`page.tsx`). Quick actions in
+- **Fisherman-first shell** — desktop is ~40% left column / ~60% map, the
+  column switching between Ask, Community and Safety (`AppShell.tsx` tabs); on a
+  phone the map comes first, the same three panels are a bottom sheet (folded,
+  half, full; drag or tap the handle) and a bottom bar has Ask/Map/Community/
+  Safety (`page.tsx`). Panels stay mounted while hidden. The header says the
+  place in words (`locationLabel`, `LocationDialog.tsx`), never coordinates; a
+  picked harbour is "Leaving from X" and never sets at-sea mode. `SeaStatus.tsx`
+  is the one-line sea reading: "favourable" only when the answer's hazard
+  reading is low, not incomplete, and the feed was read in full; only warnings
+  read for the user's own place (`alertsNear`) or named by the answer can make
+  it "dangerous" or raise the red `SevereAlert` — the all-India feed alone
+  never does. Quick actions in
   `ChatPanel.tsx` send fixed English questions the rule planner understands
   (Latin text is answered in the session locale); "Nearby fishermen" is
   answered by the Community Agent. `SafetyAlerts.tsx`
   keeps three states apart — loading, `unavailable` (feed unread: never shown
   as "no warnings") and none. Answers switch their own map layers on. The
   agent trace is not shown to fishermen (dashboard, or `?dev=1`). New shell
-  strings live in `lib/i18nFisherman.ts`, merged into `UI_KEYS`. Contract gaps
+  strings live in `lib/i18nFisherman.ts` and, for the redesign, `lib/i18nRedesign.ts`
+  (generated; all ten locales, checked by `tests/redesign.test.tsx`), both merged into `UI_KEYS`. Contract gaps
   are listed at the end of `docs/ARCHITECTURE.md`.
 - **Community Insights** — `communityService.ts`, `communityAgent.ts` (runs
   after the data agents so it can measure around PFZs), `/api/v1/community/*`,
@@ -321,14 +336,25 @@ should also call the existing endpoints directly:
   `alertFeedStatus()` says the feed was read. `findAlertsNear` drops an unplaced
   alert only when it names another state, and applies `limit` after that.
 - **Grounding** — `llm/grounding.ts` rejects a model reply with a figure the
-  brief lacks or an all-clear. A speed
-  said in words ("മണിക്കൂറിൽ 17 km") counts as km/h (`PER_HOUR`). Feed and report text goes through
-  `quoteExternal` before it can reach a brief.
+  facts lack or an all-clear. "Calm" is allowed only when the facts hold
+  `buildTalk`'s calm-sea sentence, which needs both waves and wind read. A speed
+  said in words ("മണിക്കൂറിൽ 17 km") counts as km/h (`PER_HOUR`). Feed and report
+  text goes through `quoteExternal` before it can reach a brief. It cannot catch
+  an invented _cause_, which is why "why has the catch fallen" never goes to a
+  model.
 - **Forecast times** — Open-Meteo hours are converted to real UTC instants on
   arrival. "Today" means from the current hour on (`windowFor`).
 - **Zone numbering** — `rankPfz` lives in `packages/shared` so "zone 1" is the
   same zone in the text, on the cards and on the map. Rough water or an
-  official warning at a zone stops it being recommended.
+  official warning at a zone stops it being recommended. Order: usable and
+  checked first, then distance — there is no crowding model (a harbour-
+  proximity "pressure" once made a farther zone "closest and quieter").
+  `nearest` needs two usable zones with distances; `lowerWaves` a 0.2 m
+  margin over every other read zone; `check` is `full`/`partial` (waves and
+  wind read, warnings not)/`none`. All wording of a ranked zone on screen
+  goes through `lib/spotText.ts` ("Zone 1 · 102 km"). A long trip (≥ 4 h there
+  and back, `tripHours`) is said once, from the route's sea distance when one
+  is drawn, with a fuel reminder and no verdict on range.
 - **Safety watch** — `POST /safety/check` → `services/safetyMonitor.ts` (reads
   the sources) → `safetyEvaluation.ts` + `zoneProximity.ts` (pure) →
   `alertLifecycle.ts` (pure); phone side `hooks/useSafetyMonitor.ts`,
@@ -357,6 +383,21 @@ should also call the existing endpoints directly:
   only while the safety watch does; the line is "compare", not "navigate".
   A question naming a fishing zone must never be routed to a harbour
   (`namesFishingZone`).
+- **Plain answers** — every answer is built by `agents/conversation.ts`
+  (`buildTalk`) from whole sentences in `llm/talkText.ts` (ten locales), picked
+  by capability: what was asked first, 30–80 words or so, only what changes the
+  decision. A model words it only when the question is open, mixed or not
+  covered (`rest`), and then only the middle: the verdict, warnings, `keep` lines
+  and what could not be read are always ours. Rules to keep: "you can plan to
+  go" only to "can I go", only when every feed was read (`everythingChecked`),
+  no warning or thunderstorm is there, and at most wind or waves is moderate;
+  never to "is it safe"; no zone or route for someone told to stay ashore; "on
+  your map" only when something is drawn; unread is never "none"; write for a
+  fisherman ("be careful"), not a report ("conditions are marginal"). A new
+  sentence means all ten locales.
+- **Chat bubble** — scores, figures, providers and times are behind Details and
+  Sources (`AnswerDetailsView.tsx`). The standing safety note is said once, by
+  the message box, always in view; any other ⚠ line stays in the bubble.
 - **Emergencies** — `soundsLikeEmergency` (shared) shows the rescue numbers in
   `EmergencyBanner.tsx` before anything is sent, and answers the turn without
   the graph or a model. A position is read out only from a recent fix.

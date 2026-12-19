@@ -21,6 +21,8 @@ export interface ZoneRow {
   official: boolean;
   inside: boolean;
   boundary_km: number;
+  /** Whether the position itself is on land. The same in every row. */
+  on_land?: boolean;
 }
 
 function toZone(row: ZoneRow): MaritimeZone {
@@ -36,6 +38,12 @@ function toZone(row: ZoneRow): MaritimeZone {
 
 export function warningFor(row: ZoneRow, inTerritorialWaters = false): string | null {
   const distance = roundTo(row.boundary_km, 1);
+
+  // These waters start at the beach, so from a quay their near edge is the
+  // landward one: a harbour was told it was "1 km outside" Indian waters.
+  if (row.on_land && (row.kind === 'territorial_waters' || row.kind === 'eez')) {
+    return null;
+  }
 
   // A line we drew ourselves supports no statement about where a country's
   // waters end, or about having crossed into another's.
@@ -98,6 +106,7 @@ export async function checkGeofence(location: GeoPoint, radiusKm = 60): Promise<
             z.description,
             z.official,
             ST_Covers(z.geom, o.g) AS inside,
+            EXISTS (SELECT 1 FROM land_areas l WHERE ST_Covers(l.geom, o.g)) AS on_land,
             ST_Distance(ST_Boundary(z.geom::geometry)::geography, o.g) / 1000.0 AS boundary_km
        FROM maritime_zones z
        CROSS JOIN origin o
@@ -117,7 +126,7 @@ export async function checkGeofence(location: GeoPoint, radiusKm = 60): Promise<
     warning: warningFor(row, inTerritorialWaters),
   }));
 
-  const outsideEez = rows.some((row) => row.kind === 'eez' && !row.inside);
+  const outsideEez = rows.some((row) => row.kind === 'eez' && !row.inside && !row.on_land);
   const insideRestricted = rows.some(
     (row) => row.inside && (row.kind === 'restricted_area' || row.kind === 'marine_protected_area'),
   );

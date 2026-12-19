@@ -49,6 +49,13 @@ export interface MapLayerPayload {
 }
 
 /** Stored verbatim in `chat_messages.metadata` and rendered by the UI. */
+/** The full findings behind a short answer, as headed lists. */
+export interface AnswerDetails {
+  sections: Array<{ heading: string; lines: string[] }>;
+  /** What was assumed, missing or approximate. */
+  limits: string[];
+}
+
 export interface AssistantMetadata {
   phase: number;
   locale: string;
@@ -73,6 +80,10 @@ export interface AssistantMetadata {
     /** Set when a model was configured but every call failed and rules took over. */
     fallbackReason?: string;
   };
+  /** True when part of the answer had to be left in English. */
+  partlyEnglish?: boolean;
+  /** Everything behind the short answer, in English, for the Details view. */
+  details?: AnswerDetails | null;
   /** True when any agent ran degraded, so the UI can flag partial answers. */
   partial: boolean;
   // --- Optional: absent on answers stored before multi-agent planning ---
@@ -89,8 +100,12 @@ export interface ZoneRankFact {
   id: string;
   rank: number;
   recommended: boolean;
-  /** Modelled from nearby harbours. Never a boat count. */
-  estimatedPressure: 'low' | 'medium' | 'high';
+  /** No listed zone with a known distance is closer. */
+  nearest?: boolean;
+  /** Forecast waves clearly lower than at every other zone whose waves were read. */
+  lowerWaves?: boolean;
+  /** How much of the sea there was read: see `zoneCheck`. */
+  check?: 'full' | 'partial' | 'none';
 }
 
 /** Structured results an agent can contribute to the shared graph state. */

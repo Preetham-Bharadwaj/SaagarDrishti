@@ -1,5 +1,5 @@
 import type { CoastalFeature, PfzAdvisory } from '@saagardrishti/shared';
-import { pfzAvailability, pfzUsable, pfzValidity, rankPfz } from '@saagardrishti/shared';
+import { pfzAvailability, pfzUsable, pfzValidity, rankPfz, tripHours } from '@saagardrishti/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentContext } from '../src/agents/types';
@@ -26,7 +26,7 @@ const { env } = await import('../src/config/env');
 const { clearMemoryCache } = await import('../src/datasources/cache');
 const { deriveValidity, fetchPfzAdvisories } = await import('../src/datasources/incois');
 const { pfzAgent } = await import('../src/agents/pfzAgent');
-const { buildBrief, localSummary } = await import('../src/agents/responseAgent');
+const { buildBrief, composeAnswer } = await import('../src/agents/responseAgent');
 const { planWithRules } = await import('../src/llm/planner');
 const { buildDirectives } = await import('../src/services/agentOrchestrator');
 const { rankZones } = await import('../src/services/zoneComparison');
@@ -136,19 +136,134 @@ describe('ranking', () => {
   });
 
   it.each([
-    ['never looked at', undefined],
-    ['without a wave forecast', { ...CHECKED, maxWaveHeightM: null }],
-    ['without a wind forecast', { ...CHECKED, maxWindKmh: null }],
-    ['with warnings unread', { ...CHECKED, warningsChecked: false }],
-  ])('does not recommend a zone %s, and prefers one that was checked', (_name, conditions) => {
-    const { conditions: _dropped, ...bare } = advisory({ id: 'near', distanceKm: 5 });
-    const near = conditions ? { ...bare, conditions } : bare;
-    expect(rankPfz([near], HERE, none, NOW)[0]).toMatchObject({
-      recommended: false,
-      whyKind: 'unchecked',
+    ['never looked at', undefined, 'unchecked'],
+    ['without a wave forecast', { ...CHECKED, maxWaveHeightM: null }, 'unchecked'],
+    ['without a wind forecast', { ...CHECKED, maxWindKmh: null }, 'unchecked'],
+    // Waves and wind were read: "partly checked", not "nothing known".
+    ['with warnings unread', { ...CHECKED, warningsChecked: false }, 'partial'],
+  ])(
+    'does not recommend a zone %s, and prefers one that was checked',
+    (_name, conditions, kind) => {
+      const { conditions: _dropped, ...bare } = advisory({ id: 'near', distanceKm: 5 });
+      const near = conditions ? { ...bare, conditions } : bare;
+      expect(rankPfz([near], HERE, none, NOW)[0]).toMatchObject({
+        recommended: false,
+        whyKind: kind,
+      });
+      const both = rankPfz([near, advisory({ id: 'far', distanceKm: 60 })], HERE, none, NOW);
+      expect(both[0]).toMatchObject({ advisory: { id: 'far' }, recommended: true });
+    },
+  );
+
+  // The Chennai answer of 2026-12-19: zone 1 at 113 km was "recommended" and
+  // called "closest … likely quieter" while zone 2 was 102 km away. The
+  // winner had been picked by a harbour-proximity crowding model.
+  describe('the Chennai contradictions', () => {
+    const chennai = [
+      advisory({
+        id: 'ne-102',
+        distanceKm: 101.65,
+        bearingDeg: 52,
+        conditions: { ...CHECKED, maxWaveHeightM: 0.92, maxWindKmh: 32, level: 'moderate' },
+      }),
+      advisory({
+        id: 'ne-111',
+        distanceKm: 111.36,
+        bearingDeg: 41,
+        conditions: { ...CHECKED, maxWaveHeightM: 0.88, maxWindKmh: 29.2 },
+      }),
+      advisory({
+        id: 'e-113',
+        distanceKm: 112.61,
+        bearingDeg: 87,
+        conditions: { ...CHECKED, maxWaveHeightM: 1.06, maxWindKmh: 36.7, level: 'moderate' },
+      }),
+    ];
+    // Many harbours near the coast: must not change anything any more.
+    const harbours = Array.from({ length: 12 }, (_, i) => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [80.3 + i * 0.02, 13.4] },
+      properties: { id: `h${i}`, name: `H${i}`, kind: 'fishing_harbour', state: 'TN' },
+    })) as unknown as CoastalFeature[];
+
+    it('numbers fully checked zones by distance, so zone 1 is the nearest', () => {
+      const ranked = rankPfz(chennai, HERE, harbours, NOW);
+      expect(ranked.map((zone) => zone.advisory.id)).toEqual(['ne-102', 'ne-111', 'e-113']);
+      expect(ranked[0]).toMatchObject({
+        rank: 1,
+        recommended: true,
+        nearest: true,
+        whyKind: 'nearest',
+      });
+      expect(ranked.filter((zone) => zone.nearest)).toHaveLength(1);
     });
-    const both = rankPfz([near, advisory({ id: 'far', distanceKm: 60 })], HERE, none, NOW);
-    expect(both[0]).toMatchObject({ advisory: { id: 'far' }, recommended: true });
+
+    it('never says quieter, busy or crowded: no boat was counted', () => {
+      for (const zone of rankPfz(chennai, HERE, harbours, NOW)) {
+        expect(zone.why).not.toMatch(/quiet|busy|crowd|traffic/i);
+        expect(zone).not.toHaveProperty('pressure');
+      }
+    });
+
+    it('calls a zone "lower waves" only by a clear margin over every other one read', () => {
+      const ranked = rankPfz(chennai, HERE, harbours, NOW);
+      // 0.88 m against 0.92 m is not a clear difference.
+      expect(ranked.some((zone) => zone.lowerWaves)).toBe(false);
+      const calmer = rankPfz(
+        [
+          ...chennai.slice(0, 2),
+          advisory({
+            id: 'calm',
+            distanceKm: 140,
+            conditions: { ...CHECKED, maxWaveHeightM: 0.4 },
+          }),
+        ],
+        HERE,
+        harbours,
+        NOW,
+      );
+      expect(calmer.find((zone) => zone.advisory.id === 'calm')).toMatchObject({
+        lowerWaves: true,
+        whyKind: 'lowerWaves',
+        recommended: false,
+      });
+    });
+
+    it('keeps the nearest label on the nearest zone even when it cannot be the pick', () => {
+      const partial = {
+        ...chennai[0]!,
+        conditions: { ...chennai[0]!.conditions!, warningsChecked: false },
+      };
+      const ranked = rankPfz([partial, ...chennai.slice(1)], HERE, harbours, NOW);
+      expect(ranked[0]).toMatchObject({
+        advisory: { id: 'ne-111' },
+        recommended: true,
+        nearest: false,
+        whyKind: 'nearestChecked',
+      });
+      expect(ranked.find((zone) => zone.advisory.id === 'ne-102')).toMatchObject({
+        nearest: true,
+        check: 'partial',
+        whyKind: 'partial',
+        recommended: false,
+      });
+    });
+
+    it('recommends nothing when no zone was fully checked', () => {
+      const unread = chennai.map((zone) => ({ ...zone, conditions: undefined }));
+      expect(rankPfz(unread, HERE, harbours, NOW).some((zone) => zone.recommended)).toBe(false);
+    });
+  });
+
+  it('works out the whole trip, and says when the speed is assumed', () => {
+    expect(tripHours(112.5, null)).toMatchObject({
+      outHours: 7.5,
+      roundTripHours: 15,
+      speedKmh: 15,
+      assumed: true,
+    });
+    expect(tripHours(60, 20)).toMatchObject({ outHours: 3, roundTripHours: 6, assumed: false });
+    expect(tripHours(null)).toBeNull();
   });
 
   it('does not call any zone safe', () => {
@@ -223,7 +338,8 @@ async function answer(question = 'Where is the nearest fishing zone?', locale = 
     id: zone.advisory.id,
     rank: zone.rank,
     recommended: zone.recommended,
-    estimatedPressure: zone.pressure.level,
+    nearest: zone.nearest,
+    check: zone.check,
   }));
   const brief = buildBrief(context, findings);
   const text = brief.sections.flatMap((section) => section.lines).join('\n');
@@ -352,6 +468,8 @@ describe('from the INCOIS reply to the answer', () => {
   it('lists no old zone in the short local-language version either', async () => {
     serve(collection(feature('a', 12)));
     const { context, findings } = await answer('Where is the nearest fishing zone?', 'kn');
-    expect(localSummary(context, findings).join('\n')).not.toMatch(/ವಲಯ \d/);
+    const { text } = await composeAnswer(context, findings, { allowModel: false });
+    expect(text).toMatch(/[\u0c80-\u0cff]/);
+    expect(text).not.toMatch(/ವಲಯ \d/);
   });
 });

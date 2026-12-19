@@ -1,0 +1,836 @@
+import type {
+  AgentFindings,
+  Capability,
+  CommunityReportCategory,
+  PfzAdvisory,
+  RiskLevel,
+  SafetyAlert,
+} from '@saagardrishti/shared';
+import {
+  askDeparture,
+  describeSafetyAlert,
+  pfzUsable,
+  routeSentence,
+  SAFETY_RULES,
+  tripHours,
+  safetyAction,
+  safetyLimitation,
+  waveTrend,
+  WAVE_THRESHOLDS_M,
+  WIND_THRESHOLDS_KMH,
+} from '@saagardrishti/shared';
+
+import { satelliteDates } from './oceanDataAgent';
+import { windowFor, type AgentContext } from './types';
+import { THUNDERSTORM_CODE } from './weatherAgent';
+import { quoteExternal } from '../llm/grounding';
+import { localText } from '../llm/localText';
+import { plainVerdict, talk, type TalkKey } from '../llm/talkText';
+import { matchShownZone } from '../services/conversationContext';
+import { levelFrom } from '../services/riskService';
+import { tellsToStayAshore } from '../services/routeAssessment';
+import { compareCrowding } from '../services/zoneComparison';
+
+/**
+ * Answers a question the way a friend at the harbour would: the thing asked
+ * first, in a few plain sentences, then only what changes the decision.
+ *
+ * Whole sentences from `talkText.ts` and retrieved figures only. So this is the
+ * answer for a plain question, the fallback when no model answers, and the
+ * safety lines around anything a model writes. All the rest of what was found
+ * is in the message's details, not in the chat.
+ */
+export interface Talk {
+  /** The verdict, warnings in force and which harbour this is for. Comes first. */
+  lead: string[];
+  /** What was asked. */
+  answer: string[];
+  /** Parts of `answer` that must survive a model's rewording. */
+  keep: string[];
+  /** What could not be checked, and what to watch for. Comes last. */
+  notes: string[];
+  /** Things asked for that these sentences do not cover. */
+  rest: Capability[];
+}
+
+type Zone = { zone: PfzAdvisory; rank: number; recommended: boolean };
+
+const withoutPlace = (line: string): string =>
+  line
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([,.।])/g, '$1')
+    .trim();
+
+const isRough = (level: RiskLevel | undefined): boolean => level === 'high' || level === 'severe';
+
+const stormHour = (findings: AgentFindings) =>
+  findings.weather?.hours.find((hour) => (hour.weatherCode ?? 0) >= THUNDERSTORM_CODE);
+
+/**
+ * Whether everything a calm reading needs was really read: both forecasts,
+ * the warnings feed and a cyclone feed, with nothing in force.
+ */
+export function everythingChecked(findings: AgentFindings): boolean {
+  return (
+    findings.marine?.summary.maxWaveHeightM != null &&
+    findings.weather?.summary.maxWindSpeedKmh != null &&
+    findings.risk?.incomplete === false &&
+    findings.alertFeed?.status === 'checked' &&
+    (findings.alerts ?? []).length === 0 &&
+    findings.cyclones?.length === 0
+  );
+}
+
+/**
+ * The level the verdict is worded from. A calm forecast with a warning in
+ * force, or a thunderstorm in it, is not worded as a good one.
+ */
+export function spokenLevel(findings: AgentFindings): RiskLevel {
+  const level = findings.risk?.level ?? 'unknown';
+  const spoiled = (findings.alerts ?? []).length > 0 || stormHour(findings) !== undefined;
+  return level === 'low' && spoiled ? 'moderate' : level;
+}
+
+// --- Where and when -------------------------------------------------------------
+
+const format = (locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat =>
+  new Intl.DateTimeFormat(`${locale}-IN-u-nu-latn`, { timeZone: 'Asia/Kolkata', ...options });
+
+/** "6 pm", with the day when it is not today. */
+function clock(iso: string, locale: string, minutes = false): string {
+  const at = new Date(iso);
+  const day = format('en', { dateStyle: 'short' });
+  return format(locale, {
+    hour: 'numeric',
+    hour12: true,
+    ...(minutes ? { minute: '2-digit' } : {}),
+    ...(day.format(at) === day.format(new Date()) ? {} : { weekday: 'short' }),
+  }).format(at);
+}
+
+function whenWords({ locale, plan }: AgentContext): string {
+  const { label, fromIso, toIso } = windowFor(plan);
+  if (label === 'the next 12 hours') return talk(locale, 'whenNow');
+  if (label === 'today') return talk(locale, 'whenToday');
+  if (label === 'tomorrow') return talk(locale, 'whenTomorrow');
+  if (locale === 'en') {
+    if (/^(tonight|this|tomorrow|the day after)/.test(label)) return label;
+    return `${/^the (next|\d)/.test(label) ? 'in' : 'on'} ${label}`;
+  }
+  const day = format(locale, { weekday: 'short', day: 'numeric', month: 'short' });
+  // A window that ends at midnight does not reach into the next day.
+  const [first, last] = [new Date(fromIso), new Date(Date.parse(toIso) - 1)].map((at) =>
+    day.format(at),
+  );
+  const hours = (Date.parse(toIso) - Date.parse(fromIso)) / 3_600_000;
+  const date =
+    first !== last
+      ? `${first} – ${last}`
+      : hours < 23
+        ? `${first}, ${format(locale, { hour: 'numeric', hour12: true }).formatRange(new Date(fromIso), new Date(toIso))}`
+        : `${first}`;
+  return talk(locale, 'whenDate', { date });
+}
+
+/** The place in the fewest words: "New Mangalore Port", without the state. */
+const placeName = (context: AgentContext): string | null =>
+  (
+    context.assumedPlace ??
+    (context.client?.locationSource === 'manual' ? context.client.harbourName : null)
+  )
+    ?.split(',')[0]
+    ?.trim() || null;
+
+/** North, north-east and so on in words: compass letters are for charts. */
+const direction = (locale: string, bearing: number | null): string =>
+  bearing === null ? '' : talk(locale, `dir${((Math.round(bearing / 45) % 8) + 8) % 8}` as TalkKey);
+
+// --- The sea ----------------------------------------------------------------------
+
+function seaLevels(findings: AgentFindings): { waves: RiskLevel | null; wind: RiskLevel | null } {
+  const wave = findings.marine?.summary.maxWaveHeightM;
+  const { maxWindSpeedKmh: wind, maxWindGustKmh: gust } = findings.weather?.summary ?? {};
+  const strongest = Math.max(wind ?? -1, gust ?? -1);
+  return {
+    waves:
+      wave == null
+        ? null
+        : levelFrom(wave, [
+            WAVE_THRESHOLDS_M.slight,
+            WAVE_THRESHOLDS_M.moderate,
+            WAVE_THRESHOLDS_M.rough,
+          ]),
+    wind:
+      strongest < 0
+        ? null
+        : levelFrom(strongest, [
+            WIND_THRESHOLDS_KMH.fresh,
+            WIND_THRESHOLDS_KMH.strong,
+            WIND_THRESHOLDS_KMH.gale,
+          ]),
+  };
+}
+
+/** Says "calm" only when both waves and wind were read and both are low. */
+function seaKey({ waves, wind }: ReturnType<typeof seaLevels>): TalkKey {
+  if (waves === null && wind === null) return 'seaUnread';
+  if (waves && isRough(waves)) return 'rough';
+  if (wind && isRough(wind)) return 'strongWind';
+  if (waves === null || wind === null) return 'seaPartly';
+  return waves === 'moderate' ? 'choppy' : wind === 'moderate' ? 'windy' : 'calm';
+}
+
+// --- Building the answer --------------------------------------------------------------
+
+const ABOUT_ZONES: readonly Capability[] = [
+  'FIND_PFZ',
+  'COMPARE_PFZ',
+  'FIND_LESS_CROWDED_PFZ',
+  'FIND_ZONES_TO_AVOID',
+];
+const ABOUT_ROUTES: readonly Capability[] = [
+  'PLAN_FISHING_ROUTE',
+  'COMPARE_ROUTES',
+  'RETURN_TO_SHORE',
+];
+/** Questions somebody acts on at sea, so missing official news has to be said. */
+const BEFORE_LEAVING = new Set<Capability>([
+  'CHECK_FISHING_CONDITIONS',
+  'CHECK_CYCLONE',
+  'CHECK_OFFICIAL_WARNINGS',
+  ...ABOUT_ZONES,
+  ...ABOUT_ROUTES,
+]);
+
+const WIND_OR_WAVES: ReadonlySet<string> = new Set(['wind_speed', 'wave_height']);
+/**
+ * From this round trip on, the travel time is said in the answer. It is a
+ * threshold for mentioning the time, not a limit on how far a boat may go.
+ */
+const LONG_TRIP_HOURS = 4;
+const MAX_QUOTED = 2;
+
+export function buildTalk(context: AgentContext, findings: AgentFindings): Talk {
+  const { locale, plan } = context;
+  const asked = new Set(plan.capabilities);
+  const asksAny = (list: readonly Capability[]): boolean => list.some((entry) => asked.has(entry));
+  const returning = asked.has('RETURN_TO_SHORE');
+  const atSea = returning || context.client?.mode === 'sea';
+  // "Which route has less risk?" is about the routes, not about going at all.
+  const trip =
+    asked.has('CHECK_FISHING_CONDITIONS') &&
+    !returning &&
+    (plan.fishingTrip !== undefined || !asksAny(ABOUT_ROUTES));
+
+  const place = placeName(context);
+  const where = place ? talk(locale, 'near', { place }) : talk(locale, 'nearYou');
+  const when = whenWords(context);
+  const say = (key: TalkKey, values: Record<string, string | number> = {}): string =>
+    talk(locale, key, { where, when, ...values });
+
+  const lead: string[] = [];
+  const answer: string[] = [];
+  const keep: string[] = [];
+  const notes: string[] = [];
+  const signs: string[] = [];
+  const rest: Capability[] = [];
+  const issue = (code: string) => context.safety?.issues.find((entry) => entry.code === code);
+
+  // --- The verdict, whenever it decides the matter --------------------------------
+  const level = spokenLevel(findings);
+  const warned = new Map<string, string>();
+  for (const alert of findings.alerts ?? []) {
+    const headline = quoteExternal(alert.headline).replace(/\.\s*$/, '');
+    const areas = alert.areas.slice(0, 2).map(quoteExternal).join(', ');
+    // One that names no area could not be placed: it is counted, not read out.
+    warned.set(
+      `${alert.issuedBy}:${alert.headline}`,
+      areas ? `${alert.issuedBy}: “${headline}” (${areas})` : '',
+    );
+  }
+  for (const { warning, area } of findings.bulletins ?? []) {
+    if (warning?.trim()) {
+      const text = quoteExternal(warning).replace(/\.\s*$/, '');
+      warned.set(`IMD:${warning}`, `IMD: “${text}”${area ? ` (${quoteExternal(area)})` : ''}`);
+    }
+  }
+  const prohibited =
+    !atSea &&
+    [
+      ...(findings.alerts ?? []).map((alert) => `${alert.headline}. ${alert.description ?? ''}`),
+      ...(findings.bulletins ?? []).map((bulletin) => bulletin.warning ?? ''),
+    ].some(tellsToStayAshore);
+  const checked = everythingChecked(findings);
+  const unreadBulletin = findings.bulletinsRead === false;
+  // "You can" only to "can I go", never to "is it safe", and only when all was
+  // read and nothing but some wind or waves speaks against it.
+  const mayGo =
+    plan.fishingTrip === 'go' &&
+    checked &&
+    stormHour(findings) === undefined &&
+    (findings.risk?.factors ?? []).every(
+      (factor) => factor.level === 'low' || WIND_OR_WAVES.has(factor.id),
+    );
+  const stayAshore = prohibited || isRough(level);
+  let bulletinSaid = !unreadBulletin;
+  // Set when the verdict has already said the harbour forecast was not read.
+  let seaSaid = false;
+  // The harbour's own forecast unread, but the water out at the zones read:
+  // "I can't say" alone would contradict the figures on the zone cards.
+  const zonesRead =
+    level === 'unknown' &&
+    (findings.pfz ?? []).some(
+      (zone) => zone.conditions?.maxWaveHeightM != null && zone.conditions.maxWindKmh != null,
+    );
+  if (findings.risk && (trip || stayAshore)) {
+    if (prohibited) lead.push(say('prohibited'));
+    else if (mayGo && level === 'low') {
+      lead.push(say(unreadBulletin ? 'yesAsk' : 'yes'));
+      bulletinSaid = true;
+    } else if (mayGo && level === 'moderate') lead.push(say('goCarefully'));
+    // A way home is no reason to be told to stay in harbour.
+    else if (!atSea && zonesRead) {
+      lead.push(say('unknownZonesRead'));
+      seaSaid = true;
+    } else if (!atSea) lead.push(plainVerdict(locale, level, checked));
+  }
+  if (context.nearestPort) {
+    const { label, km } = context.nearestPort;
+    lead.push(say('nearestPort', { place: label, d: km.toFixed(0) }));
+  }
+  if (
+    issue('warnings_unverified') ||
+    (plan.agents.includes('gis_risk_agent') &&
+      findings.alertFeed !== undefined &&
+      findings.alertFeed.status !== 'checked')
+  ) {
+    lead.push(localText(locale, 'warningsUnverified'));
+  }
+  if (warned.size > 0) {
+    if (!prohibited) lead.push(say('warnings', { n: warned.size }));
+    lead.push(
+      ...[...warned.values()]
+        .filter(Boolean)
+        .slice(0, MAX_QUOTED)
+        .map((line) => `\n${line}`),
+    );
+    if (seaKey(seaLevels(findings)) === 'calm') notes.push(say('calmButWarned'));
+  }
+  for (const track of (findings.cyclones ?? []).slice(0, MAX_QUOTED)) {
+    const name = quoteExternal(track.name);
+    const km = track.nearestDistanceKm;
+    lead.push(
+      km === null ? say('cycloneFar', { name }) : say('cyclone', { name, d: km.toFixed(0) }),
+    );
+  }
+
+  // --- The sea itself -----------------------------------------------------------------
+  const levels = seaLevels(findings);
+  const summary = findings.weather?.summary;
+  const seaLines = (figures: boolean): string[] => {
+    const lines = [say(seaKey(levels))];
+    const wave = findings.marine?.summary.maxWaveHeightM;
+    const tellWaves = figures || (levels.waves !== null && levels.waves !== 'low');
+    const onlyWaves = !asked.has('CHECK_WEATHER') && asked.has('CHECK_WAVES');
+    const tellWind = (figures && !onlyWaves) || (levels.wind !== null && levels.wind !== 'low');
+    if (wave != null && tellWaves) lines.push(say('waves', { n: wave.toFixed(1) }));
+    if (asked.has('CHECK_WAVES')) {
+      // "Are the waves getting worse?" needs a direction, not only a peak.
+      const heights = (findings.marine?.hours ?? []).flatMap((hour) => hour.waveHeightM ?? []);
+      const trend = waveTrend(heights[0] ?? null, heights.slice(1));
+      if (trend === 'rising') lines.push(say('wavesRise'));
+      if (trend === 'falling') lines.push(say('wavesEase'));
+    }
+    const { maxWindSpeedKmh: wind, maxWindGustKmh: gust } = summary ?? {};
+    if (wind != null && tellWind) {
+      lines.push(
+        gust != null && gust > wind
+          ? say('gusts', { n: wind.toFixed(0), g: gust.toFixed(0) })
+          : say('wind', { n: wind.toFixed(0) }),
+      );
+      const peak = findings.weather?.hours.find((hour) => hour.windSpeedKmh === wind);
+      if (peak && levels.wind !== 'low') {
+        lines.push(say('windPeak', { t: clock(peak.time, locale) }));
+      }
+    }
+    if ((summary?.totalPrecipitationMm ?? 0) > 0.5) lines.push(say('rain'));
+    const visibility = summary?.minVisibilityM;
+    if (visibility != null && visibility < 5_000) {
+      lines.push(say('visibility', { n: (visibility / 1000).toFixed(1) }));
+    }
+    return lines;
+  };
+  const wantsWeather =
+    asked.has('CHECK_WEATHER') || asked.has('CHECK_WAVES') || asked.has('GENERAL_MARINE_QUERY');
+  if ((trip || wantsWeather) && !(seaSaid && !wantsWeather)) {
+    answer.push(...seaLines(wantsWeather));
+  }
+  if (
+    wantsWeather &&
+    !trip &&
+    !stayAshore &&
+    [levels.waves, levels.wind].some((entry) => entry !== null && entry !== 'low')
+  ) {
+    answer.push(say('careful'));
+  }
+  const storm = stormHour(findings);
+  if (storm && (trip || wantsWeather || asksAny([...BEFORE_LEAVING, 'CHECK_LIGHTNING']))) {
+    keep.push(say('storm', { t: clock(storm.time, locale) }));
+  } else if (asked.has('CHECK_LIGHTNING')) {
+    answer.push(say(findings.weather ? 'noStorm' : 'seaUnread'));
+  }
+
+  // --- Cyclones and warnings ---------------------------------------------------------------
+  if (trip || asked.has('CHECK_CYCLONE')) {
+    if (findings.cyclones?.length === 0) {
+      // The sentence about the sea has just named the place.
+      answer.push(trip ? withoutPlace(say('noCyclone', { where: '' })) : say('noCyclone'));
+    } else if (findings.cyclones === undefined) keep.push(say('cycloneUnread'));
+  }
+  if (
+    asked.has('CHECK_OFFICIAL_WARNINGS') &&
+    findings.alertFeed?.status === 'checked' &&
+    warned.size === 0
+  ) {
+    answer.push(say('noWarnings'));
+  }
+
+  // --- Boundaries ------------------------------------------------------------------------------
+  const near = (findings.geofence?.checks ?? []).filter(
+    (check) =>
+      check.warning !== null &&
+      // The 12 nm line is a jurisdiction, not something to keep clear of.
+      (check.zone.kind !== 'territorial_waters' || asked.has('CHECK_BOUNDARY')),
+  );
+  for (const { zone, inside, distanceToBoundaryKm } of near.slice(0, 3)) {
+    const values = { name: quoteExternal(zone.name), d: distanceToBoundaryKm.toFixed(0) };
+    const area = zone.kind === 'restricted_area' || zone.kind === 'marine_protected_area';
+    const twelve = zone.kind === 'territorial_waters';
+    const line = area
+      ? say(inside ? 'areaInside' : 'areaNear', values)
+      : twelve && zone.authority?.startsWith('Derived')
+        ? say('lineTwelve', values)
+        : say(zone.authority?.startsWith('Derived') ? 'lineNear' : 'lineNearOfficial', values);
+    (asked.has('CHECK_BOUNDARY') ? answer : notes).push(line);
+  }
+  if (asked.has('CHECK_BOUNDARY') && findings.geofence) {
+    if (near.length === 0) answer.push(say('noBoundary'));
+    if (findings.geofence.internationalBoundaryLoaded === false) {
+      answer.push(safetyLimitation('boundary_not_loaded', locale));
+    }
+  }
+
+  // --- Fishing zones -----------------------------------------------------------------------------
+  const window = windowFor(plan);
+  const time = { from: new Date(window.fromIso), to: new Date(window.toIso) };
+  const rankOf = new Map((findings.zoneRanking ?? []).map((entry) => [entry.id, entry]));
+  const zones: Zone[] = (findings.pfz ?? [])
+    .flatMap((zone) => {
+      const entry = rankOf.get(zone.id);
+      return entry && zone.distanceKm !== null && pfzUsable(zone, time)
+        ? [{ zone, rank: entry.rank, recommended: entry.recommended }]
+        : [];
+    })
+    .sort((a, b) => a.rank - b.rank);
+  const zoneValues = ({ zone, rank }: Zone) => ({
+    n: rank,
+    d: (zone.distanceKm ?? 0).toFixed(0),
+    dir: direction(locale, zone.bearingDeg),
+  });
+  const against = ({ zone, rank }: Zone): string | null =>
+    zone.geofenceWarning !== null
+      ? say('avoidArea', { n: rank })
+      : zone.conditions?.officialWarning
+        ? say('avoidWarning', { n: rank })
+        : isRough(zone.conditions?.level)
+          ? say('avoidRough', { n: rank })
+          : null;
+  // `none`: waves or wind not read. `partial`: both read, warnings not. Only
+  // `full` can be a pick, but `partial` still has real figures to say.
+  const readAt = ({ zone }: Zone): 'full' | 'partial' | 'none' =>
+    !zone.conditions ||
+    zone.conditions.maxWaveHeightM === null ||
+    zone.conditions.maxWindKmh === null
+      ? 'none'
+      : zone.conditions.warningsChecked === false
+        ? 'partial'
+        : 'full';
+  const unchecked = (entry: Zone): boolean => readAt(entry) !== 'full';
+  const checkLine = (entry: Zone): string[] =>
+    readAt(entry) === 'none'
+      ? [say('zoneUnchecked', { n: entry.rank })]
+      : readAt(entry) === 'partial'
+        ? [say('zonePartial', { n: entry.rank })]
+        : [];
+  const waterThere = (entry: Zone): string[] => {
+    const there = entry.zone.conditions?.level;
+    const read = readAt(entry);
+    if (read === 'none') return checkLine(entry);
+    const water =
+      there === 'low' || there === 'moderate'
+        ? [say(there === 'low' ? 'zoneCalm' : 'zoneChoppy')]
+        : [];
+    return [...water, ...checkLine(entry)];
+  };
+  // A long way out is a long way back: say the whole trip, at the boat's own
+  // speed when known. Never a verdict on fuel or range — the boat is unknown.
+  // Said once, after the route section: a route drawn to the zone gives the
+  // real distance by sea, and its own "the way there" line is then left out
+  // so the hours are not said twice.
+  let tripFor: Zone | null = null;
+  const tripLength = (entry: Zone): string[] => {
+    tripFor ??= entry;
+    return [];
+  };
+  const sayTrip = (seaKm: number | null): void => {
+    if (!tripFor) return;
+    const hours = tripHours(seaKm ?? tripFor.zone.distanceKm, context.client?.speedKmh);
+    if (!hours || hours.roundTripHours < LONG_TRIP_HOURS) return;
+    // Kept whole: its figures must survive any model's rewording.
+    keep.push(
+      say('roundTrip', {
+        h: hours.outHours.toFixed(1),
+        r: Math.round(hours.roundTripHours),
+        s: hours.speedKmh.toFixed(0),
+      }),
+      ...(hours.assumed ? [say('speedAsk')] : []),
+    );
+  };
+  let routeToZoneKm: number | null = null;
+  const state =
+    findings.pfzAvailability?.state ??
+    (plan.agents.includes('pfz_agent') && findings.pfz === undefined ? 'unavailable' : 'current');
+  let zonesShown = false;
+  const noZones = (): string =>
+    localText(
+      locale,
+      state === 'unavailable'
+        ? 'zonesUnread'
+        : state === 'historical' || (findings.pfz ?? []).length > 0
+          ? 'zonesOld'
+          : 'zonesNone',
+    );
+  const origin = (): string[] => {
+    const date = findings.pfzAvailability?.newestDate;
+    if (state === 'cached') return [say('zonesStored', { date: date ? ` (${date})` : '' })];
+    return state === 'partial' ? [say('zonesPart')] : [];
+  };
+  const best = zones.find(
+    (entry) => entry.recommended && against(entry) === null && !unchecked(entry),
+  );
+
+  const aboutZones =
+    asksAny(['FIND_PFZ', 'COMPARE_PFZ']) ||
+    // Where the fish may be now helps more than why they left.
+    (asked.has('ANALYZE_FISH_PRODUCTIVITY') && zones.length > 0);
+  const explainsChoice = asked.has('EXPLAIN_PREVIOUS_RESULT');
+  // Nobody told to stay ashore needs a place to go.
+  if (aboutZones || explainsChoice || (trip && plan.fishingTrip && !stayAshore)) {
+    if (zones.length === 0) {
+      // "Could not be read" must not be reworded into "there are none".
+      (state === 'unavailable' ? keep : answer).push(noZones());
+    } else {
+      zonesShown = true;
+      const shownAgain = context.shownZone
+        ? matchShownZone(context.shownZone, findings.pfz ?? [])
+        : null;
+      const target = zones.find((entry) => entry.zone.id === shownAgain?.id);
+      const nearest = [...zones].sort(
+        (a, b) => (a.zone.distanceKm ?? 0) - (b.zone.distanceKm ?? 0),
+      )[0] as Zone;
+      answer.push(...origin());
+      const pick = explainsChoice ? (target ?? best ?? zones[0]) : target;
+      if (context.shownZone && !target) answer.push(say('zoneGone'));
+      else if (plan.zoneReference?.kind === 'rank' && !context.shownZone) {
+        answer.push(say('zoneNoNumber'));
+      }
+      if (pick) {
+        answer.push(say('zoneAbout', zoneValues(pick)));
+        const why = against(pick);
+        if (why) keep.push(why);
+        else answer.push(...waterThere(pick), ...tripLength(pick));
+      } else if (trip && !aboutZones) {
+        if (best) {
+          // Called the nearest only when it is: the order puts unchecked or
+          // warned zones after it, and those may be closer.
+          answer.push(
+            say(best === nearest ? 'zoneFirstNearest' : 'zoneFirst', zoneValues(best)),
+            ...waterThere(best),
+            ...tripLength(best),
+          );
+        } else answer.push(say('zonesNoPick'));
+      } else {
+        answer.push(zones.length === 1 ? say('zoneFound') : say('zonesFound', { n: zones.length }));
+        const bad = against(nearest);
+        if (bad) keep.push(bad);
+        else answer.push(say('zoneNearest', zoneValues(nearest)));
+        if (!stayAshore) {
+          if (best && best !== nearest) {
+            // Why the closest one is not the one to look at first.
+            if (!bad) answer.push(...checkLine(nearest));
+            answer.push(say('zoneFirst', zoneValues(best)));
+          }
+          answer.push(
+            ...(best ? [...waterThere(best), ...tripLength(best)] : [say('zonesNoPick')]),
+          );
+        }
+      }
+      if (explainsChoice || asked.has('COMPARE_PFZ')) answer.push(say('whyOrder'));
+    }
+  }
+
+  if (asked.has('FIND_ZONES_TO_AVOID')) {
+    if (zones.length === 0) answer.push(noZones());
+    else {
+      zonesShown = true;
+      const avoid = zones.flatMap((entry) => against(entry) ?? []);
+      const unknown = zones.filter((entry) => against(entry) === null && unchecked(entry));
+      keep.push(
+        ...avoid,
+        ...unknown.flatMap(checkLine),
+        ...(avoid.length === 0 && unknown.length < zones.length
+          ? [say('avoidNone', { n: zones.length - unknown.length })]
+          : []),
+      );
+    }
+  }
+
+  // --- Other fishermen -------------------------------------------------------------------------------
+  const { community } = findings;
+  if (asked.has('FIND_LESS_CROWDED_PFZ')) {
+    const least = compareCrowding(community?.aroundPfz ?? []);
+    const entry =
+      least.kind === 'fewest' ? zones.find(({ zone }) => zone.id === least.pfzId) : undefined;
+    if (zones.length === 0) answer.push(noZones());
+    else {
+      zonesShown = true;
+      answer.push(entry ? say('fewest', { n: entry.rank }) : say('fewestUnknown'));
+    }
+    answer.push(say('onlyUsers'));
+    const bad = entry ? against(entry) : null;
+    if (bad) keep.push(bad);
+  }
+  if (asksAny(['FIND_NEARBY_FISHERMEN', 'GET_COMMUNITY_REPORTS'])) {
+    const evidence = community?.evidence;
+    if (!evidence || evidence.status === 'unavailable') answer.push(say('communityUnread'));
+    else if (evidence.status === 'none') answer.push(say('quiet'));
+    else {
+      if (evidence.participatingVessels > 0) {
+        answer.push(say('boats', { n: evidence.participatingVessels }), say('onlyUsers'));
+      }
+      if (evidence.activityReports > 0) {
+        const list = (
+          Object.entries(evidence.byCategory) as Array<[CommunityReportCategory, number]>
+        )
+          .filter(([, count]) => count > 0)
+          .sort((a, b) => b[1] - a[1])
+          .map(([category, count]) => `${talk(locale, category)} (${count})`)
+          .join(', ');
+        answer.push(say('reports', { h: evidence.window.hours, list }), say('unverified'));
+      }
+    }
+  }
+
+  // --- Tide and water ----------------------------------------------------------------------------------
+  if (asked.has('CHECK_TIDES')) {
+    const ahead = (findings.tide?.events ?? []).filter(
+      (event) => Date.parse(event.time) >= Date.now(),
+    );
+    const inside = ahead.filter(
+      (event) =>
+        Date.parse(event.time) >= time.from.getTime() &&
+        Date.parse(event.time) <= time.to.getTime(),
+    );
+    const turns = (inside.length > 0 ? inside : ahead.slice(0, 2)).slice(0, 4);
+    if (findings.tide?.status !== 'live' || turns.length === 0) answer.push(say('tideUnread'));
+    else {
+      answer.push(
+        ...turns.map((event) =>
+          say(event.kind === 'high' ? 'tideHigh' : 'tideLow', {
+            t: clock(event.time, locale, true),
+          }),
+        ),
+        say('tideNote'),
+      );
+    }
+  }
+  if (asksAny(['ANALYZE_SST', 'ANALYZE_CHLOROPHYLL', 'ANALYZE_FISH_PRODUCTIVITY'])) {
+    const { ocean } = findings;
+    const firstSign = answer.length;
+    const water = ocean?.seaSurfaceTemperatureC;
+    if (water != null) answer.push(say('sst', { n: water.toFixed(1) }));
+    if (!asked.has('ANALYZE_SST') || asked.has('ANALYZE_CHLOROPHYLL')) {
+      answer.push(
+        ocean?.chlorophyllMgM3 != null && ocean.chlorophyllFrom
+          ? say('plankton', {
+              n: ocean.chlorophyllMgM3.toFixed(2),
+              dates: satelliteDates(ocean.chlorophyllFrom)
+                .replace(/^satellite images?,?( of)? /, '')
+                .replace(' to ', ' – '),
+            })
+          : say('planktonNone'),
+      );
+    } else if (water == null) answer.push(say('noData'));
+    if (asked.has('ANALYZE_FISH_PRODUCTIVITY')) {
+      // The signs come first: they are what was asked about.
+      signs.push(...answer.splice(firstSign), say('notCause'));
+    } else if ((findings.oceanSurvey?.points.length ?? 0) > 0) {
+      rest.push(asked.has('ANALYZE_SST') ? 'ANALYZE_SST' : 'ANALYZE_CHLOROPHYLL');
+    }
+  }
+
+  // --- The way there and back ----------------------------------------------------------------------------
+  const wantsRoute = asksAny(ABOUT_ROUTES) || (trip && plan.fishingTrip && !stayAshore);
+  let routeShown = false;
+  if (wantsRoute) {
+    const routes = findings.routeAssessment;
+    const option =
+      routes?.options.find((entry) => entry.id === routes.selectedId) ??
+      (trip ? undefined : routes?.options.find((entry) => entry.plan !== null));
+    const path = option?.plan ?? (routes ? null : (findings.route ?? null));
+    const withheld = issue('route_crosses_restricted');
+    if (withheld && context.safety?.routeWithheld) {
+      keep.push(say('routeWithheld', { names: withheld.names ?? '' }));
+    } else if (path) {
+      routeShown = true;
+      const toZone = option
+        ? option.destination.type === 'fishing_zone'
+        : zones.length > 0 && !returning;
+      const values = {
+        d: path.totalDistanceKm.toFixed(0),
+        h: (path.estimatedHours ?? 0).toFixed(1),
+        name: option?.destination.name ?? path.destinationName ?? '',
+      };
+      if (plan.destinationAssumed && toZone && !trip) answer.push(say('routeAssumed'));
+      const long =
+        (tripHours(path.totalDistanceKm, context.client?.speedKmh)?.roundTripHours ?? 0) >=
+        LONG_TRIP_HOURS;
+      if (toZone && tripFor) routeToZoneKm = path.totalDistanceKm;
+      if (toZone && tripFor && long) {
+        // The round-trip line, said below, gives these hours.
+      } else {
+        answer.push(say(toZone || !values.name ? 'way' : returning ? 'backTo' : 'wayTo', values));
+      }
+      if (option && routes && !trip) {
+        answer.push(...option.reasons.slice(0, 2).map((note) => routeSentence(note, locale)));
+        if (routes.selectedId !== option.id || routes.options.filter((o) => o.plan).length > 1) {
+          answer.push(routeSentence(routes.selection, locale));
+        }
+        const others = routes.options.filter((entry) => entry.plan && entry !== option).length;
+        if (others > 0) answer.push(say('routeOthers', { n: others }));
+        const starts = routes.limitations.find(({ code }) => code === 'li_departure');
+        if (starts) answer.push(routeSentence(starts, locale));
+        if (option.destination.type === 'harbour') {
+          keep.push(routeSentence({ code: 'li_harbour' }, locale));
+        }
+        const official = option.warnings.find((entry) => entry.source.official);
+        if (official && warned.size === 0) {
+          keep.push(`${official.source.name}: “${quoteExternal(official.description)}”`);
+        }
+      }
+      if (withheld) keep.push(say('routeCrosses', { names: withheld.names ?? '' }));
+    } else if (findings.departureChoices) {
+      const names = findings.departureChoices.map((choice) => choice.name).join(', ');
+      answer.push(askDeparture(locale), ...(names ? [say('askHarbourNear', { list: names })] : []));
+    } else if (!trip) {
+      const reason = routes?.options[0]?.reasons[0];
+      answer.push(say('routeNone'), ...(reason ? [routeSentence(reason, locale)] : []));
+      const harbours = (findings.nearbyHarbours ?? []).slice(0, 3);
+      if (harbours.length > 0 && returning) {
+        const list = harbours
+          .map(({ properties }) =>
+            properties.distanceKm === undefined
+              ? properties.name
+              : `${properties.name} (${properties.distanceKm.toFixed(0)} km)`,
+          )
+          .join(', ');
+        answer.push(say('askHarbourNear', { list }));
+        keep.push(routeSentence({ code: 'li_harbour' }, locale));
+      }
+    }
+  }
+
+  // Only what is really drawn is said to be on the map.
+  if (routeShown) answer.push(say('routeMarked'));
+  else if (zonesShown && zones.some(({ zone }) => zone.nearestPoint !== null)) {
+    keep.push(say('marked'));
+  }
+
+  sayTrip(routeToZoneKm);
+
+  // --- The user's own safety watch ---------------------------------------------------------------------------
+  const watch = findings.monitoring;
+  if (asked.has('EXPLAIN_ALERT')) {
+    if (!watch) answer.push(say('watchOff'));
+    else if (watch.alerts.length === 0) answer.push(say('watchNone'));
+    else keep.push(...watch.alerts.slice(0, MAX_QUOTED).map((alert) => alertWords(alert, locale)));
+  } else if (
+    watch &&
+    !context.assumedPlace &&
+    Date.now() - Date.parse(watch.checkedAt) <= SAFETY_RULES.checkStaleMs
+  ) {
+    const said = new Set(near.map(({ zone }) => zone.name));
+    notes.push(
+      ...watch.alerts
+        .filter(
+          (alert) =>
+            (alert.hazardClass === 'boundary' && !said.has(String(alert.params.name))) ||
+            alert.hazardClass === 'route' ||
+            alert.params.destination,
+        )
+        .slice(0, MAX_QUOTED)
+        .map((alert) => alertWords(alert, locale)),
+    );
+  }
+
+  if (asked.has('EXPLAIN_ROUTE')) rest.push('EXPLAIN_ROUTE');
+  if (asked.has('GENERAL_MARINE_QUERY') || plan.capabilities.length === 0) {
+    rest.push('GENERAL_MARINE_QUERY');
+    answer.push(say('notSure'));
+  }
+
+  // --- What was not known ----------------------------------------------------------------------------------------
+  if (!trip && !stayAshore && level === 'moderate' && asksAny([...ABOUT_ZONES, ...ABOUT_ROUTES])) {
+    notes.push(say('careful'));
+  }
+  if (issue('forecast_stale')) notes.push(say('forecastOld'));
+  if (!bulletinSaid && (stayAshore || asksAny([...BEFORE_LEAVING]))) {
+    notes.push(say(atSea || stayAshore ? 'bulletinSea' : 'bulletin'));
+  }
+  if (context.locationNote) notes.push(context.locationNote);
+
+  // An answer about somewhere or some day else has to name it.
+  answer.unshift(...signs);
+  const spoken = [...lead, ...answer, ...keep].join(' ');
+  const missing = [
+    place && !spoken.includes(place) ? place : null,
+    !['the next 12 hours', 'today'].includes(window.label) && !spoken.includes(when) ? when : null,
+  ].filter(Boolean);
+  if (missing.length > 0 && !asked.has('EXPLAIN_ALERT')) {
+    answer.unshift(say('thisIsFor', { x: missing.join(', ') }));
+  }
+
+  const once = (lines: string[]): string[] => [...new Set(lines.filter(Boolean))];
+  return { lead: once(lead), answer: once(answer), keep: once(keep), notes: once(notes), rest };
+}
+
+const alertWords = (alert: SafetyAlert, locale: string): string =>
+  [
+    alert.code === 'official_warning'
+      ? `${alert.source.name}: “${quoteExternal(alert.description)}”`
+      : describeSafetyAlert(alert, locale),
+    safetyAction(alert, locale),
+  ].join(' ');
+
+/** The answer as short paragraphs: the verdict, what was asked, what to watch for. */
+export function sayIt(parts: ReadonlyArray<readonly string[]>): string {
+  return parts
+    .map((lines) =>
+      lines
+        .join(' ')
+        .replace(/ ?\n ?/g, '\n')
+        .trim(),
+    )
+    .filter(Boolean)
+    .join('\n\n');
+}

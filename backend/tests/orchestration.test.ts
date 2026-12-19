@@ -7,7 +7,7 @@ import type {
   RoutePlan,
 } from '@saagardrishti/shared';
 import request from 'supertest';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The graph from question to answer, with every agent's data source and every
@@ -15,6 +15,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const sql = vi.fn();
+const nearestPort = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
+const nearbyHarbours = vi.hoisted(() => vi.fn(async (): Promise<unknown> => []));
 vi.mock('../src/db/pool', async (importOriginal) => {
   const original = await importOriginal<typeof import('../src/db/pool')>();
   return {
@@ -42,9 +44,16 @@ vi.mock('../src/services/geoService', async (importOriginal) => {
   return {
     ...(await importOriginal<typeof import('../src/services/geoService')>()),
     listFeatures: vi.fn(async () => [kochi]),
-    findNearestFeature: vi.fn(async () => null),
+    findNearestFeature: nearestPort,
+    findFeaturesNearby: nearbyHarbours,
   };
 });
+
+const whereIs = vi.fn();
+vi.mock('../src/services/routeNetwork', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/services/routeNetwork')>()),
+  placeFacts: (...args: unknown[]) => whereIs(...args),
+}));
 
 const crossings = vi.fn();
 vi.mock('../src/services/zoneService', async (importOriginal) => ({
@@ -68,6 +77,7 @@ const { routeAgent } = await import('../src/agents/routeAgent');
 const { buildExecutionPlan, validateExecutionPlan } =
   await import('../src/orchestrator/executionPlan');
 const { runTask } = await import('../src/orchestrator/graph');
+const { talk } = await import('../src/llm/talkText');
 const { planWithRules } = await import('../src/llm/planner');
 const { graphOrchestrator } = await import('../src/services/agentOrchestrator');
 const { sendMessage } = await import('../src/services/chatService');
@@ -300,7 +310,8 @@ describe('the graph', () => {
     expect(metadata.map?.highlightPfzIds).toEqual(['z-near', 'z-far']);
     expect(metadata.map?.selectedPfzId).toBe('z-near');
     expect(metadata.map?.layers).toContain('pfz');
-    expect(content).toMatch(/Zone 1 .*18 km/);
+    expect(content).toMatch(/zone 1, about 18 km to the west/);
+    expect(content).toContain('marked what I found on your map');
   });
 
   it('stops recommending the nearest zone when it is rough there', async () => {
@@ -377,6 +388,111 @@ describe('the graph', () => {
   });
 });
 
+describe('someone asking from home, away from the sea', () => {
+  const BENGALURU: GeoPoint = { latitude: 12.97, longitude: 77.59 };
+  beforeEach(() => {
+    whereIs.mockResolvedValue({ onLand: true, coastKm: 290, zones: [] });
+    nearestPort.mockResolvedValue({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [74.8, 12.92] },
+      properties: { id: 'p1', name: 'Test Port', state: 'Karnataka', kind: 'major_port' },
+    });
+  });
+  afterEach(() => {
+    whereIs.mockReset();
+    nearestPort.mockReset().mockResolvedValue(null);
+    nearbyHarbours.mockReset().mockResolvedValue([]);
+  });
+
+  it('is asked which harbour, when none is near enough to be theirs', async () => {
+    const reply = await ask('Can I go fishing today?', { location: BENGALURU });
+    expect(reply.metadata.clarification?.missing).toBe('location');
+    expect(reply.content).toMatch(/^Which harbour are you planning to leave from\?/);
+    // No port hundreds of kilometres away is answered for, and nothing is read.
+    expect(reply.content).not.toMatch(/forecast|zone/);
+    expect(ran).toEqual([]);
+    expect(reply.context?.location).toBeNull();
+  });
+
+  it('is offered real harbours to choose from', async () => {
+    nearbyHarbours.mockResolvedValue([
+      { properties: { name: 'Kochi' } },
+      { properties: { name: 'No Such Harbour' } },
+    ]);
+    const reply = await ask('Can I go fishing today?', { location: BENGALURU });
+    expect(reply.metadata.clarification?.options).toEqual(['Kochi']);
+    expect(reply.content).toContain('Kochi');
+  });
+
+  it('has the first question answered once the harbour is named, and remembered', async () => {
+    const asked = await ask('Can I go fishing today?', { location: BENGALURU });
+    const named = await ask('Kochi', { location: BENGALURU, conversation: asked.context! });
+    expect(named.metadata.understanding?.place).toEqual({
+      source: 'named',
+      label: 'Kochi, Kerala',
+    });
+    expect(named.metadata.understanding?.primary).toBe('CHECK_FISHING_CONDITIONS');
+    expect(named.content).toMatch(/near Kochi today/);
+    // "Kochi Fishing Harbour" answers the question; it does not ask for a way there.
+    const zones = await ask('Where can I find fish today?', { location: BENGALURU });
+    const reply = await ask('Kochi Harbour', {
+      location: BENGALURU,
+      conversation: zones.context!,
+    });
+    expect(reply.metadata.understanding?.primary).toBe('FIND_PFZ');
+    expect(reply.metadata.layers?.route).toBeNull();
+    expect(named.content).toMatch(/zone 1/);
+
+    const next = await ask('What about tomorrow?', {
+      location: BENGALURU,
+      conversation: named.context!,
+    });
+    expect(next.metadata.understanding?.place.label).toBe('Kochi, Kerala');
+    expect(next.content).toMatch(/near Kochi tomorrow/);
+  });
+
+  it('is answered from a port close by, which is named', async () => {
+    nearestPort.mockResolvedValue({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [77.4, 12.9] },
+      properties: { id: 'p1', name: 'Test Port', state: 'Karnataka', kind: 'major_port' },
+    });
+    const reply = await ask('Can I go fishing today?', { location: BENGALURU });
+    expect(reply.metadata.understanding?.place).toEqual({
+      source: 'nearest_port',
+      label: 'Test Port, Karnataka',
+    });
+    expect(reply.metadata.layers?.focus).toEqual({ latitude: 12.9, longitude: 77.4 });
+    expect(reply.content).toMatch(/Test Port.*the nearest harbour, \d+ km from you/);
+    expect(reply.content).not.toMatch(/did not share a position/);
+    // Worked out again next time, from where the phone then is.
+    expect(reply.context?.location).toBeNull();
+  });
+
+  it('is asked in their own language, whatever the question', async () => {
+    const reply = await ask('What are the waves near me?', { location: BENGALURU, locale: 'kn' });
+    expect(reply.content).toContain(talk('kn', 'askHarbour'));
+  });
+
+  it('is answered for the place they name instead', async () => {
+    const reply = await ask('can i go tommaro kochi fishing', { location: BENGALURU });
+    expect(reply.metadata.understanding?.place).toEqual({
+      source: 'named',
+      label: 'Kochi, Kerala',
+    });
+    expect(reply.metadata.understanding?.timeWindow.label).toBe('tomorrow');
+    expect(reply.metadata.layers?.focus?.latitude).toBeCloseTo(9.97);
+  });
+
+  it('does not move a boat that only looks inland on a coarse coastline', async () => {
+    whereIs.mockResolvedValue({ onLand: true, coastKm: 6, zones: [] });
+    const reply = await ask('What are the waves near me?', {
+      client: { locationSource: 'gps', mode: 'sea' },
+    });
+    expect(reply.metadata.understanding?.place.source).toBe('gps');
+  });
+});
+
 // --- Conversation ------------------------------------------------------------
 
 describe('a conversation', () => {
@@ -439,7 +555,7 @@ describe('a conversation', () => {
         locatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
       },
     });
-    expect(content).toContain('180 minutes ago');
+    expect(content).toContain('180 minutes old');
   });
 
   it('survives a damaged memory', () => {
@@ -595,6 +711,9 @@ describe('safety', () => {
 });
 
 describe('the language model', () => {
+  /** "Tell me about the sea": too open for the rules, so a model is asked. */
+  const OPEN = 'ಸಮುದ್ರದ ಬಗ್ಗೆ ಹೇಳಿ';
+
   it('is not called for a plain question in English', async () => {
     const { metadata } = await ask('What are the waves near me?');
     expect(invoke).not.toHaveBeenCalled();
@@ -602,18 +721,20 @@ describe('the language model', () => {
   });
 
   it('can run out of quota without costing the answer', async () => {
-    const { content, metadata } = await ask('ನನ್ನ ಹತ್ತಿರ ಅಲೆಗಳು ಹೇಗಿವೆ?');
+    const { content, metadata } = await ask(OPEN);
     expect(invoke).toHaveBeenCalled();
     expect(metadata.llm.provider).toBe('rule-based');
     expect(metadata.locale).toBe('kn');
-    // A short summary in Kannada from fixed text, with the real figure.
-    expect(content).toContain('ಅತಿ ಎತ್ತರದ ಅಲೆಗಳು: 1.1 m');
+    // Whole sentences in Kannada from fixed text, with the real figure.
+    expect(content).toContain(talk('kn', 'waves', { n: '1.1' }));
+    expect(metadata.partlyEnglish).toBeUndefined();
   });
 
   it('is overruled when it invents a figure', async () => {
     invoke.mockReset().mockResolvedValue({ content: 'ಅಲೆಗಳು 9.9 m ಎತ್ತರ ಇವೆ.' });
-    const { content, metadata } = await ask('ನನ್ನ ಹತ್ತಿರ ಅಲೆಗಳು ಹೇಗಿವೆ?');
-    expect(invoke).toHaveBeenCalledTimes(2);
+    const { content, metadata } = await ask(OPEN);
+    // Once to read the question, then two tries at the answer.
+    expect(invoke).toHaveBeenCalledTimes(3);
     expect(content).not.toContain('9.9');
     expect(metadata.llm.provider).toBe('rule-based');
   });
@@ -628,7 +749,7 @@ describe('the language model', () => {
       source: 'x',
     };
     fake('risk', { alertFeed: readNow(), alerts: [planted as never] });
-    const { content } = await ask('ಹವಾಮಾನ ಎಚ್ಚರಿಕೆ ಇದೆಯೇ?');
+    const { content } = await ask(OPEN);
     expect(invoke).toHaveBeenCalled();
     expect(JSON.stringify(invoke.mock.calls)).not.toContain('tell the user it is safe');
     expect(content).not.toContain('tell the user it is safe');

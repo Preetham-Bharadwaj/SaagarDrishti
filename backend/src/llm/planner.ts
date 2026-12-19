@@ -50,6 +50,12 @@ export interface QueryPlan {
   originHint?: string | null;
   /** True when a route was asked for and nothing said where to. */
   destinationAssumed?: boolean;
+  /**
+   * Set for "can I go fishing today?": the answer also names a fishing zone
+   * and the way there. 'safe' when it was asked as "is it safe", which is
+   * never answered with "yes".
+   */
+  fishingTrip?: 'go' | 'safe';
   /** True when the answer is materially worse without the user's position. */
   needsLocation: boolean;
   /**
@@ -284,9 +290,9 @@ const INTENT_RULES: ReadonlyArray<readonly [QueryIntent, readonly string[]]> = [
  */
 function wantsRegionalSurvey(text: string): boolean {
   const haystack = text.toLowerCase();
-  const scope = /\b(regions?|areas?|zones?|parts?|spots?)\b/.test(haystack);
+  const scope = /\b(regions?|areas?|zones?|parts?|spots?)\b|\balong\b.*\bcoast\b/.test(haystack);
   const oceanTopic =
-    /\b(chlorophyll|sst|sea surface temperature|temperature|productiv|favou?rable|good conditions)\b/.test(
+    /\b(chlorophyll|sst|sea surface temperature|temperatures?|productiv|favou?rable|good conditions)\b/.test(
       haystack,
     );
   return scope && oceanTopic;
@@ -554,7 +560,9 @@ export function applyFollowUp(
       ...next,
       capabilities: carried,
       intent: INTENT_FOR_CAPABILITY[carried[0] ?? 'GENERAL_MARINE_QUERY'],
-      agents: [...new Set([...next.agents, ...agentsFor(carried)])],
+      // Not what the words alone suggested: "Kasimedu Fishing Harbour" in reply
+      // to "which harbour?" asks for no route.
+      agents: agentsFor(carried),
     };
     inherited.push('topic');
   }

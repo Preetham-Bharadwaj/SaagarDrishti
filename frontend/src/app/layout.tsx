@@ -11,9 +11,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#03121f',
+  themeColor: '#087F98',
   width: 'device-width',
   initialScale: 1,
+  // The keyboard shrinks the page instead of covering the message box, and
+  // the bottom bar clears the phone's home indicator.
+  interactiveWidget: 'resizes-content',
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

@@ -303,6 +303,8 @@ const PLACE_ALIASES: Readonly<Record<string, string>> = {
   kochi: 'cochin',
   ernakulam: 'cochin',
   madras: 'chennai',
+  // How the name is often typed.
+  manglore: 'mangalore',
   bombay: 'mumbai',
   calcutta: 'kolkata',
   vizag: 'visakhapatnam',

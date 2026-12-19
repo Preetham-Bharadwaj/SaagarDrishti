@@ -12,7 +12,6 @@ import {
 } from '@saagardrishti/shared';
 import {
   useEffect,
-  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -22,11 +21,7 @@ import {
 
 import { MessageBubble } from './MessageBubble';
 import { TripCards } from './TripCards';
-import {
-  LOCATION_PROBLEM_TEXT,
-  type GeolocationStatus,
-  type LocationProblem,
-} from '@/hooks/useGeolocation';
+import type { GeolocationStatus, LocationProblem } from '@/hooks/useGeolocation';
 import type { TripMode } from '@/hooks/useTripMode';
 import { uiText, type UiKey } from '@/lib/i18n';
 import { PROGRESS_TEXT } from '@/lib/i18nAssistant';
@@ -94,7 +89,48 @@ export interface LatestTrip {
   selectedPfzId: string | null;
   onShowOnMap: (advisoryId: string, point: GeoPoint) => void;
   onCompare: () => void;
+  /** The boat speed set in the route planner, for the trip-time line. */
+  speedKmh?: number | null;
 }
+
+/** The four welcome cards: what most fishermen come to ask. */
+type WelcomeId = 'findZones' | 'goToday' | 'nearbyFishers' | 'returnShore';
+const WELCOME_CARDS: Record<WelcomeId, { title: UiKey; desc: UiKey }> = {
+  findZones: { title: 'wFindSpots', desc: 'wFindDesc' },
+  goToday: { title: 'qaGoToday', desc: 'wGoDesc' },
+  nearbyFishers: { title: 'qaNearbyFishers', desc: 'wNearbyDesc' },
+  returnShore: { title: 'qaReturnShore', desc: 'wReturnDesc' },
+};
+const WELCOME_SHORE = ['findZones', 'goToday', 'nearbyFishers', 'returnShore'] as const;
+/** At sea the way home comes first, full width. */
+const WELCOME_SEA = ['returnShore', 'goToday', 'findZones', 'nearbyFishers'] as const;
+
+/**
+ * A friendly line while an answer is being made, chosen from the words of
+ * the question only. It claims nothing about progress: the server's own
+ * progress report, when it sends one, is shown under it.
+ */
+function loadingKey(question: string | undefined): UiKey {
+  const q = (question ?? '').toLowerCase();
+  if (
+    q === QUICK_ACTIONS.returnShore.query.toLowerCase() ||
+    /back to (shore|harbour|port)|return/.test(q)
+  ) {
+    return 'loadReturn';
+  }
+  if (
+    q === QUICK_ACTIONS.nearbyFishers.query.toLowerCase() ||
+    /fishermen|boats near|community/.test(q)
+  ) {
+    return 'loadNearby';
+  }
+  if (/zone|spot|pfz|fish(ing)? (zone|area)/.test(q)) return 'loadSpots';
+  if (/safe|weather|wind|wave|sea|go fishing|warning/.test(q)) return 'loadChecking';
+  return 'loadGeneral';
+}
+
+/** After this long, say plainly that a source is slow, rather than spin. */
+const SLOW_MS = 20_000;
 
 interface ChatPanelProps {
   messages: ChatMessage[];
@@ -107,17 +143,21 @@ interface ChatPanelProps {
   /** Planned straight away, without waiting for an answer to be written. */
   onReturnToShore: () => void;
   location: GeoPoint | null;
-  locationStatus: GeolocationStatus;
-  locationProblem: LocationProblem | null;
-  lowAccuracy: boolean;
-  accuracyMetres: number | null;
-  manualLabel: string | null;
-  onRequestLocation: () => void;
-  onClearLocation: () => void;
-  harbours: CoastalFeature[];
-  onChooseHarbour: (feature: CoastalFeature) => void;
   mode: TripMode | null;
-  onModeChange: (mode: TripMode) => void;
+  /*
+   * Location is now chosen from the header (LocationDialog). These are
+   * accepted, unused, so older callers keep compiling.
+   */
+  locationStatus?: GeolocationStatus;
+  locationProblem?: LocationProblem | null;
+  lowAccuracy?: boolean;
+  accuracyMetres?: number | null;
+  manualLabel?: string | null;
+  onRequestLocation?: () => void;
+  onClearLocation?: () => void;
+  harbours?: CoastalFeature[];
+  onChooseHarbour?: (feature: CoastalFeature) => void;
+  onModeChange?: (mode: TripMode) => void;
   /** Fishing zones from the newest answer, shown as cards beneath it. */
   latestTrip: LatestTrip | null;
   /**
@@ -128,51 +168,10 @@ interface ChatPanelProps {
   locale?: string;
   restoreDraft?: string | null;
   onDraftRestored?: () => void;
-  /** Community controls (share an observation, location sharing). */
+  /** Unused: community controls now live in the Community panel. */
   communitySlot?: ReactNode;
-}
-
-function HarbourPicker({
-  harbours,
-  onChoose,
-  label,
-}: {
-  harbours: CoastalFeature[];
-  onChoose: (feature: CoastalFeature) => void;
-  label: string;
-}) {
-  const sorted = useMemo(
-    () =>
-      [...harbours].sort(
-        (a, b) =>
-          a.properties.state.localeCompare(b.properties.state) ||
-          a.properties.name.localeCompare(b.properties.name),
-      ),
-    [harbours],
-  );
-  if (sorted.length === 0) {
-    return null;
-  }
-  return (
-    <select
-      aria-label={label}
-      value=""
-      onChange={(event) => {
-        const feature = sorted.find((entry) => entry.properties.id === event.target.value);
-        if (feature) onChoose(feature);
-      }}
-      className="min-h-11 rounded-lg border border-abyss-600 bg-abyss-950 px-3 text-sm text-foam-100"
-    >
-      <option value="" disabled>
-        {label}
-      </option>
-      {sorted.map((feature) => (
-        <option key={feature.properties.id} value={feature.properties.id}>
-          {feature.properties.name} — {feature.properties.state}
-        </option>
-      ))}
-    </select>
-  );
+  /** On a phone, typing opens the sheet fully so the keyboard cannot cover the thread. */
+  onComposerFocus?: () => void;
 }
 
 export function ChatPanel({
@@ -184,29 +183,52 @@ export function ChatPanel({
   onSend,
   onReturnToShore,
   location,
-  locationStatus,
-  locationProblem,
-  lowAccuracy,
-  accuracyMetres,
-  manualLabel,
-  onRequestLocation,
-  onClearLocation,
-  harbours,
-  onChooseHarbour,
   mode,
-  onModeChange,
   latestTrip,
   collapsed = false,
   locale = 'en',
   restoreDraft = null,
   onDraftRestored,
-  communitySlot,
+  onComposerFocus,
 }: ChatPanelProps) {
   const t = uiText(locale);
   const [draft, setDraft] = useState('');
   // The hook hands back the whole line it has built (what was already typed
   // plus what has been heard so far), so dictation adds to a draft.
-  const voice = useVoiceInput(locale, (text) => setDraft(text.slice(0, MAX_MESSAGE_LENGTH)));
+  const voiceCancelled = useRef(false);
+  const draftBeforeVoice = useRef('');
+  const voice = useVoiceInput(locale, (text) => {
+    // A late result after Cancel must not put the words back.
+    if (!voiceCancelled.current) setDraft(text.slice(0, MAX_MESSAGE_LENGTH));
+  });
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Started only by a tap on the mic, never on load.
+  const startVoice = (): void => {
+    voiceCancelled.current = false;
+    draftBeforeVoice.current = draft;
+    voice.start(draft);
+  };
+  const cancelVoice = (): void => {
+    voiceCancelled.current = true;
+    voice.stop();
+    setDraft(draftBeforeVoice.current);
+  };
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!isSending) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [isSending]);
+  // The box grows with what is typed, up to its max height.
+  useEffect(() => {
+    const box = inputRef.current;
+    if (!box) return;
+    box.style.height = 'auto';
+    box.style.height = `${box.scrollHeight}px`;
+    // A scrollbar only once the text is taller than the box may grow.
+    box.style.overflowY = box.scrollHeight > 144 ? 'auto' : 'hidden';
+  }, [draft]);
   // The language the recogniser is actually listening in — not always the one
   // chosen, because no browser ships a recogniser for every Indian language.
   const listeningLabel =
@@ -229,7 +251,8 @@ export function ChatPanel({
   // with the answer below it.
   useEffect(() => {
     const container = scrollRef.current;
-    if (!container) {
+    // The welcome screen starts at its top, with its greeting in view.
+    if (!container || (messages.length === 0 && !isSending)) {
       return;
     }
     // Not `:last-of-type`: each message sits in its own wrapper, so every one
@@ -276,256 +299,225 @@ export function ChatPanel({
     }
   }
 
-  const located = location !== null;
   const lastMessage = messages[messages.length - 1];
 
-  const locationBar = (
-    <div className="shrink-0 space-y-2 border-b border-abyss-800 bg-abyss-900/50 px-4 py-2.5">
-      {located ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-signal-teal/50 bg-signal-teal/10 px-3 text-sm text-signal-teal">
-            <span className="h-2 w-2 rounded-full bg-signal-teal" aria-hidden />
-            {locationStatus === 'manual' && manualLabel
-              ? t('chosenHarbour', { name: manualLabel })
-              : `${location.latitude.toFixed(3)}, ${location.longitude.toFixed(3)}`}
-          </span>
-          <button
-            type="button"
-            onClick={onClearLocation}
-            className="min-h-9 rounded-full px-2 text-sm text-foam-300 underline decoration-dotted underline-offset-2 hover:text-foam-100"
-          >
-            {t('clear')}
-          </button>
-          {/* Shore / sea: detected when the backend geometry is clear,
-              otherwise the question is asked and the user's answer wins. */}
-          <div
-            role="radiogroup"
-            aria-label={t('modeQuestion')}
-            className="ml-auto flex rounded-full border border-abyss-600 p-0.5"
-          >
-            {(['shore', 'sea'] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                role="radio"
-                aria-checked={mode === option}
-                onClick={() => onModeChange(option)}
-                className={`min-h-9 rounded-full px-3 text-sm font-medium transition ${
-                  mode === option ? 'bg-signal-teal text-abyss-950' : 'text-foam-300'
-                }`}
-              >
-                {option === 'shore' ? t('modeShore') : t('modeSea')}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          <p className="text-sm font-semibold text-foam-100">{t('locationTitle')}</p>
-          <p className="text-sm text-foam-300">
-            {locationProblem ? t(LOCATION_PROBLEM_TEXT[locationProblem]) : t('locationExplain')}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {locationProblem !== 'unsupported' ? (
-              <button
-                type="button"
-                onClick={onRequestLocation}
-                disabled={locationStatus === 'locating'}
-                className="min-h-11 rounded-lg bg-signal-teal px-4 text-sm font-semibold text-abyss-950 hover:brightness-110 disabled:cursor-wait disabled:opacity-70"
-              >
-                {locationStatus === 'locating' ? t('locating') : t('useMyLocation')}
-              </button>
-            ) : null}
-            <HarbourPicker
-              harbours={harbours}
-              onChoose={onChooseHarbour}
-              label={t('chooseHarbour')}
-            />
-          </div>
-        </div>
-      )}
-      {located && mode === null ? (
-        <p className="text-sm font-medium text-signal-amber">{t('modeQuestion')}</p>
-      ) : null}
-      {lowAccuracy && accuracyMetres !== null ? (
-        <p className="text-sm text-signal-amber">
-          {t('locationLowAccuracy', { n: (accuracyMetres / 1000).toFixed(1) })}
-        </p>
-      ) : null}
-    </div>
-  );
-
-  const quickActionButton = (id: QuickActionId, large: boolean) => (
+  const quickActionButton = (id: QuickActionId) => (
     <button
       key={id}
       type="button"
-      disabled={!isReady && QUICK_ACTIONS[id].query !== null}
+      disabled={!isReady}
       onClick={() => runQuickAction(id)}
-      className={`flex items-center gap-2.5 rounded-xl border text-left font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
-        large
-          ? `min-h-14 px-3.5 py-2.5 text-base ${
-              id === 'returnShore'
-                ? 'border-signal-amber/60 bg-signal-amber/15 text-foam-100 hover:bg-signal-amber/25'
-                : 'border-abyss-600 bg-abyss-900/80 text-foam-100 hover:border-signal-teal/60'
-            }`
-          : 'min-h-11 border-abyss-600 bg-abyss-900/80 px-3 text-sm text-foam-100 hover:border-signal-teal/60'
-      }`}
+      className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-ink shadow-soft transition hover:border-ocean hover:text-ocean disabled:cursor-not-allowed disabled:opacity-50"
     >
-      <span aria-hidden className={large ? 'text-xl' : 'text-base'}>
-        {ACTION_ICON[id]}
-      </span>
+      <span aria-hidden>{ACTION_ICON[id]}</span>
       {t(QUICK_ACTIONS[id].label)}
     </button>
   );
 
-  return (
-    <section className="flex h-full min-h-0 flex-col">
-      <div className={collapsed ? 'max-lg:hidden' : ''}>
-        {locationBar}
-        {communitySlot}
-      </div>
-
-      {collapsed ? (
-        <div className="flex shrink-0 gap-2 overflow-x-auto px-3 py-2 lg:hidden">
-          {order.map((id) => (
-            <span key={id} className="shrink-0">
-              {quickActionButton(id, false)}
-            </span>
-          ))}
-        </div>
-      ) : null}
-
-      {
-        <div
-          ref={scrollRef}
-          className={`min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 ${
-            collapsed ? 'max-lg:hidden' : ''
+  const welcomeCard = (id: WelcomeId) => {
+    const card = WELCOME_CARDS[id];
+    const urgent = id === 'returnShore' && mode === 'sea';
+    return (
+      <button
+        key={id}
+        type="button"
+        disabled={!isReady}
+        onClick={() => runQuickAction(id)}
+        className={`flex min-h-24 flex-col items-start gap-1.5 rounded-2xl border p-3.5 text-left shadow-soft transition disabled:cursor-not-allowed disabled:opacity-50 ${
+          urgent
+            ? 'border-caution bg-caution-soft hover:border-caution-ink sm:col-span-2'
+            : 'border-line bg-surface hover:border-ocean'
+        }`}
+      >
+        <span
+          aria-hidden
+          className={`flex h-10 w-10 items-center justify-center rounded-xl text-xl ${
+            urgent ? 'bg-white' : 'bg-ocean-soft'
           }`}
         >
-          {messages.length === 0 && !isSending ? (
-            <div className="mx-auto max-w-lg space-y-4 py-2">
-              <div>
-                <h2 className="text-xl font-semibold text-foam-100">{t('welcomeTitle')}</h2>
-                <p className="mt-1 text-base text-foam-300">{t('welcomeHint')}</p>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                {order.map((id) => quickActionButton(id, true))}
-              </div>
-            </div>
-          ) : (
-            messages.map((message, index) => (
-              <div key={message.id} className="space-y-3">
-                <MessageBubble
-                  message={message}
-                  question={
-                    message.role === 'assistant' ? (messages[index - 1]?.content ?? '') : ''
-                  }
-                  uiLocale={locale}
-                />
-                {message === lastMessage && message.role === 'assistant'
-                  ? placeOptions(message).map((place) => (
-                      <button
-                        key={place}
-                        type="button"
-                        disabled={isSending}
-                        onClick={() => onSend(place)}
-                        className="mr-2 min-h-11 rounded-lg border border-abyss-600 px-3 text-sm text-foam-100 hover:border-signal-teal/60 disabled:opacity-50"
-                      >
-                        {place}
-                      </button>
-                    ))
-                  : null}
-                {message === lastMessage && message.role === 'assistant' && latestTrip ? (
-                  <TripCards
-                    zones={latestTrip.zones}
-                    seaState={latestTrip.seaState}
-                    canRoute={latestTrip.canRoute}
-                    selectedPfzId={latestTrip.selectedPfzId}
-                    onShowOnMap={latestTrip.onShowOnMap}
-                    onCompare={latestTrip.onCompare}
-                    locale={locale}
-                  />
-                ) : null}
-              </div>
-            ))
-          )}
+          {ACTION_ICON[id]}
+        </span>
+        <span className="text-base font-semibold text-ink">{t(card.title)}</span>
+        <span className="text-sm text-muted">{t(card.desc)}</span>
+      </button>
+    );
+  };
 
-          {isSending ? (
-            <div className="flex justify-start" aria-live="polite">
-              <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-sm border border-abyss-700 bg-abyss-800/70 px-4 py-3.5">
-                {[0, 150, 300].map((delay) => (
-                  <span
-                    key={delay}
-                    className="h-2 w-2 animate-bounce rounded-full bg-foam-300/80"
-                    style={{ animationDelay: `${delay}ms` }}
-                  />
-                ))}
-                {progress ? (
-                  <span className="ml-1.5 text-sm text-foam-300">{t(PROGRESS_TEXT[progress])}</span>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
+  const listening = voice.status === 'listening';
 
-          {messages.length > 0 && !isSending && lastMessage?.role === 'assistant' ? (
-            <div className="space-y-2">
-              <p className="text-sm font-medium text-foam-300">{t('askNext')}</p>
-              <div className="flex flex-wrap gap-2">
-                {followUps.map((id) => quickActionButton(id, false))}
-              </div>
-            </div>
-          ) : null}
+  return (
+    <section className="flex h-full min-h-0 flex-col">
+      {collapsed ? (
+        <div className="flex shrink-0 gap-2 overflow-x-auto px-3 pt-1 pb-2 [scrollbar-width:none] lg:hidden">
+          {order.slice(0, 4).map((id) => quickActionButton(id))}
         </div>
-      }
-
-      {voice.messageKey ? (
-        <p className="shrink-0 border-t border-signal-amber/30 bg-signal-amber/10 px-4 py-2 text-sm text-signal-amber">
-          {t(voice.messageKey, { lang: chosenLabel })}
-        </p>
       ) : null}
 
-      {voice.status === 'listening' ? (
-        <p className="flex shrink-0 items-center gap-2 border-t border-signal-teal/30 bg-signal-teal/10 px-4 py-2 text-sm text-signal-teal">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-signal-teal" aria-hidden />
-          {t('voiceListeningIn', { lang: listeningLabel })}
+      <div
+        ref={scrollRef}
+        className={`min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4 ${
+          collapsed ? 'max-lg:hidden' : ''
+        }`}
+      >
+        {messages.length === 0 && !isSending ? (
+          <div className="mx-auto max-w-xl space-y-4 py-2">
+            <div>
+              <h2 className="text-2xl leading-snug font-bold text-ink">{t('welcomeHello')}</h2>
+              <p className="mt-1.5 text-base text-muted">{t('welcomeSub')}</p>
+            </div>
+            {mode === 'sea' ? (
+              <p className="rounded-xl bg-caution-soft px-3 py-2 text-sm font-medium text-caution-ink">
+                {t('wAtSeaNote')}
+              </p>
+            ) : null}
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {(mode === 'sea' ? WELCOME_SEA : WELCOME_SHORE).map(welcomeCard)}
+            </div>
+            <details className="group">
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm font-medium text-ocean">
+                {t('wMore')}
+                <span aria-hidden className="transition group-open:rotate-180">
+                  ▾
+                </span>
+              </summary>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {(['warnings', 'restricted'] as const).map((id) => quickActionButton(id))}
+              </div>
+            </details>
+          </div>
+        ) : (
+          messages.map((message, index) => (
+            <div key={message.id} className="space-y-3">
+              <MessageBubble
+                message={message}
+                question={message.role === 'assistant' ? (messages[index - 1]?.content ?? '') : ''}
+                uiLocale={locale}
+              />
+              {message === lastMessage && message.role === 'assistant' ? (
+                <div className="flex flex-wrap gap-2">
+                  {placeOptions(message).map((place) => (
+                    <button
+                      key={place}
+                      type="button"
+                      disabled={isSending}
+                      onClick={() => onSend(place)}
+                      className="min-h-11 rounded-full border border-ocean/40 bg-ocean-soft px-4 text-sm font-medium text-ocean-dark hover:border-ocean disabled:opacity-50"
+                    >
+                      <span aria-hidden>⚓ </span>
+                      {place}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {message === lastMessage && message.role === 'assistant' && latestTrip ? (
+                <TripCards
+                  zones={latestTrip.zones}
+                  seaState={latestTrip.seaState}
+                  canRoute={latestTrip.canRoute}
+                  selectedPfzId={latestTrip.selectedPfzId}
+                  onShowOnMap={latestTrip.onShowOnMap}
+                  onCompare={latestTrip.onCompare}
+                  speedKmh={latestTrip.speedKmh ?? null}
+                  locale={locale}
+                />
+              ) : null}
+            </div>
+          ))
+        )}
+
+        {isSending ? (
+          <div className="flex items-start gap-3" aria-live="polite" role="status">
+            <span
+              aria-hidden
+              className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ocean-soft"
+            >
+              <span className="h-3 w-3 animate-ping rounded-full bg-ocean/70" />
+            </span>
+            <div className="space-y-0.5">
+              <p className="text-base font-medium text-ink">
+                {t(loadingKey(lastQuestion?.content))}
+              </p>
+              {/* What the server says it is doing now; nothing is shown that it did not report. */}
+              {progress ? <p className="text-sm text-muted">{t(PROGRESS_TEXT[progress])}</p> : null}
+              {slow ? <p className="text-sm text-muted">{t('loadSlow')}</p> : null}
+            </div>
+          </div>
+        ) : null}
+
+        {messages.length > 0 && !isSending && lastMessage?.role === 'assistant' ? (
+          <div className="space-y-2 pt-1">
+            <p className="text-sm font-medium text-muted">{t('askNext')}</p>
+            <div className="flex flex-wrap gap-2">
+              {followUps.map((id) => quickActionButton(id))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {voice.messageKey ? (
+        <p className="mx-3 mb-1 shrink-0 rounded-xl bg-caution-soft px-3 py-2 text-sm text-caution-ink">
+          {t(voice.messageKey, { lang: chosenLabel })}
         </p>
       ) : null}
 
       {error ? (
         <p
           role="alert"
-          className="shrink-0 border-t border-signal-coral/30 bg-signal-coral/10 px-4 py-2 text-sm text-signal-coral"
+          className="mx-3 mb-1 shrink-0 rounded-xl bg-danger-soft px-3 py-2 text-sm font-medium text-danger-ink"
         >
           {error}
         </p>
       ) : null}
 
-      <form
-        onSubmit={handleSubmit}
-        className="shrink-0 border-t border-abyss-800 bg-abyss-900/60 px-3 py-2.5"
-      >
-        <div className="flex items-end gap-2">
+      <form onSubmit={handleSubmit} className="shrink-0 px-3 pt-1 pb-2">
+        {listening ? (
+          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-2xl border border-ocean/30 bg-ocean-soft px-3 py-2">
+            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-danger" aria-hidden />
+            <span className="min-w-0 flex-1 text-sm text-ocean-dark" role="status">
+              <span className="font-semibold">
+                {t('voiceListeningIn', { lang: listeningLabel })}
+              </span>
+              <span className="block text-xs">{t('voiceHint')}</span>
+            </span>
+            <button
+              type="button"
+              onClick={cancelVoice}
+              className="min-h-11 rounded-full px-3 text-sm font-medium text-ink hover:bg-white"
+            >
+              {t('voiceCancel')}
+            </button>
+            <button
+              type="button"
+              onClick={voice.stop}
+              className="min-h-11 rounded-full bg-ocean px-4 text-sm font-semibold text-white"
+            >
+              {t('voiceStop')}
+            </button>
+          </div>
+        ) : null}
+        <div className="flex items-end gap-1.5 rounded-3xl border border-line bg-surface p-1.5 shadow-float focus-within:border-ocean">
           <textarea
+            ref={inputRef}
             value={draft}
             onChange={(event) => setDraft(event.target.value.slice(0, MAX_MESSAGE_LENGTH))}
             onKeyDown={handleKeyDown}
+            onFocus={onComposerFocus}
             rows={1}
-            placeholder={isReady ? t('placeholder') : t('connecting')}
+            placeholder={isReady ? t('placeholderSea') : t('connecting')}
             disabled={!isReady}
             aria-label={t('ask')}
-            className="max-h-32 min-h-12 flex-1 resize-none rounded-xl border border-abyss-600 bg-abyss-950 px-3.5 py-3 text-base text-foam-100 placeholder:text-foam-300/50 focus:border-signal-teal/70 focus:ring-1 focus:ring-signal-teal/50 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+            className="max-h-36 min-h-11 flex-1 resize-none bg-transparent px-3 py-2.5 text-base text-ink placeholder:text-muted/80 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
           />
           {micSupported ? (
             <button
               type="button"
-              onClick={() => (voice.status === 'listening' ? voice.stop() : voice.start(draft))}
+              onClick={() => (listening ? voice.stop() : startVoice())}
               disabled={!isReady}
-              aria-label={voice.status === 'listening' ? t('stopListening') : t('speak')}
-              title={voice.status === 'listening' ? t('stopListening') : t('speak')}
-              className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                voice.status === 'listening'
-                  ? 'animate-pulse border-signal-coral/70 bg-signal-coral/25 text-signal-coral'
-                  : 'border-abyss-600 bg-abyss-900 text-foam-100 hover:border-signal-teal/60 hover:text-signal-teal'
+              aria-label={listening ? t('stopListening') : t('speak')}
+              aria-pressed={listening}
+              title={listening ? t('stopListening') : t('speak')}
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                listening ? 'bg-danger-ink text-white' : 'text-ink hover:bg-surface-2'
               }`}
             >
               <svg
@@ -544,21 +536,23 @@ export function ChatPanel({
           <button
             type="submit"
             disabled={!canSend}
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-signal-teal text-abyss-950 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ocean text-white transition hover:bg-ocean-dark disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted"
             aria-label={t('send')}
           >
             <svg
               viewBox="0 0 24 24"
-              className="h-6 w-6"
+              className="h-5 w-5"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2"
+              strokeWidth="2.2"
               aria-hidden
             >
-              <path d="M4 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M12 19V5M6 11l6-6 6 6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
         </div>
+        {/* Said once, here, and always in view, instead of under every answer. */}
+        <p className="mt-1.5 px-2 text-xs leading-snug text-muted">⚠ {t('safetyDisclaimer')}</p>
       </form>
     </section>
   );

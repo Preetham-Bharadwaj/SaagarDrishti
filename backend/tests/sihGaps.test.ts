@@ -140,7 +140,6 @@ describe('which zones to avoid', () => {
       id,
       rank: index + 1,
       recommended: index === 0,
-      estimatedPressure: 'low' as const,
     })),
   });
 

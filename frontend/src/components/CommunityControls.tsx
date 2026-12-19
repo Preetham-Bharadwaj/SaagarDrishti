@@ -37,14 +37,31 @@ interface CommunityControlsProps {
   locale: string;
   /** Called after anything changes what the map should show. */
   onChanged: () => void;
+  /**
+   * `panel`: large report buttons for the Community panel. `bar`: the two
+   * compact buttons used before the redesign.
+   */
+  variant?: 'bar' | 'panel';
 }
+
+/** The big buttons of the Community panel, each opening the report form preset. */
+const PANEL_REPORTS: Array<{
+  category: CommunityReportCategory | null;
+  label: UiKey;
+  icon: string;
+}> = [
+  { category: 'GOOD_CATCH', label: 'commReportCatch', icon: '🐟' },
+  { category: 'ROUGH_SEA', label: 'commReportRough', icon: '🌊' },
+  { category: 'LOCAL_HAZARD', label: 'commReportHazard', icon: '⚠️' },
+  { category: null, label: 'commOther', icon: '💬' },
+];
 
 /**
  * A plain modal: focus moves in on open, Escape closes. Portalled to <body>
  * because the chat column is a bottom sheet under the map's controls on a
  * phone, and a dialog inside it would be trapped there.
  */
-function Dialog({
+export function Dialog({
   title,
   onClose,
   children,
@@ -69,7 +86,7 @@ function Dialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[2000] flex items-end justify-center bg-abyss-950/70 p-3 sm:items-center"
+      className="fixed inset-0 z-[2000] flex items-end justify-center bg-ink/45 p-3 sm:items-center"
       onClick={onClose}
     >
       <div
@@ -79,7 +96,7 @@ function Dialog({
         aria-label={title}
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-abyss-600 bg-abyss-900 p-4 shadow-2xl outline-none"
+        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-surface p-4 shadow-2xl outline-none"
       >
         <h2 className="mb-3 text-lg font-semibold text-foam-100">{title}</h2>
         {children}
@@ -92,15 +109,18 @@ function Dialog({
 function ReportDialog({
   t,
   position,
+  initialCategory = null,
   onClose,
   onSent,
 }: {
   t: Translate;
   position: GeoPoint;
+  /** Chosen by the button that opened the dialog; still changeable here. */
+  initialCategory?: CommunityReportCategory | null;
   onClose: () => void;
   onSent: () => void;
 }) {
-  const [category, setCategory] = useState<CommunityReportCategory | null>(null);
+  const [category, setCategory] = useState<CommunityReportCategory | null>(initialCategory);
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -265,21 +285,24 @@ export function CommunityControls({
   accuracyMetres,
   locale,
   onChanged,
+  variant = 'bar',
 }: CommunityControlsProps) {
   const t = uiText(locale);
   const sharing = useLocationSharing(signedIn);
   const [dialog, setDialog] = useState<'report' | 'consent' | null>(null);
   const [notice, setNotice] = useState<UiKey | null>(null);
+  const [preset, setPreset] = useState<CommunityReportCategory | null>(null);
 
   const timeFormat = new Intl.DateTimeFormat(locale === 'en' ? 'en-IN' : `${locale}-IN`, {
     hour: '2-digit',
     minute: '2-digit',
   });
 
-  function openReport(): void {
+  function openReport(category: CommunityReportCategory | null = null): void {
     if (!signedIn) return setNotice('communityNeedsSignIn');
     if (!position) return setNotice('reportNeedsLocation');
     setNotice(null);
+    setPreset(category);
     setDialog('report');
   }
 
@@ -290,12 +313,48 @@ export function CommunityControls({
     setDialog('consent');
   }
 
+  const buttons =
+    variant === 'panel' ? (
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-2">
+          {PANEL_REPORTS.map((entry) => (
+            <button
+              key={entry.label}
+              type="button"
+              onClick={() => openReport(entry.category)}
+              className="flex min-h-20 flex-col items-start justify-center gap-1 rounded-2xl border border-line bg-surface p-3 text-left text-sm font-semibold text-ink shadow-soft hover:border-ocean"
+            >
+              <span aria-hidden className="text-2xl">
+                {entry.icon}
+              </span>
+              {t(entry.label)}
+            </button>
+          ))}
+        </div>
+        {sharing.sharing ? null : (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={false}
+            onClick={openConsent}
+            className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-line bg-surface-2 px-4 text-left text-sm font-semibold text-ink hover:border-ocean"
+          >
+            <span aria-hidden className="text-2xl">
+              📍
+            </span>
+            {t('shareLocation')}
+          </button>
+        )}
+      </div>
+    ) : null;
+
   return (
-    <div className="space-y-2 border-b border-abyss-700 px-3 py-2">
-      <div className="flex flex-wrap gap-2">
+    <div className={variant === 'panel' ? 'space-y-3' : 'space-y-2 border-b border-line px-3 py-2'}>
+      {buttons}
+      <div className="flex flex-wrap gap-2" hidden={variant === 'panel'}>
         <button
           type="button"
-          onClick={openReport}
+          onClick={() => openReport()}
           className="min-h-11 rounded-lg border border-abyss-600 bg-abyss-800 px-3 text-sm font-medium text-foam-100 hover:border-signal-teal"
         >
           <span aria-hidden>＋ </span>
@@ -358,6 +417,7 @@ export function CommunityControls({
         <ReportDialog
           t={t}
           position={position}
+          initialCategory={preset}
           onClose={() => setDialog(null)}
           onSent={() => {
             setDialog(null);

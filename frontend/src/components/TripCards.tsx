@@ -4,7 +4,8 @@ import type { GeoPoint, RiskLevel } from '@saagardrishti/shared';
 import { useState } from 'react';
 
 import { uiText, type UiKey } from '@/lib/i18n';
-import type { PressureLevel, RankedPfz } from '@/lib/pfzRanking';
+import { tripHours, type RankedPfz } from '@/lib/pfzRanking';
+import { spotTags, whyText, type SpotTag } from '@/lib/spotText';
 
 const SEA_TEXT: Record<RiskLevel, UiKey> = {
   low: 'seasCalm',
@@ -14,25 +15,23 @@ const SEA_TEXT: Record<RiskLevel, UiKey> = {
   unknown: 'seasUnknown',
 };
 
-const PRESSURE_TEXT: Record<PressureLevel, UiKey> = {
-  high: 'pressureBusy',
-  medium: 'pressureModerate',
-  low: 'pressureQuiet',
+/** Tags are told apart by a sign as well as a colour, for sunlight and colour-blind eyes. */
+const TAG_STYLE: Record<SpotTag['tone'], string> = {
+  good: 'bg-ocean text-white',
+  info: 'bg-ocean-soft text-ocean-dark',
+  warn: 'bg-caution-soft text-caution-ink',
+  bad: 'bg-danger-soft text-danger-ink',
+  neutral: 'bg-surface-2 text-muted',
+};
+const TAG_SIGN: Record<SpotTag['tone'], string> = {
+  good: '★ ',
+  info: '',
+  warn: '! ',
+  bad: '⚠ ',
+  neutral: '',
 };
 
-const WHY_TEXT: Record<RankedPfz['whyKind'], UiKey> = {
-  old: 'pfzWhyOld',
-  far: 'pfzWhyFar',
-  unchecked: 'pfzWhyUnchecked',
-  avoid: 'pfzWhyAvoid',
-  rough: 'pfzWhyRough',
-  closestQuiet: 'pfzWhyClosestQuiet',
-  bestBalance: 'pfzWhyBestBalance',
-  quieterAlt: 'pfzWhyQuieterAlt',
-  alternative: 'pfzWhyAlternative',
-};
-
-/** Cards shown by default; the rest are one tap away under "Compare". */
+/** Cards shown by default; the rest are one tap away. */
 const SHOWN = 3;
 
 function formatDate(iso: string, locale: string): string {
@@ -41,6 +40,8 @@ function formatDate(iso: string, locale: string): string {
     ? iso
     : date.toLocaleDateString(`${locale}-IN`, { day: 'numeric', month: 'short', year: 'numeric' });
 }
+
+const hoursText = (hours: number) => (hours < 10 ? hours.toFixed(1) : hours.toFixed(0));
 
 interface TripCardsProps {
   zones: RankedPfz[];
@@ -51,17 +52,18 @@ interface TripCardsProps {
   onShowOnMap: (advisoryId: string, point: GeoPoint) => void;
   onCompare: () => void;
   locale?: string;
+  /** The boat speed the user set in the route planner, if they did. */
+  speedKmh?: number | null;
 }
 
 /**
- * The fishing zones an answer named, as simple cards.
+ * The fishing spots an answer named, as compact cards.
  *
- * Every field comes from the answer's own data: INCOIS geometry and date, the
- * PostGIS geofence warning, the forecast read at the zone itself, the answer's
- * hazard reading, and the shared
- * ranking (distance + freshness), whose crowding figure is labelled as an
- * estimate. Fields the backend does not provide are not shown — except
- * community reports, which say plainly that they are not available yet.
+ * Numbering, distance, "nearest", "lower waves" and the reason line all come
+ * from the shared `rankPfz` through `spotText`, the same source the chat
+ * sentence and the map labels use, so the three can never disagree. Nothing
+ * here says a spot is quieter: crowding is known only from community
+ * reports, and says so when there are none.
  */
 export function TripCards({
   zones,
@@ -71,117 +73,151 @@ export function TripCards({
   onShowOnMap,
   onCompare,
   locale = 'en',
+  speedKmh = null,
 }: TripCardsProps) {
   const t = uiText(locale);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [comparing, setComparing] = useState(false);
 
   if (zones.length === 0) {
     return null;
   }
 
   const visible = showAll ? zones : zones.slice(0, SHOWN);
+  const hidden = zones.length - visible.length;
 
   return (
-    <section className="space-y-2" aria-label={t('tripTitle')}>
-      <h3 className="text-sm font-semibold text-foam-100">{t('tripTitle')}</h3>
+    <section className="space-y-2" aria-label={t('spotsHeading')}>
+      <h3 className="text-sm font-semibold text-ink">{t('spotsHeading')}</h3>
       <ul className="space-y-2">
         {visible.map((zone) => {
           const id = zone.advisory.id;
           const expanded = expandedId === id;
           const selected = selectedPfzId === id;
-          const distance =
-            zone.distanceKm === null
-              ? t('distanceUnknown')
-              : t('distanceAway', { d: zone.distanceKm.toFixed(0) });
           const { conditions } = zone.advisory;
-          const why = t(WHY_TEXT[zone.whyKind], {
-            d: distance,
-            w: zone.advisory.geofenceWarning ?? '',
-          });
+          const trip =
+            zone.distanceKm === null ? null : tripHours(zone.distanceKm, speedKmh ?? undefined);
 
           return (
             <li
               key={id}
-              className={`rounded-xl border p-3 ${
-                selected
-                  ? 'border-signal-teal/70 bg-signal-teal/10'
-                  : 'border-abyss-700 bg-abyss-900/70'
+              className={`rounded-2xl border bg-surface p-3.5 shadow-soft transition-colors ${
+                selected ? 'border-ocean ring-2 ring-ocean/25' : 'border-line'
               }`}
             >
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-base font-semibold text-foam-100">
-                  {t('routeZoneWord')} {zone.rank}
+              <div className="flex items-start gap-3">
+                <span
+                  aria-hidden
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base font-bold ${
+                    zone.recommended ? 'bg-ocean text-white' : 'bg-ocean-soft text-ocean-dark'
+                  }`}
+                >
+                  {zone.rank}
                 </span>
-                {zone.recommended ? (
-                  <span className="rounded-full bg-signal-lime px-2 py-0.5 text-xs font-semibold text-abyss-950">
-                    {t('pfzRecommended')}
-                  </span>
-                ) : null}
-                {zone.usable ? null : (
-                  <span className="rounded-full bg-signal-amber px-2 py-0.5 text-xs font-semibold text-abyss-950">
-                    {t('pfzOldBadge')}
-                  </span>
-                )}
-                {zone.advisory.geofenceWarning ? (
-                  <span className="rounded-full bg-signal-coral px-2 py-0.5 text-xs font-semibold text-abyss-950">
-                    {t('pfzAvoidBadge')}
-                  </span>
-                ) : null}
-                <span className="ml-auto text-sm font-medium text-foam-100">{distance}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                    <span className="text-base font-semibold text-ink">
+                      {t('spotTitle', { n: zone.rank })}
+                    </span>
+                    {zone.distanceKm !== null ? (
+                      <span className="text-base font-semibold text-ink">
+                        {zone.distanceKm.toFixed(0)} km
+                      </span>
+                    ) : (
+                      <span className="text-sm text-muted">{t('distanceUnknown')}</span>
+                    )}
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {spotTags(zone).map((tag) => (
+                      <span
+                        key={tag.key}
+                        className={`rounded-full px-2 py-0.5 text-xs font-semibold ${TAG_STYLE[tag.tone]}`}
+                      >
+                        {TAG_SIGN[tag.tone]}
+                        {t(tag.key)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </div>
 
-              <p className="mt-1 text-sm text-foam-300">{why}</p>
-              {conditions?.maxWaveHeightM != null && conditions.maxWindKmh != null ? (
-                <p className="mt-1 text-sm text-foam-300">
-                  {t('tripZoneSea', {
-                    w: conditions.maxWaveHeightM.toFixed(1),
-                    k: conditions.maxWindKmh.toFixed(0),
-                  })}
-                </p>
-              ) : null}
+              <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink">
+                {conditions?.maxWaveHeightM != null ? (
+                  <span>🌊 {t('spotWaves', { w: conditions.maxWaveHeightM.toFixed(1) })}</span>
+                ) : null}
+                {conditions?.maxWindKmh != null ? (
+                  <span>💨 {t('spotWind', { k: conditions.maxWindKmh.toFixed(0) })}</span>
+                ) : null}
+                {conditions?.maxWaveHeightM == null && conditions?.maxWindKmh == null ? (
+                  <span className="text-caution-ink">{t('spotSeaUnread')}</span>
+                ) : zone.check === 'partial' ? (
+                  <span className="text-caution-ink">{t('spotWarningsUnread')}</span>
+                ) : null}
+              </div>
+              <p className="mt-1 text-sm text-muted">{whyText(zone, t)}</p>
               {/* The authority's own words, so quoted rather than translated. */}
               {conditions?.officialWarning ? (
-                <p className="mt-1 text-sm text-signal-coral">⚠ {conditions.officialWarning}</p>
+                <p className="mt-1 text-sm font-medium text-danger-ink">
+                  ⚠ {conditions.officialWarning}
+                </p>
               ) : null}
 
               {expanded ? (
-                <dl className="mt-2 space-y-1 border-t border-abyss-700 pt-2 text-sm text-foam-300">
+                <dl className="mt-2.5 space-y-1.5 rounded-xl bg-surface-2 p-3 text-sm text-ink">
+                  {trip ? (
+                    <div>
+                      <dd className="font-medium">
+                        {t('spotTrip', {
+                          h: hoursText(trip.outHours),
+                          r: hoursText(trip.roundTripHours),
+                          s: trip.speedKmh,
+                        })}
+                      </dd>
+                      <dd className="text-muted">
+                        {trip.assumed ? t('spotTripAssumed') : t('spotTripOwn')}
+                      </dd>
+                    </div>
+                  ) : null}
                   <div>
                     <dd>
                       {zone.advisory.advisoryDate
                         ? t('tripAdvisory', { d: formatDate(zone.advisory.advisoryDate, locale) })
                         : t('tripAdvisoryUndated')}
                     </dd>
-                    {zone.usable && !zone.advisory.validTo ? <dd>{t('pfzNoEndDate')}</dd> : null}
+                    {zone.usable && !zone.advisory.validTo ? (
+                      <dd className="text-muted">{t('pfzNoEndDate')}</dd>
+                    ) : null}
                   </div>
                   {seaState && seaState !== 'unknown' ? (
                     <div className="flex gap-1.5">
                       <dt>{t('tripSeaState')}:</dt>
-                      <dd className="font-medium text-foam-100">{t(SEA_TEXT[seaState])}</dd>
+                      <dd className="font-medium">{t(SEA_TEXT[seaState])}</dd>
                     </div>
                   ) : null}
                   <div>
-                    <dd>{t(PRESSURE_TEXT[zone.pressure.level])}</dd>
+                    <dd className="text-muted">{t('spotsCrowdUnknown')}</dd>
                   </div>
                   {zone.advisory.geofenceWarning ? (
                     <div>
-                      <dd className="text-signal-coral">⚠ {zone.advisory.geofenceWarning}</dd>
+                      <dd className="text-danger-ink">⚠ {zone.advisory.geofenceWarning}</dd>
                     </div>
                   ) : null}
                   <div>
-                    <dd>{canRoute ? t('tripRouteReady') : t('tripRouteNeedsLocation')}</dd>
+                    <dd className="text-muted">
+                      {canRoute ? t('tripRouteReady') : t('tripRouteNeedsLocation')}
+                    </dd>
                   </div>
                 </dl>
               ) : null}
 
-              <div className="mt-2 flex flex-wrap gap-2">
+              <div className="mt-2.5 flex flex-wrap gap-2">
                 <button
                   type="button"
                   // An old advisory is kept for reference, never as somewhere to go.
                   hidden={!zone.usable}
                   onClick={() => onShowOnMap(id, zone.point)}
-                  className="min-h-11 rounded-lg bg-signal-teal px-3 text-sm font-semibold text-abyss-950 hover:brightness-110"
+                  className="min-h-11 rounded-full bg-ocean px-4 text-sm font-semibold text-white hover:bg-ocean-dark"
                 >
                   {t('tripShowOnMap')}
                 </button>
@@ -189,7 +225,7 @@ export function TripCards({
                   type="button"
                   onClick={() => setExpandedId(expanded ? null : id)}
                   aria-expanded={expanded}
-                  className="min-h-11 rounded-lg border border-abyss-600 px-3 text-sm text-foam-100 hover:border-signal-teal/60"
+                  className="min-h-11 rounded-full border border-line px-4 text-sm font-medium text-ink hover:border-ocean hover:text-ocean"
                 >
                   {expanded ? t('tripHideDetails') : t('tripDetails')}
                 </button>
@@ -198,17 +234,63 @@ export function TripCards({
           );
         })}
       </ul>
-      {zones.length > 1 ? (
-        <button
-          type="button"
-          onClick={() => {
-            setShowAll(true);
-            onCompare();
-          }}
-          className="min-h-11 w-full rounded-lg border border-abyss-600 px-3 text-sm text-foam-100 hover:border-signal-teal/60"
-        >
-          {t('tripCompare')}
-        </button>
+
+      <div className="flex flex-wrap gap-2">
+        {hidden > 0 ? (
+          <button
+            type="button"
+            onClick={() => setShowAll(true)}
+            className="min-h-11 rounded-full border border-line px-4 text-sm font-medium text-ink hover:border-ocean"
+          >
+            {t('spotsMore', { n: hidden })}
+          </button>
+        ) : null}
+        {zones.length > 1 ? (
+          <button
+            type="button"
+            aria-expanded={comparing}
+            onClick={() => {
+              setComparing(!comparing);
+              if (!comparing) onCompare();
+            }}
+            className="min-h-11 rounded-full border border-line px-4 text-sm font-medium text-ink hover:border-ocean"
+          >
+            {comparing ? t('spotsCompareClose') : t('spotsCompare')}
+          </button>
+        ) : null}
+      </div>
+
+      {comparing ? (
+        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+          <table className="w-full text-left text-sm text-ink">
+            <thead className="bg-surface-2 text-xs font-semibold text-muted">
+              <tr>
+                <th className="px-3 py-2">{t('cmpSpot')}</th>
+                <th className="px-3 py-2">km</th>
+                <th className="px-3 py-2">{t('cmpWaves')}</th>
+                <th className="px-3 py-2">{t('cmpWind')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {zones.map((zone) => (
+                <tr key={zone.advisory.id} className="border-t border-line">
+                  <td className="px-3 py-2 font-semibold">
+                    {zone.rank}
+                    {zone.recommended ? ' ★' : ''}
+                    {zone.usable ? '' : ` (${t('pfzOldBadge')})`}
+                  </td>
+                  <td className="px-3 py-2">{zone.distanceKm?.toFixed(0) ?? '—'}</td>
+                  <td className="px-3 py-2">
+                    {zone.advisory.conditions?.maxWaveHeightM?.toFixed(1) ?? '—'} m
+                  </td>
+                  <td className="px-3 py-2">
+                    {zone.advisory.conditions?.maxWindKmh?.toFixed(0) ?? '—'} km/h
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : null}
     </section>
   );

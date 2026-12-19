@@ -21,13 +21,25 @@ import {
 } from '@saagardrishti/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import {
+  activeNav,
+  BottomNav,
+  PanelTabs,
+  SheetHandle,
+  type NavTarget,
+  type Panel,
+  type SheetState,
+} from '@/components/AppShell';
 import { ChatPanel, type LatestTrip } from '@/components/ChatPanel';
-import { CommunityControls } from '@/components/CommunityControls';
+import { CommunityPanel } from '@/components/CommunityPanel';
 import { EmergencyBanner } from '@/components/EmergencyBanner';
 import { Header } from '@/components/Header';
+import { LocationDialog, placeLabel } from '@/components/LocationDialog';
+import { SafetyPanel } from '@/components/SafetyPanel';
+import { SeaStatus, SevereAlert, seaState } from '@/components/SeaStatus';
 import { MapPanel } from '@/components/MapPanel';
 import { DEFAULT_VISIBLE_LAYERS, MAP_LAYERS, type MapLayerId } from '@/components/mapLayers';
-import { alertFeedState, SafetyAlerts, type AlertFeedStatus } from '@/components/SafetyAlerts';
+import { alertFeedState, type AlertFeedStatus } from '@/components/SafetyAlerts';
 import { spokenAlert } from '@/components/SafetyWatchPanel';
 import type { ConnectionState } from '@/components/StatusBadge';
 import * as api from '@/lib/api';
@@ -47,6 +59,14 @@ type HealthWithLanguage = HealthResponse & {
 
 /** Marks a lost connection, which is said in the reader's own language. */
 const NO_CONNECTION = 'NETWORK_ERROR';
+/** How often warnings that could not be read, or are old, are asked for again. */
+const ALERT_RETRY_MS = 30_000;
+
+/** True when an answer is for a named place, or the port nearest an inland user. */
+function isElsewhere(metadata: AssistantMetadata | null | undefined): boolean {
+  const source = metadata?.understanding?.place.source;
+  return source === 'named' || source === 'nearest_port';
+}
 
 function describeError(error: unknown): string {
   if (error instanceof api.ApiRequestError && error.code === NO_CONNECTION) return NO_CONNECTION;
@@ -85,6 +105,9 @@ export default function HomePage() {
   const [features, setFeatures] = useState<CoastalFeature[]>([]);
   const [zones, setZones] = useState<api.ZoneGeometry[]>([]);
   const [alerts, setAlerts] = useState<MarineAlert[]>([]);
+  // Whether `alerts` was read for the user's place or is the all-India feed.
+  // Only the first may say anything about the sea here.
+  const [alertsNear, setAlertsNear] = useState(false);
   const [locale, setLocale] = useState('en');
   // Text handed back to the composer when a send failed, so it is not lost.
   const [failedDraft, setFailedDraft] = useState<string | null>(null);
@@ -99,13 +122,21 @@ export default function HomePage() {
 
   const [visibleLayers, setVisibleLayers] = useState<MapLayerId[]>(DEFAULT_VISIBLE_LAYERS);
   // Mobile is map-first: the chat is a bottom sheet, folded until it is used.
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheet, setSheet] = useState<SheetState>('collapsed');
+  // What the left column (desktop) or the sheet (phone) shows.
+  const [panel, setPanel] = useState<Panel>('ask');
+  const [locationOpen, setLocationOpen] = useState(false);
+  const setSheetOpen = useCallback((open: boolean) => {
+    setSheet((current) => (open ? (current === 'collapsed' ? 'half' : current) : 'collapsed'));
+  }, []);
   const [bootAttempt, setBootAttempt] = useState(0);
   // "unavailable" must never read as "no warnings": the feed was not read.
   const [alertStatus, setAlertStatus] = useState<AlertFeedStatus>('loading');
   const [alertsCheckedAt, setAlertsCheckedAt] = useState<string | null>(null);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [alertAttempt, setAlertAttempt] = useState(0);
+  // Set just before a recheck nobody asked for, which must not blink.
+  const quietRecheckRef = useRef(false);
 
   // Interactive map: PFZ fetched directly (not via chat), plus tap-to-route state.
   const [directPfz, setDirectPfz] = useState<PfzAdvisory[]>([]);
@@ -230,18 +261,23 @@ export default function HomePage() {
     const controller = new AbortController();
     // A boat under way re-reads this every kilometre: keep showing the last
     // answer meanwhile instead of blinking.
-    if (!watchingRef.current) setAlertStatus('loading');
+    const quiet = quietRecheckRef.current;
+    quietRecheckRef.current = false;
+    if (!watchingRef.current && !quiet) setAlertStatus('loading');
     void (async () => {
       try {
         const result = position
           ? await api.listAlertsNear(position, 250, controller.signal)
           : await api.listAlerts(controller.signal);
         setAlerts(result.alerts);
+        setAlertsNear(position !== null);
         setAlertsCheckedAt(result.feed.checkedAt);
         setAlertStatus(alertFeedState(result.feed, result.alerts.length));
       } catch (error) {
-        if (!isAbort(error)) {
+        // A failed recheck leaves what is shown, already marked old or unread.
+        if (!isAbort(error) && !quiet) {
           setAlerts([]);
+          setAlertsNear(false);
           setAlertStatus('unavailable');
         }
       }
@@ -255,6 +291,18 @@ export default function HomePage() {
     window.addEventListener('online', retry);
     return () => window.removeEventListener('online', retry);
   }, []);
+
+  // The server reads the official feed shortly after it starts, so an early
+  // "could not be loaded" or "old" is asked again until it has been read.
+  useEffect(() => {
+    if (alertStatus !== 'unavailable' && alertStatus !== 'stale') return;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      quietRecheckRef.current = true;
+      setAlertAttempt((attempt) => attempt + 1);
+    }, ALERT_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [alertStatus]);
 
   // Fetch PFZ advisories directly so the map has tappable zones before any chat.
   useEffect(() => {
@@ -292,10 +340,7 @@ export default function HomePage() {
   const resolvedFocus = latestMetadata?.layers?.focus ?? null;
   // "Is it safe near Kochi?" asked in Mangaluru: show Kochi, but keep the
   // user's own marker, distances and routes where the user really is.
-  const viewPoint =
-    position !== null && latestMetadata?.understanding?.place.source === 'named'
-      ? resolvedFocus
-      : null;
+  const viewPoint = position !== null && isElsewhere(latestMetadata) ? resolvedFocus : null;
   const effectiveOrigin = position ?? resolvedFocus;
   // A harbour picked from the list is stated, not measured: drawn like an
   // assumed position, with the harbour's name.
@@ -412,8 +457,9 @@ export default function HomePage() {
 
   // Honest accessibility ranking + modelled crowd pressure (see lib/pfzRanking).
   const rankedPfz = useMemo(
-    () => rankPfz(pfz, effectiveOrigin, features),
-    [pfz, effectiveOrigin, features],
+    // From where the answer is for, so "zone 1" is the same zone in both.
+    () => rankPfz(pfz, fieldCentre, features),
+    [pfz, fieldCentre, features],
   );
 
   const planner = useRoutePlanner({
@@ -440,7 +486,7 @@ export default function HomePage() {
     // On a phone, fold the sheet so the map and the cards are seen.
     setSheetOpen(false);
     toShore();
-  }, [showRouteLayer, toShore]);
+  }, [showRouteLayer, toShore, setSheetOpen]);
 
   // Google-Maps-style auto-routing: as soon as a chat answer resolves a
   // position (GPS or a named place) AND names fishing zones, draw a route to
@@ -462,7 +508,7 @@ export default function HomePage() {
     const focus = metadata?.layers?.focus ?? null;
     const selectedId = metadata?.map?.selectedPfzId ?? null;
     const ownRoute = metadata?.layers?.routeAssessment ?? null;
-    const elsewhere = position !== null && metadata?.understanding?.place.source === 'named';
+    const elsewhere = position !== null && isElsewhere(metadata);
     if (ownRoute) {
       adopt(ownRoute);
       setSelectedPfzId(selectedId);
@@ -559,6 +605,7 @@ export default function HomePage() {
         return;
       }
       setSheetOpen(true);
+      setPanel('ask');
       setChatError(null);
       // Before anything is sent: help must not wait for an answer or a network.
       if (soundsLikeEmergency(content)) setEmergency(true);
@@ -664,6 +711,7 @@ export default function HomePage() {
       selectedPfzId,
       session,
       speedKmh,
+      setSheetOpen,
     ],
   );
 
@@ -705,16 +753,21 @@ export default function HomePage() {
 
   // Trip cards for the newest answer's own fishing zones.
   const answerRanked = useMemo(
-    () => rankPfz(answerPfz ?? [], effectiveOrigin, features),
-    [answerPfz, effectiveOrigin, features],
+    () => rankPfz(answerPfz ?? [], fieldCentre, features),
+    [answerPfz, fieldCentre, features],
   );
+  // Someone told to stay ashore is not shown where to go, unless they asked.
+  const staysAshore =
+    (latestMetadata?.risk?.level === 'high' || latestMetadata?.risk?.level === 'severe') &&
+    latestMetadata.understanding?.primary === 'CHECK_FISHING_CONDITIONS';
   const latestTrip: LatestTrip | null =
-    answerRanked.length > 0
+    answerRanked.length > 0 && !staysAshore
       ? {
           zones: answerRanked,
           seaState: latestMetadata?.risk?.level ?? null,
           canRoute: effectiveOrigin !== null,
           selectedPfzId,
+          speedKmh,
           onShowOnMap: (advisoryId, point) => {
             setVisibleLayers((previous) => [
               ...new Set([...previous, 'pfz' as const, 'route' as const]),
@@ -750,24 +803,95 @@ export default function HomePage() {
   const languageDisabled =
     health?.language && !health.language.enabled ? health.language.note : null;
 
+  // The sea in a few words, from readings already made by code.
+  const placedAlerts = position && alertsNear ? alerts : [];
+  const nearbyAlerts = answerAlerts.length > 0 ? answerAlerts : placedAlerts;
+  const sea = seaState({
+    risk: latestMetadata?.risk ?? null,
+    feed: alertStatus,
+    nearbyAlerts,
+    watchAlerts: watchedAlerts,
+    checking: isSending,
+  });
+  const severeAlerts = nearbyAlerts.filter(
+    (alert) => alert.severity === 'severe' || alert.severity === 'extreme',
+  );
+  const severeCount = new Set(severeAlerts.map((alert) => alert.headline)).size;
+  const warningCount = watchedAlerts
+    ? watchedAlerts.length
+    : alertStatus === 'ok' || (alertStatus !== 'loading' && groupedWarnings > 0)
+      ? groupedWarnings
+      : null;
+  const hasOfficialBoundary = zones.some(
+    (zone) => zone.official && zone.kind === 'international_boundary',
+  );
+  const watchControls = {
+    watch,
+    manualLabel: geolocation.manualLabel,
+    accuracyMetres: geolocation.live?.accuracyM ?? null,
+    locationProblem: geolocation.watchProblem
+      ? LOCATION_PROBLEM_TEXT[geolocation.watchProblem]
+      : null,
+    speaking: speakWarnings,
+    onSpeakingChange: handleSpeakingChange,
+    onAskWhy: () => handleSend(WHY_WARNED_QUERY),
+    onReturnToShore: handleReturnToShore,
+  };
+
+  const place = placeLabel(
+    t,
+    geolocation.status,
+    geolocation.manualLabel,
+    position !== null,
+    features,
+  );
+
+  const openPanel = (next: Panel): void => {
+    setPanel(next);
+    setSheet((current) => (current === 'collapsed' ? 'half' : current));
+    if (next === 'community') {
+      setVisibleLayers((previous) => [...new Set([...previous, 'community' as const])]);
+    }
+  };
+  const handleNav = (target: NavTarget): void => {
+    if (target === 'map') setSheet('collapsed');
+    else openPanel(target);
+  };
+
+  const sheetHeight =
+    sheet === 'full' ? 'max-lg:h-[calc(100%-2.5rem)]' : sheet === 'half' ? 'max-lg:h-[55%]' : '';
+
   return (
-    <div className="flex h-dvh flex-col overflow-hidden">
+    <div className="flex h-dvh flex-col overflow-hidden bg-page">
       <Header
         locale={locale}
         onLocaleChange={handleLocaleChange}
         languageDisabledReason={languageDisabled}
         locationStatus={geolocation.status}
-        onRequestLocation={geolocation.requestPosition}
-        warningCount={
-          watchedAlerts
-            ? watchedAlerts.length
-            : alertStatus === 'ok' || (alertStatus !== 'loading' && groupedWarnings > 0)
-              ? groupedWarnings
-              : null
-        }
+        locationLabel={place.long}
+        locationShort={place.short}
+        onOpenLocation={() => setLocationOpen(true)}
+        warningCount={warningCount}
         warningCritical={warningCritical}
-        onOpenWarnings={() => setAlertsOpen((open) => !open)}
+        onOpenWarnings={() => openPanel('safety')}
       />
+      {locationOpen ? (
+        <LocationDialog
+          locale={locale}
+          harbours={features}
+          status={geolocation.status}
+          problem={geolocation.problem}
+          located={position !== null}
+          lowAccuracy={geolocation.lowAccuracy}
+          accuracyMetres={geolocation.accuracyMetres}
+          mode={tripMode.mode}
+          onModeChange={tripMode.setMode}
+          onUseGps={geolocation.requestPosition}
+          onChoose={handleChooseHarbour}
+          onClear={geolocation.clearPosition}
+          onClose={() => setLocationOpen(false)}
+        />
+      ) : null}
 
       {emergency ? (
         <EmergencyBanner position={recentFix} locale={locale} onClose={() => setEmergency(false)} />
@@ -777,109 +901,136 @@ export default function HomePage() {
         <div
           role="alert"
           title={`API: ${api.API_BASE_URL}`}
-          className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-signal-coral/40 bg-signal-coral/15 px-4 py-2.5 text-sm text-signal-coral"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-3 bg-danger-soft px-4 py-2 text-sm font-medium text-danger-ink"
         >
           <span>{t('offlineNotice')}</span>
           <button
             type="button"
             onClick={() => setBootAttempt((attempt) => attempt + 1)}
-            className="min-h-11 rounded-lg border border-signal-coral/60 px-3 text-sm font-medium transition hover:bg-signal-coral/20"
+            className="min-h-11 rounded-full border border-danger-ink/50 px-4 text-sm font-semibold hover:bg-white"
           >
             {t('tryAgain')}
           </button>
         </div>
       ) : null}
 
-      <SafetyAlerts
-        alerts={mapAlerts}
-        // Warnings from an answer say nothing about what the feed left out.
-        status={
-          answerAlerts.length > 0 && (alertStatus === 'loading' || alertStatus === 'unavailable')
-            ? 'ok'
-            : alertStatus
-        }
-        checkedAt={alertsCheckedAt}
-        open={alertsOpen}
-        onOpenChange={setAlertsOpen}
-        onRetry={() => setAlertAttempt((attempt) => attempt + 1)}
-        locale={locale}
-        controls={{
-          watch,
-          manualLabel: geolocation.manualLabel,
-          accuracyMetres: geolocation.live?.accuracyM ?? null,
-          locationProblem: geolocation.watchProblem
-            ? LOCATION_PROBLEM_TEXT[geolocation.watchProblem]
-            : null,
-          speaking: speakWarnings,
-          onSpeakingChange: handleSpeakingChange,
-          onAskWhy: () => handleSend(WHY_WARNED_QUERY),
-          onReturnToShore: handleReturnToShore,
-        }}
-      />
+      {severeAlerts[0] ? (
+        <SevereAlert
+          alert={severeAlerts[0]}
+          count={severeCount}
+          locale={locale}
+          onMore={() => openPanel('safety')}
+        />
+      ) : null}
 
       {/*
-        Desktop: ~35% conversation, ~65% map. Mobile: map first, with the
-        conversation as a bottom sheet that unfolds when used.
+        Desktop: ~40% conversation, ~60% map. Phone: the map first, with the
+        conversation (or Community, or Safety) as a sheet that is folded,
+        half or full, and a bottom bar to move between them.
       */}
-      <main className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]">
-        <div
-          className={`order-2 flex min-h-0 flex-col rounded-t-2xl border-t border-abyss-700 bg-abyss-950 shadow-[0_-8px_24px_rgb(0_0_0/0.35)] lg:order-1 lg:h-auto lg:rounded-none lg:border-t-0 lg:border-r lg:shadow-none ${
-            sheetOpen ? 'h-[72%]' : 'shrink-0'
+      <main className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(380px,40fr)_minmax(0,60fr)]">
+        <aside
+          className={`relative z-[1500] order-2 flex min-h-0 flex-col rounded-t-3xl bg-page shadow-[0_-10px_30px_rgb(18_62_80/0.16)] max-lg:-mt-5 lg:order-1 lg:rounded-none lg:border-r lg:border-line lg:shadow-none ${sheetHeight} ${
+            sheet === 'collapsed' ? 'max-lg:shrink-0' : ''
           }`}
         >
-          <button
-            type="button"
-            onClick={() => setSheetOpen((open) => !open)}
-            aria-expanded={sheetOpen}
-            className="flex min-h-11 shrink-0 flex-col items-center justify-center gap-1 text-sm font-medium text-foam-300 lg:hidden"
+          <SheetHandle locale={locale} sheet={sheet} onChange={setSheet} />
+          <div className="flex shrink-0 flex-col gap-2 px-3 pb-1 lg:px-4 lg:pt-3">
+            <PanelTabs
+              locale={locale}
+              panel={panel}
+              onSelect={openPanel}
+              safetyBadge={warningCount}
+            />
+            <SeaStatus
+              state={sea}
+              locale={locale}
+              watching={watch.running}
+              onAsk={() => handleSend('Is it safe to go fishing today?')}
+              onOpenSafety={() => openPanel('safety')}
+            />
+          </div>
+
+          <div
+            className={`min-h-0 flex-1 ${
+              // Folded on a phone, the composer is always there to ask with.
+              panel === 'ask' ? '' : sheet === 'collapsed' ? 'lg:hidden' : 'hidden'
+            }`}
           >
-            <span className="h-1.5 w-10 rounded-full bg-abyss-600" aria-hidden />
-            {sheetOpen ? t('sheetClose') : t('sheetOpen')}
-          </button>
-          <div className="min-h-0 flex-1">
             <ChatPanel
               messages={messages}
               isSending={isSending}
               progress={progress}
               isReady={isReady}
-              error={chatError === NO_CONNECTION ? t('offlineNotice') : chatError}
+              error={
+                chatError === NO_CONNECTION
+                  ? // The banner above already says it.
+                    connection === 'offline'
+                    ? null
+                    : t('offlineNotice')
+                  : chatError
+              }
               onSend={handleSend}
               onReturnToShore={handleReturnToShore}
               location={position}
-              locationStatus={geolocation.status}
-              locationProblem={geolocation.problem}
-              lowAccuracy={geolocation.lowAccuracy}
-              accuracyMetres={geolocation.accuracyMetres}
-              manualLabel={geolocation.manualLabel}
-              onRequestLocation={geolocation.requestPosition}
-              onClearLocation={geolocation.clearPosition}
-              harbours={features}
-              onChooseHarbour={handleChooseHarbour}
               mode={tripMode.mode}
-              onModeChange={tripMode.setMode}
               latestTrip={latestTrip}
-              collapsed={!sheetOpen}
+              collapsed={sheet === 'collapsed'}
               locale={locale}
               restoreDraft={failedDraft}
               onDraftRestored={() => setFailedDraft(null)}
-              communitySlot={
-                <CommunityControls
-                  signedIn={user !== null}
-                  position={position}
-                  hasGps={geolocation.status === 'granted'}
-                  accuracyMetres={geolocation.accuracyMetres}
-                  locale={locale}
-                  onChanged={() => {
-                    setVisibleLayers((previous) => [
-                      ...new Set([...previous, 'community' as const]),
-                    ]);
-                    refreshCommunity();
-                  }}
-                />
-              }
+              onComposerFocus={() => {
+                if (window.matchMedia('(max-width: 1023px)').matches) setSheet('full');
+              }}
             />
           </div>
-        </div>
+          {/* Mounted while hidden, so what they read is ready when opened. */}
+          <div
+            className={`min-h-0 flex-1 overflow-y-auto px-4 py-3 ${
+              panel === 'community' && sheet !== 'collapsed' ? '' : 'hidden'
+            } ${panel === 'community' ? 'lg:block' : ''}`}
+          >
+            <CommunityPanel
+              locale={locale}
+              community={community}
+              failed={communityFailed}
+              hasPlace={effectiveOrigin !== null}
+              signedIn={user !== null}
+              position={position}
+              hasGps={geolocation.status === 'granted'}
+              accuracyMetres={geolocation.accuracyMetres}
+              onChanged={() => {
+                setVisibleLayers((previous) => [...new Set([...previous, 'community' as const])]);
+                refreshCommunity();
+              }}
+              onWithdrawReport={handleWithdrawReport}
+            />
+          </div>
+          <div
+            className={`min-h-0 flex-1 overflow-y-auto px-4 py-3 ${
+              panel === 'safety' && sheet !== 'collapsed' ? '' : 'hidden'
+            } ${panel === 'safety' ? 'lg:block' : ''}`}
+          >
+            <SafetyPanel
+              locale={locale}
+              alerts={mapAlerts}
+              // Warnings from an answer say nothing about what the feed left out.
+              status={
+                answerAlerts.length > 0 &&
+                (alertStatus === 'loading' || alertStatus === 'unavailable')
+                  ? 'ok'
+                  : alertStatus
+              }
+              checkedAt={alertsCheckedAt}
+              watchOpen={alertsOpen}
+              onWatchOpenChange={setAlertsOpen}
+              onRetry={() => setAlertAttempt((attempt) => attempt + 1)}
+              controls={watchControls}
+              hasOfficialBoundary={hasOfficialBoundary}
+              onEmergency={() => setEmergency(true)}
+            />
+          </div>
+        </aside>
 
         <div className="order-1 min-h-0 flex-1 lg:order-2">
           <MapPanel
@@ -905,7 +1056,10 @@ export default function HomePage() {
             planner={planner}
             onNextBest={handleNextBest}
             watching={watch.running}
-            onOpenWatch={() => setAlertsOpen(true)}
+            onOpenWatch={() => {
+              setAlertsOpen(true);
+              openPanel('safety');
+            }}
             visibleLayers={visibleLayers}
             onToggleLayer={toggleLayer}
             isLoading={isLoadingLayers}
@@ -917,6 +1071,12 @@ export default function HomePage() {
           />
         </div>
       </main>
+      <BottomNav
+        locale={locale}
+        active={activeNav(panel, sheet)}
+        onSelect={handleNav}
+        safetyBadge={warningCount}
+      />
     </div>
   );
 }

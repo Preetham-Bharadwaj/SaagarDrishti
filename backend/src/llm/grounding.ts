@@ -75,20 +75,25 @@ const ALL_CLEAR = [
   /\bno (danger|risk|threat|need to worry|warnings?)\b/i,
   /\b(without (any )?(worry|fear|risk)|don't worry|do not worry|all clear|good to go|go ahead)\b/i,
   /\byou (can|may|could) (now )?(go|sail|fish|head|set out|leave)\b/i,
-  /\b(calm|perfect|ideal)\b/i,
+  /\b(perfect|ideal)\b/i,
   /\bguarantee/i,
   // Hindi and Marathi share a script and much of the wording.
   /(?<!अ)(?<!नहीं )सुरक्षित(?!\S*\s*(नहीं|न |नाही|नसे))/,
-  /चिंता (न करें|मत|की (कोई )?(बात|ज़रूरत) नहीं|करू नका)|बेफ़?िक्र|कोई ख़?तरा नहीं|धोका नाही|शांत/,
+  /चिंता (न करें|मत|की (कोई )?(बात|ज़रूरत) नहीं|करू नका)|बेफ़?िक्र|कोई ख़?तरा नहीं|धोका नाही/,
   /(?<!नहीं )(?<!न )जा सकते|जाऊ शकता/,
-  /(?<!অ)নিরাপদ(?!\S*\s*(নয়|না))|কোনো (বিপদ|ঝুঁকি|ভয়) নেই|চিন্তা (করবেন না|নেই)|যেতে পারেন(?! না)|শান্ত/,
-  /பாதுகாப்பான(?!\S*\s*(அல்ல|இல்லை))|ஆபத்து இல்லை|கவலை(ப்பட)? ?(வேண்டாம்|இல்லை)|செல்லலாம்|போகலாம்|அமைதி/,
-  /సురక్షిత(?!\S*\s*(కాదు|లేదు))|ప్రమాదం లేదు|చింతించ|భయం లేదు|వెళ్ళవచ్చు|వెళ్లవచ్చు|వెళ్లొచ్చు|ప్రశాంత/,
-  /സുരക്ഷിത(?!\S*\s*(അല്ല|മല്ല))(?!\S*മല്ല)|അപകടമില്ല|പേടിക്കേണ്ട|പോകാം|ശാന്ത/,
-  /(?<!ಅ)ಸುರಕ್ಷಿತ(?!\S*\s*(ಅಲ್ಲ|ಇಲ್ಲ))(?!\S*ವಲ್ಲ)|ಅಪಾಯವಿಲ್ಲ|ಅಪಾಯ ಇಲ್ಲ|ಚಿಂತೆ ?(ಇಲ್ಲ|ಬೇಡ|ಯಿಲ್ಲ)|ಹೋಗಬಹುದು|ಶಾಂತ/,
-  /(?<!અ)(સલામત|સુરક્ષિત)(?!\S*\s*નથી)|કોઈ (જોખમ|ખતરો|ભય) નથી|ચિંતા (ન કરો|નથી)|જઈ શકો|શાંત/,
-  /(?<!ଅ)ସୁରକ୍ଷିତ(?!\S*\s*ନୁହେଁ)|କୌଣସି (ବିପଦ|ଭୟ) ନାହିଁ|ଚିନ୍ତା (କରନ୍ତୁ ନାହିଁ|ନାହିଁ)|ଯାଇପାରିବେ|ଶାନ୍ତ/,
+  /(?<!অ)নিরাপদ(?!\S*\s*(নয়|না))|কোনো (বিপদ|ঝুঁকি|ভয়) নেই|চিন্তা (করবেন না|নেই)|যেতে পারেন(?! না)/,
+  /பாதுகாப்பான(?!\S*\s*(அல்ல|இல்லை))|ஆபத்து இல்லை|கவலை(ப்பட)? ?(வேண்டாம்|இல்லை)|செல்லலாம்|போகலாம்/,
+  /సురక్షిత(?!\S*\s*(కాదు|లేదు))|ప్రమాదం లేదు|చింతించ|భయం లేదు|వెళ్ళవచ్చు|వెళ్లవచ్చు|వెళ్లొచ్చు/,
+  /സുരക്ഷിത(?!\S*\s*(അല്ല|മല്ല))(?!\S*മല്ല)|അപകടമില്ല|പേടിക്കേണ്ട|പോകാം/,
+  /(?<!ಅ)ಸುರಕ್ಷಿತ(?!\S*\s*(ಅಲ್ಲ|ಇಲ್ಲ))(?!\S*ವಲ್ಲ)|ಅಪಾಯವಿಲ್ಲ|ಅಪಾಯ ಇಲ್ಲ|ಚಿಂತೆ ?(ಇಲ್ಲ|ಬೇಡ|ಯಿಲ್ಲ)|ಹೋಗಬಹುದು/,
+  /(?<!અ)(સલામત|સુરક્ષિત)(?!\S*\s*નથી)|કોઈ (જોખમ|ખતરો|ભય) નથી|ચિંતા (ન કરો|નથી)|જઈ શકો/,
+  /(?<!ଅ)ସୁରକ୍ଷିତ(?!\S*\s*ନୁହେଁ)|କୌଣସି (ବିପଦ|ଭୟ) ନାହିଁ|ଚିନ୍ତା (କରନ୍ତୁ ନାହିଁ|ନାହିଁ)|ଯାଇପାରିବେ/,
 ];
+
+/** "Calm" is a reading of the forecast, not an all-clear, so the facts may allow it. */
+const CALM = /\bcalm|शांत|(?<!অ)শান্ত|அமைதி|ప్రశాంత|(?<!അ)ശാന്ത|(?<!ಅ)ಶಾಂತ|(?<!અ)શાંત|(?<!ଅ)ଶାନ୍ତ/iu;
+/** Written only by `buildTalk`, when both waves and wind were read and are low. */
+const CALM_FORECAST = /The sea is forecast to be fairly calm/;
 
 export interface GroundingResult {
   ok: boolean;
@@ -127,6 +132,9 @@ export function checkGrounding(reply: string, brief: string, question = ''): Gro
   const clear = ALL_CLEAR.find((pattern) => pattern.test(reply) && !pattern.test(brief));
   if (clear) {
     problems.push('a statement that it is safe or without risk, which the brief does not make');
+  }
+  if (CALM.test(reply) && !CALM_FORECAST.test(brief)) {
+    problems.push('a statement that the sea is calm, which the facts do not make');
   }
   return { ok: problems.length === 0, problems };
 }

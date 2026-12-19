@@ -25,8 +25,8 @@ import { worstRiskLevel } from './riskService';
  * alert whose area reaches it.
  *
  * INCOIS does not rank its zones and neither does this claim to on its behalf.
- * The order comes from `rankPfz` (distance, advisory date, estimated pressure,
- * plus the checks here) and is always presented as SaagarDrishti's own.
+ * The order comes from `rankPfz` (the checks here, then distance, then
+ * advisory date) and is always presented as SaagarDrishti's own.
  */
 
 const ZONE_ALERT_RADIUS_KM = 5;

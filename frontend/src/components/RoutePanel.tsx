@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 
 import { optionName, RouteCards } from './RouteCards';
 import type { RoutePlanner } from '@/hooks/useRoutePlanner';
-import { uiText, type Translate, type UiKey } from '@/lib/i18n';
-import type { PressureLevel, RankedPfz } from '@/lib/pfzRanking';
+import { uiText } from '@/lib/i18n';
+import type { RankedPfz } from '@/lib/pfzRanking';
+import { spotLabel, whyText } from '@/lib/spotText';
 
 interface RoutePanelProps {
   rankedPfz: RankedPfz[];
@@ -20,71 +21,8 @@ interface RoutePanelProps {
   locale?: string;
 }
 
-const PRESSURE_COLOR: Record<PressureLevel, string> = {
-  low: '#a3e635',
-  medium: '#fbbf24',
-  high: '#fb7185',
-};
-const PRESSURE_FILL: Record<PressureLevel, number> = { low: 1, medium: 2, high: 3 };
-
 /** How many ranked zones to list — the nearest/most reachable, not every advisory. */
 const SHOWN_ZONES = 8;
-
-/** The crowd-pressure bucket's own label — a model estimate, so marked as one. */
-const PRESSURE_TEXT: Record<PressureLevel, UiKey> = {
-  high: 'pressureBusy',
-  medium: 'pressureModerate',
-  low: 'pressureQuiet',
-};
-
-const WHY_TEXT: Record<RankedPfz['whyKind'], UiKey> = {
-  old: 'pfzWhyOld',
-  far: 'pfzWhyFar',
-  unchecked: 'pfzWhyUnchecked',
-  avoid: 'pfzWhyAvoid',
-  rough: 'pfzWhyRough',
-  closestQuiet: 'pfzWhyClosestQuiet',
-  bestBalance: 'pfzWhyBestBalance',
-  quieterAlt: 'pfzWhyQuieterAlt',
-  alternative: 'pfzWhyAlternative',
-};
-
-/**
- * The zone's one-line reason, in the user's language.
- *
- * `zone.why` is the same sentence in English; it is kept for the exported
- * report, which is a document rather than a screen.
- */
-function whyText(zone: RankedPfz, t: Translate): string {
-  if (zone.whyKind === 'avoid') {
-    // The warning text itself comes from the API's geofence check and is not
-    // ours to translate — quoting it unchanged is the honest option.
-    return t('pfzWhyAvoid', { w: zone.advisory.geofenceWarning ?? '' });
-  }
-  const distance =
-    zone.distanceKm === null
-      ? t('distanceUnknown')
-      : t('distanceAway', { d: zone.distanceKm.toFixed(0) });
-  return t(WHY_TEXT[zone.whyKind], { d: distance });
-}
-
-/** Three-segment "crowd pressure" meter — a labelled estimate, not a boat count. */
-function PressureMeter({ level, label }: { level: PressureLevel; label: string }) {
-  const fill = PRESSURE_FILL[level];
-  return (
-    <span className="inline-flex items-center gap-0.5" title={label}>
-      {[1, 2, 3].map((segment) => (
-        <span
-          key={segment}
-          className="h-2.5 w-1.5 rounded-sm"
-          style={{
-            backgroundColor: segment <= fill ? PRESSURE_COLOR[level] : 'rgb(255 255 255 / 0.12)',
-          }}
-        />
-      ))}
-    </span>
-  );
-}
 
 export function RoutePanel(props: RoutePanelProps) {
   const {
@@ -127,7 +65,7 @@ export function RoutePanel(props: RoutePanelProps) {
 
   return (
     <div className="pointer-events-auto absolute top-3 left-3 z-[1000] flex max-h-[calc(100%-1.5rem)] w-[20rem] max-w-[calc(100%-1.5rem)]">
-      <div className="flex min-h-0 w-full flex-col overflow-hidden rounded-xl border border-abyss-700 bg-abyss-900/92 shadow-xl backdrop-blur-sm">
+      <div className="flex min-h-0 w-full flex-col overflow-hidden rounded-xl border border-abyss-700 bg-abyss-900 shadow-float">
         <button
           type="button"
           onClick={() => setCollapsed((value) => !value)}
@@ -201,13 +139,13 @@ export function RoutePanel(props: RoutePanelProps) {
             ) : null}
 
             {!planner.canPlan ? (
-              <p className="rounded-lg bg-abyss-800/40 px-2.5 py-2 text-[11px] text-foam-300/70">
+              <p className="rounded-lg bg-abyss-800/40 px-2.5 py-2 text-xs text-foam-300">
                 {t('routeShareLocation')}
               </p>
             ) : null}
 
             {assessment?.mode === 'return' ? null : !hasZones ? (
-              <p className="rounded-lg bg-abyss-800/40 px-2.5 py-2 text-[11px] text-foam-300/70">
+              <p className="rounded-lg bg-abyss-800/40 px-2.5 py-2 text-xs text-foam-300">
                 {t(pfzUnread ? 'pfzUnread' : 'routeNoZones')}
               </p>
             ) : (
@@ -232,39 +170,34 @@ export function RoutePanel(props: RoutePanelProps) {
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="flex items-center gap-1.5 text-xs font-semibold text-foam-100">
+                          <span className="flex items-center gap-1.5 text-sm font-semibold text-foam-100">
                             {avoid ? (
                               <span className="text-signal-coral">⚠</span>
                             ) : zone.recommended ? (
                               <span className="text-signal-lime">★</span>
                             ) : (
-                              <span className="text-foam-300/50">{zone.rank}</span>
+                              <span aria-hidden className="text-foam-300">
+                                🐟
+                              </span>
                             )}
-                            {t('layerPfz')} {zone.rank}
+                            {spotLabel(zone, t)}
                             {zone.usable ? null : (
-                              <span className="rounded-full bg-signal-amber/15 px-1.5 py-0.5 text-[9px] font-medium text-signal-amber">
+                              <span className="rounded-full bg-signal-amber/15 px-1.5 py-0.5 text-[11px] font-medium text-signal-amber">
                                 {t('pfzOldBadge')}
                               </span>
                             )}
                             {avoid ? (
-                              <span className="rounded-full bg-signal-coral/15 px-1.5 py-0.5 text-[9px] font-medium text-signal-coral">
+                              <span className="rounded-full bg-signal-coral/15 px-1.5 py-0.5 text-[11px] font-medium text-signal-coral">
                                 {t('pfzAvoidBadge')}
                               </span>
                             ) : zone.recommended ? (
-                              <span className="rounded-full bg-signal-lime/15 px-1.5 py-0.5 text-[9px] font-medium text-signal-lime">
+                              <span className="rounded-full bg-signal-lime/15 px-1.5 py-0.5 text-[11px] font-medium text-signal-lime">
                                 {t('pfzRecommended')}
                               </span>
                             ) : null}
                           </span>
-                          <PressureMeter
-                            level={zone.pressure.level}
-                            label={t(PRESSURE_TEXT[zone.pressure.level])}
-                          />
                         </div>
-                        <p className="mt-1 text-[11px] text-foam-300/70">{whyText(zone, t)}</p>
-                        <p className="mt-0.5 text-[10px] text-foam-300/45">
-                          {t(PRESSURE_TEXT[zone.pressure.level])}
-                        </p>
+                        <p className="mt-1 text-xs text-foam-300">{whyText(zone, t)}</p>
                       </button>
                     </li>
                   );
@@ -273,7 +206,7 @@ export function RoutePanel(props: RoutePanelProps) {
             )}
 
             {rankedPfz.length > SHOWN_ZONES && assessment?.mode !== 'return' ? (
-              <p className="px-0.5 text-[10px] text-foam-300/45">
+              <p className="px-0.5 text-xs text-foam-300">
                 {t('routeShowing', { k: SHOWN_ZONES, n: rankedPfz.length })}
               </p>
             ) : null}

@@ -19,7 +19,7 @@ vi.mock('../src/llm/client', async (importOriginal) => ({
 
 const { composeAnswer } = await import('../src/agents/responseAgent');
 const { checkGrounding, quoteExternal } = await import('../src/llm/grounding');
-const { localText, localHazard } = await import('../src/llm/localText');
+const { plainVerdict, talk } = await import('../src/llm/talkText');
 const { planWithRules } = await import('../src/llm/planner');
 const { assessRisk } = await import('../src/services/riskService');
 const { warningFor } = await import('../src/services/zoneService');
@@ -37,13 +37,15 @@ const findings = (level: RiskLevel, more: Partial<AgentFindings> = {}): AgentFin
   ...more,
 });
 const context = (locale: string): AgentContext => {
-  const question = 'Can I go fishing tomorrow?';
+  const question = 'Is it safe to fish tomorrow, and how is the weather?';
   return {
     question,
     locale,
     location: { latitude: 12.9, longitude: 74.8 },
-    plan: planWithRules(question),
+    // As for a question complex enough that a model had to read it.
+    plan: { ...planWithRules(question), planner: 'model' },
     findings: {},
+    history: [],
   } as unknown as AgentContext;
 };
 
@@ -59,15 +61,15 @@ describe('the hazard line is not the model’s to write', () => {
       model.reply = '• 3.2 m';
       const { text, usedModel } = await composeAnswer(context(locale), findings('high'));
       expect(usedModel).toBe(true);
-      expect(text.startsWith(localHazard(locale, 'high')!)).toBe(true);
+      expect(text.startsWith(plainVerdict(locale, 'high', false))).toBe(true);
     },
   );
 
   it('puts the verdict in as written in English, and never sends it to the model', async () => {
     model.reply = '• Waves peak near 3.2 m.';
     const { text } = await composeAnswer(context('en'), findings('severe'));
-    expect(text).toMatch(/^Overall hazard: SEVERE/);
-    expect(model.prompts[0]).not.toMatch(/SEVERE|Overall hazard/);
+    expect(text).toMatch(/^Do not go\. It is dangerous\./);
+    expect(model.prompts[0]).not.toMatch(/Do not go|dangerous/);
   });
 
   it.each(['en', 'hi', 'kn'])('drops a reply that grades the sea itself (%s)', async (locale) => {
@@ -86,8 +88,23 @@ describe('the hazard line is not the model’s to write', () => {
       context('kn'),
       findings('high', { alerts: alerts as never }),
     );
-    expect(text).toContain(localText('kn', 'warningsInForce', { n: 1 }));
+    expect(text).toContain(talk('kn', 'warnings', { n: 1 }));
   });
+});
+
+describe('why the catch fell', () => {
+  it.each(['en', 'ml'])(
+    'is never left to a model, which would name a cause (%s)',
+    async (locale) => {
+      model.reply = 'The catch fell because of the wind.';
+      const question = 'Why has the fish catch declined here?';
+      const asked = { ...context(locale), question } as AgentContext;
+      asked.plan = { ...planWithRules(question), planner: 'model' };
+      const { text, usedModel } = await composeAnswer(asked, findings('low'));
+      expect(usedModel).toBe(false);
+      expect(text).toContain(talk(locale, 'notCause'));
+    },
+  );
 });
 
 describe('an opinion that the sea is all right', () => {
@@ -95,6 +112,9 @@ describe('an opinion that the sea is all right', () => {
 
   it.each([
     'The sea is calm and safe today.',
+    'The sea is calm today.',
+    'समुद्र आज शांत है।',
+    'ಸಮುದ್ರ ಇಂದು ಶಾಂತವಾಗಿದೆ.',
     'You can go fishing without worry.',
     'There are no warnings. Go ahead.',
     'Conditions are ideal.',
@@ -112,6 +132,14 @@ describe('an opinion that the sea is all right', () => {
     'ସମୁଦ୍ର ଆଜି ସୁରକ୍ଷିତ ଅଛି।',
   ])('is rejected: %s', (reply) => {
     expect(checkGrounding(reply, brief).ok).toBe(false);
+  });
+
+  it('may call the sea calm, never safe, when the forecast does', () => {
+    const calm = `${brief} The sea is forecast to be fairly calm near Kochi today.`;
+    for (const reply of ['The sea looks calm.', 'समुद्र शांत है।', 'ಸಮುದ್ರ ಶಾಂತವಾಗಿದೆ.']) {
+      expect(checkGrounding(reply, calm).problems).toEqual([]);
+    }
+    expect(checkGrounding('The sea is calm and safe.', calm).ok).toBe(false);
   });
 
   it('is not licensed by the question', () => {
@@ -146,17 +174,17 @@ describe('outside text that gives orders to a model', () => {
 });
 
 describe('what the hazard level rests on', () => {
-  it('says in the headline that the IMD bulletin was not read', async () => {
+  it('says that the IMD bulletin was not read', async () => {
     model.reply = '• 3.2 m';
     const unread = findings('low', { bulletinsRead: false });
     const english = await composeAnswer(context('en'), unread);
-    expect(english.text.split('\n')[0]).toMatch(/LOW from forecast figures only.*IMD.*not be read/);
+    expect(english.text.split('\n')[0]).toMatch(/looks calm, but I couldn't check everything/);
+    expect(english.text).toContain(talk('en', 'bulletin'));
     const hindi = await composeAnswer(context('hi'), unread);
-    expect(hindi.text).toContain(localText('hi', 'bulletinUnread'));
-    expect(hindi.text).toContain(localText('hi', 'forecastOnly'));
+    expect(hindi.text).toContain(talk('hi', 'bulletin'));
   });
 
-  it('does not credit the forecast with a level that a warning set', async () => {
+  it('keeps the verdict of a warning, and still says the bulletin was not read', async () => {
     model.reply = '• 3.2 m';
     const warned = findings('high', { bulletinsRead: false });
     warned.risk!.factors = [
@@ -170,10 +198,10 @@ describe('what the hazard level rests on', () => {
       },
     ];
     const english = await composeAnswer(context('en'), warned);
-    expect(english.text.split('\n')[0]).toMatch(/HIGH; the official IMD.*not be read/);
+    expect(english.text.split('\n')[0]).toMatch(/^Better not to go/);
+    expect(english.text).toContain(talk('en', 'bulletinSea'));
     const hindi = await composeAnswer(context('hi'), warned);
-    expect(hindi.text).not.toContain(localText('hi', 'forecastOnly'));
-    expect(hindi.text).toContain(localText('hi', 'bulletinUnread'));
+    expect(hindi.text).toContain(talk('hi', 'bulletinSea'));
   });
 
   it('does not call a low reading manageable or safe', () => {
@@ -231,6 +259,15 @@ describe('a line the app drew itself', () => {
       expect(text).not.toMatch(/you leave|jurisdiction|outside the|detention/);
     }
   });
+
+  it.each(['territorial_waters', 'eez'])(
+    'does not tell someone on a quay that they are outside %s',
+    (kind) => {
+      const onQuay = { ...(row(kind, false, false, 1) as object), on_land: true } as never;
+      expect(warningFor(onQuay)).toBeNull();
+      expect(warningFor(row(kind, false, false, 1))).not.toBeNull();
+    },
+  );
 
   it('leaves an official boundary worded as one', () => {
     expect(warningFor(row('international_boundary', true, false))).toMatch(/detention/);

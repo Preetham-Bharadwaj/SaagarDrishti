@@ -67,11 +67,14 @@ const RELATIVE_DAY: Words = {
   ],
 };
 const TOMORROW: Words = {
-  latin: /\b(tomorrow|tmrw|kal|naalai|nalai|naale|nale|repu|udya|aavti ?kale|agamikal|kali)\b/,
+  // With the spellings people really type.
+  latin:
+    /\b(tomorrow|tom+or+ow|tom+ar+ow|tom+or+o|tom+ar+o|tmrw|tmrow|tmr|kal|naalai|nalai|naale|nale|repu|udya|aavti ?kale|agamikal|kali)\b/,
   native: ['कल', 'उद्या', 'ನಾಳೆ', 'நாளை', 'రేపు', 'നാളെ', 'કાલે', 'આવતીકાલ', 'আগামীকাল', 'কাল', 'କାଲି'],
 };
 const TODAY: Words = {
-  latin: /\b(today|aaj|ivattu|ivathu|indru|innaiku|innaikku|eeroju|ee roju|ivala|aaje|aji)\b/,
+  latin:
+    /\b(today|aaj|ivattu|ivathu|indru|innaiku|innaikku|innikki|innikku|inniki|innu|eeroju|ee roju|ivala|aaje|aji)\b/,
   native: [
     'आज',
     'ಇಂದು',

@@ -46,7 +46,8 @@ import { optionName, ROUTE_STATUS_STYLE } from './RouteCards';
 import { safetyAlertTitle } from './SafetyWatchPanel';
 import type { ZoneGeometry } from '@/lib/api';
 import { uiText, type Translate, type UiKey } from '@/lib/i18n';
-import type { PressureLevel, RankedPfz } from '@/lib/pfzRanking';
+import type { RankedPfz } from '@/lib/pfzRanking';
+import { spotLabel } from '@/lib/spotText';
 
 /** Cap how many zone chips are drawn, so the map near a busy coast stays legible. */
 const MAP_CHIP_LIMIT = 16;
@@ -123,26 +124,18 @@ function currentArrowIcon(headingDeg: number, speedKmh: number): L.DivIcon {
   });
 }
 
-/**
- * Pressure meter colours — low (calm/quiet) to high (busy).
- *
- * Drawn as an 8px dot inside the now-white PFZ chip, so these are the darker
- * steps of the signal palette: the brand lime and amber are pitched for navy
- * and a dot that small simply disappears against white.
- */
-const PRESSURE_DOT: Record<PressureLevel, string> = {
-  low: '#4d7c0f',
-  medium: '#b45309',
-  high: '#be123c',
-};
-
-/** A tappable "PFZ 1 · 42 km" pill, drawn on the zone's representative point. */
 /** Minimal escape for text interpolated into a Leaflet divIcon's raw HTML string. */
 function escapeHtmlAttr(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
-function pfzChipIcon(zone: RankedPfz, selected: boolean): L.DivIcon {
+/**
+ * A tappable "Spot 1 · 42 km" pill on the zone's representative point. The
+ * same words as the chat card (`spotLabel`), so the two always agree. A fish
+ * marks a spot, a star the recommended one, a warning sign one to avoid —
+ * never colour alone.
+ */
+function pfzChipIcon(zone: RankedPfz, selected: boolean, label: string): L.DivIcon {
   const avoid = zone.advisory.geofenceWarning !== null;
   const classes = ['pfz-chip'];
   if (avoid) {
@@ -152,18 +145,88 @@ function pfzChipIcon(zone: RankedPfz, selected: boolean): L.DivIcon {
   } else if (zone.recommended) {
     classes.push('pfz-chip--recommended');
   }
-  const dot = avoid ? '#e11d48' : PRESSURE_DOT[zone.pressure.level];
-  const meta =
-    zone.distanceKm === null
-      ? ''
-      : `<span class="pfz-chip__meta">${zone.distanceKm.toFixed(0)} km</span>`;
-  const star = avoid ? '⚠ ' : zone.recommended ? '★ ' : '';
+  const sign = avoid ? '⚠' : zone.recommended ? '★' : '🐟';
   return L.divIcon({
     className: '',
-    html: `<div class="${classes.join(' ')}" title="${avoid ? escapeHtmlAttr('Avoid: ' + (zone.advisory.geofenceWarning ?? '')) : ''}"><span class="pfz-chip__dot" style="background:${dot}"></span>${star}PFZ ${zone.rank}${meta}</div>`,
+    html: `<div class="${classes.join(' ')}" title="${avoid ? escapeHtmlAttr('Avoid: ' + (zone.advisory.geofenceWarning ?? '')) : ''}"><span class="pfz-chip__sign" aria-hidden="true">${sign}</span>${escapeHtmlAttr(label)}</div>`,
     iconSize: [0, 0],
     iconAnchor: [0, 0],
   });
+}
+
+/**
+ * Which zone chips have room for their full label at this zoom. Chips are
+ * placed best-first (the selected zone, then by rank); one that would overlap
+ * a chip already placed is drawn as just its number, so nothing vanishes and
+ * no two labels sit on top of each other. Measured in layer pixels, which
+ * depend on the zoom but not on panning, so only a zoom recomputes it.
+ */
+function useChipRoom(zones: RankedPfz[], selectedId: string | null, labels: string[]): boolean[] {
+  const map = useMap();
+  const [zoom, setZoom] = useState(() => map.getZoom());
+  useEffect(() => {
+    const update = () => setZoom(map.getZoom());
+    map.on('zoomend', update);
+    return () => {
+      map.off('zoomend', update);
+    };
+  }, [map]);
+  return useMemo(() => {
+    void zoom;
+    const order = zones
+      .map((zone, index) => ({ zone, index }))
+      .sort(
+        (a, b) =>
+          Number(b.zone.advisory.id === selectedId) - Number(a.zone.advisory.id === selectedId) ||
+          a.zone.rank - b.zone.rank,
+      );
+    const placed: Array<{ x: number; y: number; w: number }> = [];
+    const room = zones.map(() => false);
+    for (const { zone, index } of order) {
+      const point = map.latLngToLayerPoint([zone.point.latitude, zone.point.longitude]);
+      // About 7.5 px a character at 13 px bold, plus the sign and padding.
+      const w = (labels[index]?.length ?? 8) * 7.5 + 40;
+      const clash = placed.some(
+        (other) =>
+          Math.abs(other.x - point.x) < (other.w + w) / 2 && Math.abs(other.y - point.y) < 32,
+      );
+      room[index] = !clash;
+      placed.push({ x: point.x, y: point.y, w: clash ? 44 : w });
+    }
+    return room;
+  }, [map, zones, selectedId, labels, zoom]);
+}
+
+function ZoneChips({
+  zones,
+  selectedId,
+  t,
+  onSelect,
+}: {
+  zones: RankedPfz[];
+  selectedId: string | null;
+  t: Translate;
+  onSelect: (advisoryId: string, point: GeoPoint) => void;
+}) {
+  const labels = useMemo(() => zones.map((zone) => spotLabel(zone, t)), [zones, t]);
+  const room = useChipRoom(zones, selectedId, labels);
+  return (
+    <>
+      {zones.map((zone, index) => (
+        <Marker
+          key={`chip-${zone.advisory.id}`}
+          position={[zone.point.latitude, zone.point.longitude]}
+          title={labels[index]}
+          icon={pfzChipIcon(
+            zone,
+            zone.advisory.id === selectedId,
+            room[index] ? (labels[index] ?? '') : String(zone.rank),
+          )}
+          eventHandlers={{ click: () => onSelect(zone.advisory.id, zone.point) }}
+        />
+      ))}
+    </>
+  );
 }
 
 export interface MarineMapProps {
@@ -209,6 +272,8 @@ export interface MarineMapProps {
   /** The community store could not be read: say so, never draw "nobody". */
   communityFailed?: boolean;
   onWithdrawReport?: (reportId: string) => void;
+  /** Draw every forecast figure along the chosen route, not only the rough ones. */
+  routeDetails?: boolean;
 }
 
 /**
@@ -356,7 +421,8 @@ const MAP_INK = {
   port: '#0369a1',
   harbour: '#4d7c0f',
   landing: '#b45309',
-  pfz: '#4d7c0f',
+  pfz: '#0b7f74',
+  pfzSelected: '#087f98',
   route: '#1d4ed8',
   /** Routes compared but not chosen: grey, thinner, and underneath. */
   routeOther: '#64748b',
@@ -487,6 +553,31 @@ function MapFocus({ position, route }: { position: GeoPoint | null; route: Posit
   return null;
 }
 
+/**
+ * Brings a spot into view once, when it is picked on a card or a chip, with
+ * the boat or harbour in the frame too. Only on a change of choice: after
+ * that the chart is the fisherman's to pan, and a planned route (which fits
+ * itself) takes over.
+ */
+function FocusSpot({ spot, origin }: { spot: RankedPfz | null; origin: GeoPoint | null }) {
+  const map = useMap();
+  const focused = useRef<string | null>(null);
+  useEffect(() => {
+    if (!spot || focused.current === spot.advisory.id) return;
+    focused.current = spot.advisory.id;
+    const size = map.getSize();
+    if (size.x === 0 || size.y === 0) return;
+    const points: Array<[number, number]> = spot.advisory.lines
+      .flat()
+      .map((position): [number, number] => [position[1], position[0]]);
+    points.push([spot.point.latitude, spot.point.longitude]);
+    if (origin) points.push([origin.latitude, origin.longitude]);
+    const finite = points.filter(([lat, lon]) => Number.isFinite(lat) && Number.isFinite(lon));
+    if (finite.length >= 2) map.fitBounds(finite, { padding: [70, 70], maxZoom: 10 });
+  }, [map, spot, origin]);
+  return null;
+}
+
 export default function MarineMap({
   features,
   userLocation,
@@ -514,10 +605,15 @@ export default function MarineMap({
   onRequestLocation,
   community = null,
   communityFailed = false,
+  routeDetails = false,
   onWithdrawReport,
 }: MarineMapProps) {
   const shows = (layer: MapLayerId): boolean => visibleLayers.includes(layer);
   const t = uiText(locale);
+  const chipZones = useMemo(
+    () => rankedPfz.filter((zone) => zone.usable).slice(0, MAP_CHIP_LIMIT),
+    [rankedPfz],
+  );
   const mapRef = useRef<L.Map | null>(null);
   // On a phone an open key covers the boat; it is one tap away there.
   const [legendOpen, setLegendOpen] = useState(() => window.innerWidth >= 640);
@@ -701,6 +797,10 @@ export default function MarineMap({
         minZoom={3}
         maxZoom={16}
       >
+        <FocusSpot
+          spot={rankedPfz.find((zone) => zone.advisory.id === selectedPfzId) ?? null}
+          origin={userLocation}
+        />
         <TileLayer
           url={TILE_URL}
           attribution={TILE_ATTRIBUTION}
@@ -929,11 +1029,21 @@ export default function MarineMap({
                   pathOptions={
                     old
                       ? { color: '#64748b', weight: 2, opacity: 0.8, dashArray: '4 6' }
-                      : { color: MAP_INK.pfz, weight: 3.5, opacity: 0.9, dashArray: '' }
+                      : advisory.id === selectedPfzId
+                        ? // The spot picked on a card or chip stands out from the rest.
+                          { color: MAP_INK.pfzSelected, weight: 7, opacity: 1, dashArray: '' }
+                        : { color: MAP_INK.pfz, weight: 3.5, opacity: 0.85, dashArray: '' }
                   }
                 >
                   <Popup>
-                    <strong>{old ? t('pfzOldBadge') : t('layerPfz')}</strong>
+                    <strong>
+                      {old
+                        ? t('pfzOldBadge')
+                        : (() => {
+                            const ranked = rankedPfz.find((zone) => zone.advisory === advisory);
+                            return ranked ? spotLabel(ranked, t) : t('layerPfz');
+                          })()}
+                    </strong>
                     <br />
                     <span className="text-xs">
                       INCOIS advisory
@@ -952,19 +1062,9 @@ export default function MarineMap({
             until there is an origin to rank them from: with no location (GPS
             or a place resolved from the question), "nearest" is meaningless,
             and scattering every advisory nationwide is clutter, not a feature. */}
-        {shows('pfz') && rankedPfz.some((zone) => zone.distanceKm !== null)
-          ? rankedPfz
-              .filter((zone) => zone.usable)
-              .slice(0, MAP_CHIP_LIMIT)
-              .map((zone) => (
-                <Marker
-                  key={`chip-${zone.advisory.id}`}
-                  position={[zone.point.latitude, zone.point.longitude]}
-                  icon={pfzChipIcon(zone, zone.advisory.id === selectedPfzId)}
-                  eventHandlers={{ click: () => onSelectPfz(zone.advisory.id, zone.point) }}
-                />
-              ))
-          : null}
+        {shows('pfz') && rankedPfz.some((zone) => zone.distanceKm !== null) ? (
+          <ZoneChips zones={chipZones} selectedId={selectedPfzId} t={t} onSelect={onSelectPfz} />
+        ) : null}
 
         {shows('cyclones')
           ? cyclones.map((track) => {
@@ -1056,15 +1156,26 @@ export default function MarineMap({
                 </span>
               </Popup>
             </Polyline>
-            {chosenRoute.samples.slice(1, -1).map((sample) => (
-              <Marker
-                key={`${sample.alongKm}:${sample.at}`}
-                position={[sample.point.latitude, sample.point.longitude]}
-                icon={sampleIcon(sample)}
-                interactive={false}
-                keyboard={false}
-              />
-            ))}
+            {/* Every wave figure along the line is clutter; only rough or
+                unread stretches are drawn, unless "Sea along route" is on. */}
+            {chosenRoute.samples
+              .slice(1, -1)
+              .filter(
+                (sample) =>
+                  routeDetails ||
+                  sample.waveM === null ||
+                  sample.level === 'high' ||
+                  sample.level === 'severe',
+              )
+              .map((sample) => (
+                <Marker
+                  key={`${sample.alongKm}:${sample.at}`}
+                  position={[sample.point.latitude, sample.point.longitude]}
+                  icon={sampleIcon(sample)}
+                  interactive={false}
+                  keyboard={false}
+                />
+              ))}
             <CircleMarker
               center={[
                 chosenRoute.destination.point.latitude,
@@ -1078,7 +1189,13 @@ export default function MarineMap({
                 fillOpacity: 1,
               }}
             >
-              <Tooltip permanent direction="top" offset={[0, -8]}>
+              {/* A fishing zone already carries its own chip ("Zone 1 · 102 km");
+                  a second permanent label there would sit on top of it. */}
+              <Tooltip
+                permanent={chosenRoute.destination.type !== 'fishing_zone'}
+                direction="top"
+                offset={[0, -8]}
+              >
                 ⚑ {optionName(chosenRoute, t)}
               </Tooltip>
             </CircleMarker>

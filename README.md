@@ -136,7 +136,7 @@ The platform is fully functional with no `GEMINI_API_KEY` or `GROQ_API_KEY`:
 | Agents and data | Identical                           | Identical           |
 | Hazard scoring  | Identical                           | Identical           |
 | Answer content  | Identical facts                     | Identical facts     |
-| Answer language | User's own language                 | English             |
+| Answer language | User's own language                 | User's own language |
 
 Every reply records which path produced it — Gemini, Groq or the
 deterministic writer — visible in the **Agents** tab (add `?dev=1` to the address). `LLM_PROVIDER` picks

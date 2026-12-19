@@ -3,10 +3,10 @@
  * as the cards and the map do. Re-exported here for the existing imports.
  */
 export {
-  pressureFor,
   rankPfz,
   representativePoint,
-  type PressureLevel,
+  tripHours,
+  zoneCheck,
   type RankedPfz,
-  type ZonePressure,
+  type ZoneReadLevel,
 } from '@saagardrishti/shared';

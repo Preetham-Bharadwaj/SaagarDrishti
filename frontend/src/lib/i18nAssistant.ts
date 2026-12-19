@@ -21,6 +21,10 @@ export const ASSISTANT_KEYS = [
   'stopReading',
   'pfzWhyRough',
   'tripZoneSea',
+  'showDetails',
+  'detailsEnglish',
+  'badgeHigh',
+  'badgeSevere',
 ] as const;
 
 export type AssistantKey = (typeof ASSISTANT_KEYS)[number];
@@ -50,6 +54,10 @@ export const ASSISTANT_EN: Record<AssistantKey, string> = {
   stopReading: 'Stop reading',
   pfzWhyRough: 'Poor conditions expected there ({d}).',
   tripZoneSea: 'There: waves up to {w} m, wind up to {k} km/h',
+  showDetails: 'Details',
+  detailsEnglish: 'These details are in English.',
+  badgeHigh: 'Poor conditions',
+  badgeSevere: 'Dangerous conditions',
 };
 
 export const ASSISTANT_TRANSLATIONS: Readonly<Record<string, Record<AssistantKey, string>>> = {
@@ -66,6 +74,10 @@ export const ASSISTANT_TRANSLATIONS: Readonly<Record<string, Record<AssistantKey
     stopReading: 'पढ़ना बंद करें',
     pfzWhyRough: 'वहाँ हालात खराब रहने की संभावना है ({d})।',
     tripZoneSea: 'वहाँ: लहरें {w} मी तक, हवा {k} किमी/घंटा तक',
+    showDetails: 'पूरी जानकारी',
+    detailsEnglish: 'यह पूरी जानकारी अंग्रेज़ी में है।',
+    badgeHigh: 'हालात ख़राब',
+    badgeSevere: 'हालात ख़तरनाक',
   },
   mr: {
     progressUnderstanding: 'तुमचा प्रश्न वाचत आहे…',
@@ -80,6 +92,10 @@ export const ASSISTANT_TRANSLATIONS: Readonly<Record<string, Record<AssistantKey
     stopReading: 'वाचन थांबवा',
     pfzWhyRough: 'तिथे परिस्थिती खराब राहण्याची शक्यता आहे ({d}).',
     tripZoneSea: 'तिथे: लाटा {w} मी पर्यंत, वारा {k} किमी/तास पर्यंत',
+    showDetails: 'सविस्तर माहिती',
+    detailsEnglish: 'ही सविस्तर माहिती इंग्रजीत आहे.',
+    badgeHigh: 'परिस्थिती खराब',
+    badgeSevere: 'परिस्थिती धोकादायक',
   },
   bn: {
     progressUnderstanding: 'আপনার প্রশ্ন পড়া হচ্ছে…',
@@ -94,6 +110,10 @@ export const ASSISTANT_TRANSLATIONS: Readonly<Record<string, Record<AssistantKey
     stopReading: 'পড়া বন্ধ করুন',
     pfzWhyRough: 'সেখানে পরিস্থিতি খারাপ থাকতে পারে ({d})।',
     tripZoneSea: 'সেখানে: ঢেউ {w} মি পর্যন্ত, বাতাস {k} কিমি/ঘণ্টা পর্যন্ত',
+    showDetails: 'বিস্তারিত',
+    detailsEnglish: 'এই বিস্তারিত তথ্য ইংরেজিতে আছে।',
+    badgeHigh: 'পরিস্থিতি খারাপ',
+    badgeSevere: 'পরিস্থিতি বিপজ্জনক',
   },
   ta: {
     progressUnderstanding: 'உங்கள் கேள்வி படிக்கப்படுகிறது…',
@@ -108,6 +128,10 @@ export const ASSISTANT_TRANSLATIONS: Readonly<Record<string, Record<AssistantKey
     stopReading: 'வாசிப்பதை நிறுத்து',
     pfzWhyRough: 'அங்கு நிலைமை மோசமாக இருக்கலாம் ({d}).',
     tripZoneSea: 'அங்கு: அலை {w} மீ வரை, காற்று {k} கிமீ/மணி வரை',
+    showDetails: 'முழு விவரம்',
+    detailsEnglish: 'இந்த விவரங்கள் ஆங்கிலத்தில் உள்ளன.',
+    badgeHigh: 'நிலைமை மோசம்',
+    badgeSevere: 'நிலைமை ஆபத்து',
   },
   te: {
     progressUnderstanding: 'మీ ప్రశ్న చదువుతోంది…',
@@ -122,6 +146,10 @@ export const ASSISTANT_TRANSLATIONS: Readonly<Record<string, Record<AssistantKey
     stopReading: 'చదవడం ఆపండి',
     pfzWhyRough: 'అక్కడ పరిస్థితులు బాగుండకపోవచ్చు ({d}).',
     tripZoneSea: 'అక్కడ: అలలు {w} మీ వరకు, గాలి {k} కిమీ/గం వరకు',
+    showDetails: 'పూర్తి వివరాలు',
+    detailsEnglish: 'ఈ వివరాలు ఇంగ్లీషులో ఉన్నాయి.',
+    badgeHigh: 'పరిస్థితులు బాగాలేవు',
+    badgeSevere: 'పరిస్థితులు ప్రమాదకరం',
   },
   ml: {
     progressUnderstanding: 'നിങ്ങളുടെ ചോദ്യം വായിക്കുന്നു…',
@@ -136,6 +164,10 @@ export const ASSISTANT_TRANSLATIONS: Readonly<Record<string, Record<AssistantKey
     stopReading: 'വായന നിർത്തുക',
     pfzWhyRough: 'അവിടെ സ്ഥിതി മോശമാകാൻ സാധ്യതയുണ്ട് ({d}).',
     tripZoneSea: 'അവിടെ: തിര {w} മീ വരെ, കാറ്റ് {k} കിമീ/മണിക്കൂർ വരെ',
+    showDetails: 'മുഴുവൻ വിവരങ്ങൾ',
+    detailsEnglish: 'ഈ വിവരങ്ങൾ ഇംഗ്ലീഷിലാണ്.',
+    badgeHigh: 'സ്ഥിതി മോശം',
+    badgeSevere: 'സ്ഥിതി അപകടകരം',
   },
   kn: {
     progressUnderstanding: 'ನಿಮ್ಮ ಪ್ರಶ್ನೆ ಓದಲಾಗುತ್ತಿದೆ…',
@@ -150,6 +182,10 @@ export const ASSISTANT_TRANSLATIONS: Readonly<Record<string, Record<AssistantKey
     stopReading: 'ಓದುವುದನ್ನು ನಿಲ್ಲಿಸಿ',
     pfzWhyRough: 'ಅಲ್ಲಿ ಪರಿಸ್ಥಿತಿ ಕೆಟ್ಟದಾಗಿರಬಹುದು ({d}).',
     tripZoneSea: 'ಅಲ್ಲಿ: ಅಲೆಗಳು {w} ಮೀ ವರೆಗೆ, ಗಾಳಿ {k} ಕಿಮೀ/ಗಂಟೆ ವರೆಗೆ',
+    showDetails: 'ಪೂರ್ಣ ವಿವರ',
+    detailsEnglish: 'ಈ ವಿವರಗಳು ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿವೆ.',
+    badgeHigh: 'ಪರಿಸ್ಥಿತಿ ಚೆನ್ನಾಗಿಲ್ಲ',
+    badgeSevere: 'ಪರಿಸ್ಥಿತಿ ಅಪಾಯಕಾರಿ',
   },
   gu: {
     progressUnderstanding: 'તમારો પ્રશ્ન વંચાઈ રહ્યો છે…',
@@ -164,6 +200,10 @@ export const ASSISTANT_TRANSLATIONS: Readonly<Record<string, Record<AssistantKey
     stopReading: 'વાંચવાનું બંધ કરો',
     pfzWhyRough: 'ત્યાં પરિસ્થિતિ ખરાબ રહેવાની શક્યતા છે ({d}).',
     tripZoneSea: 'ત્યાં: મોજાં {w} મી સુધી, પવન {k} કિમી/કલાક સુધી',
+    showDetails: 'પૂરી વિગત',
+    detailsEnglish: 'આ વિગતો અંગ્રેજીમાં છે.',
+    badgeHigh: 'પરિસ્થિતિ ખરાબ',
+    badgeSevere: 'પરિસ્થિતિ જોખમી',
   },
   or: {
     progressUnderstanding: 'ଆପଣଙ୍କ ପ୍ରଶ୍ନ ପଢ଼ାଯାଉଛି…',
@@ -178,5 +218,9 @@ export const ASSISTANT_TRANSLATIONS: Readonly<Record<string, Record<AssistantKey
     stopReading: 'ପଢ଼ିବା ବନ୍ଦ କରନ୍ତୁ',
     pfzWhyRough: 'ସେଠାରେ ପରିସ୍ଥିତି ଖରାପ ରହିପାରେ ({d})।',
     tripZoneSea: 'ସେଠାରେ: ଲହଡ଼ି {w} ମି ପର୍ଯ୍ୟନ୍ତ, ପବନ {k} କିମି/ଘଣ୍ଟା ପର୍ଯ୍ୟନ୍ତ',
+    showDetails: 'ପୂରା ବିବରଣୀ',
+    detailsEnglish: 'ଏହି ବିବରଣୀ ଇଂରାଜୀରେ ଅଛି।',
+    badgeHigh: 'ପରିସ୍ଥିତି ଖରାପ',
+    badgeSevere: 'ପରିସ୍ଥିତି ବିପଜ୍ଜନକ',
   },
 };

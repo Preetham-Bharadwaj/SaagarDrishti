@@ -40,6 +40,8 @@ export interface AgentContext {
   locationNote?: string | null;
   /** True when the answer is for a place named over the user's real position. */
   placeIsNamed?: boolean;
+  /** Set when the user is inland and the nearest port stands in for them. */
+  nearestPort?: { label: string; km: number } | null;
   /** What the safety layer found, for the writer. */
   safety?: SafetyReport | null;
   /** Hints from the phone. Never trusted for anything but this user's own answer. */

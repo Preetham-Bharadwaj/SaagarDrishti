@@ -1,25 +1,73 @@
 @import 'tailwindcss';
 
-/* Design tokens — a deep-ocean palette tuned for readability on deck. */
+/*
+ * Design tokens — a light, ocean-inspired palette for reading on deck in
+ * sunlight.
+ *
+ * The token NAMES are historical: the shell was once dark navy ("abyss") with
+ * pale text ("foam"). Every component is written against these names, so the
+ * redesign remaps their VALUES instead of touching every class — and keeps the
+ * pairings that matter for contrast: `abyss-*` are now the surfaces (light),
+ * `foam-*` the text (dark), and `text-abyss-950` on a `signal-*` fill is now
+ * white on a deep colour, still well above WCAG AA.
+ *
+ *   abyss-950  page background        #F6FAFB
+ *   abyss-900  surface (cards)        #FFFFFF
+ *   abyss-800  secondary surface      #EAF4F7
+ *   abyss-700  border                 #DCE8EC
+ *   abyss-600  strong border          #C2D5DC
+ *   foam-100   main text (deep blue)  #123E50   (11.9:1 on white)
+ *   foam-300   secondary text         #3F6475   (6.4:1 on white)
+ *   foam-500 / signal-teal  primary   #087F98   (4.6:1 on white)
+ *   signal-lime   success             #21865F   (4.6:1)
+ *   signal-amber  caution, as ink     #9A5B00   (5.6:1) — the bright caution
+ *                 #E5A33D is `caution` and used only as a fill or a border
+ *   signal-coral  danger              #C93636   (5.0:1)
+ *
+ * New code should prefer the semantic names (`ocean`, `ink`, `muted`,
+ * `surface`, `line`, `success`, `caution`, `danger`).
+ */
 @theme {
-  --color-abyss-950: #03121f;
-  --color-abyss-900: #061d30;
-  --color-abyss-800: #0a2b44;
-  --color-abyss-700: #0f3a59;
-  --color-abyss-600: #16506f;
+  --color-abyss-950: #f6fafb;
+  --color-abyss-900: #ffffff;
+  --color-abyss-800: #eaf4f7;
+  --color-abyss-700: #dce8ec;
+  --color-abyss-600: #c2d5dc;
+  --color-abyss-500: #9fbac4;
 
-  --color-foam-100: #e6f6fb;
-  --color-foam-300: #9fd8e8;
-  --color-foam-500: #38bdf8;
+  --color-foam-100: #123e50;
+  --color-foam-300: #3f6475;
+  --color-foam-500: #087f98;
 
-  --color-signal-teal: #22d3ee;
-  --color-signal-amber: #fbbf24;
-  --color-signal-coral: #fb7185;
-  --color-signal-lime: #a3e635;
+  --color-signal-teal: #087f98;
+  --color-signal-amber: #9a5b00;
+  --color-signal-coral: #c93636;
+  --color-signal-lime: #21865f;
 
+  --color-ocean: #087f98;
+  --color-ocean-dark: #066a7f;
+  --color-ocean-soft: #e3f3f6;
+  --color-ink: #123e50;
+  --color-muted: #3f6475;
+  --color-page: #f6fafb;
+  --color-surface: #ffffff;
+  --color-surface-2: #eaf4f7;
+  --color-line: #dce8ec;
+  --color-success: #21865f;
+  --color-success-soft: #e6f4ee;
+  --color-caution: #e5a33d;
+  --color-caution-ink: #9a5b00;
+  --color-caution-soft: #fdf3e2;
+  --color-danger: #d64545;
+  --color-danger-ink: #c93636;
+  --color-danger-soft: #fbeaea;
+
+  /* System UI first, then Noto for each Indian script the phone may lack. */
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-    'Noto Sans', sans-serif;
+    'Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Bengali', 'Noto Sans Tamil', 'Noto Sans Telugu',
+    'Noto Sans Kannada', 'Noto Sans Malayalam', 'Noto Sans Gujarati', 'Noto Sans Oriya',
+    'Nirmala UI', sans-serif;
   --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 
   /* The hairline that sweeps under the layer bar while layers load. */
@@ -41,10 +89,61 @@ body {
 }
 
 body {
-  background-color: var(--color-abyss-950);
-  color: var(--color-foam-100);
+  background-color: var(--color-page);
+  color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Indic scripts stack vowel signs above and below the line: give them room. */
+:lang(hi),
+:lang(mr),
+:lang(bn),
+:lang(ta),
+:lang(te),
+:lang(kn),
+:lang(ml),
+:lang(gu),
+:lang(or) {
+  line-height: 1.65;
+}
+
+/* One visible focus ring everywhere, for keyboards and switch access. */
+:focus-visible {
+  outline: 3px solid var(--color-ocean);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Soft elevation used by cards and floating map furniture. */
+.shadow-soft {
+  box-shadow:
+    0 1px 2px rgb(18 62 80 / 0.06),
+    0 4px 14px rgb(18 62 80 / 0.08);
+}
+.shadow-float {
+  box-shadow:
+    0 2px 4px rgb(18 62 80 / 0.08),
+    0 12px 32px rgb(18 62 80 / 0.16);
+}
+
+/* The mobile sheet slides; reduced motion makes it jump instead. */
+.sheet-animate {
+  transition: height 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet-animate {
+    transition: none;
+  }
+  .animate-bounce,
+  .animate-pulse {
+    animation: none;
+  }
+}
+
+/* Space for the phone's home bar under the bottom navigation. */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /*
@@ -181,7 +280,7 @@ body {
   margin-left: 0;
 }
 
-/* Scrollbars that do not fight the dark theme. */
+/* Thin scrollbars in the shell's own border colour. */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--color-abyss-600) transparent;
@@ -214,16 +313,16 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 9px;
+  padding: 6px 11px;
   border-radius: 9999px;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  color: #0f172a;
-  background: rgb(255 255 255 / 0.96);
-  border: 1.5px solid rgb(15 23 42 / 0.12);
+  color: #123e50;
+  background: rgb(255 255 255 / 0.97);
+  border: 1.5px solid rgb(18 62 80 / 0.16);
   box-shadow:
     0 1px 2px rgb(15 23 42 / 0.1),
     0 6px 16px rgb(15 23 42 / 0.18);
@@ -234,11 +333,9 @@ body {
 .pfz-chip:hover {
   transform: translate(-50%, -50%) scale(1.05);
 }
-.pfz-chip__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  flex: 0 0 auto;
+.pfz-chip__sign {
+  font-size: 12px;
+  line-height: 1;
 }
 .pfz-chip__meta {
   font-weight: 500;
@@ -250,15 +347,17 @@ body {
  * all but vanish against pale land.
  */
 .pfz-chip--recommended {
-  border-color: #4d7c0f;
+  border-color: #087f98;
   box-shadow:
-    0 0 0 3px rgb(77 124 15 / 0.2),
+    0 0 0 3px rgb(8 127 152 / 0.18),
     0 6px 16px rgb(15 23 42 / 0.2);
 }
 .pfz-chip--selected {
-  border-color: #0e7490;
+  color: #ffffff;
+  background: #087f98;
+  border-color: #066a7f;
   box-shadow:
-    0 0 0 3px rgb(14 116 144 / 0.25),
+    0 0 0 3px rgb(8 127 152 / 0.3),
     0 6px 16px rgb(15 23 42 / 0.2);
 }
 .pfz-chip--avoid {

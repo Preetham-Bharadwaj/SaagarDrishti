@@ -77,7 +77,7 @@ const SAFETY_NATIVE = [
   'അപകട',
 ];
 const GO =
-  /\b(can|should|could|may|shall) (i|we) (go|sail|fish|venture|leave|set out|take)\b|\b(can|should|could|may|shall) (i|we) (continue|carry on|keep|stay|remain)\b|\bok(ay)? to (go|sail|fish)\b|\bgood (day|time) (to|for) (go|fish|sail)|\b(hogbahuda|hogabahuda|hogabahudu|hogbahudu|hogabeka|hogona|pogalama|pokalama|pogalaama|vellavacha|vellocha|vellavaccha|vellagalama|pokamo|pokaamo|jaipariba|jaiparibi)\b|\b(jaana|jana) (theek|thik|sahi)|\bja+ ?sak(te|ta|ti|to)\b|\bja+u? shak(to|te)\b|\bja+i shaka?y\b|\b(jawa|jaoa) jabe\b/;
+  /\b(can|should|could|may|shall) (i|we) (go|sail|fish|venture|leave|set out|take)\b|\b(can|should|could|may|shall) (i|we) (continue|carry on|keep|stay|remain)\b|\b(i|we) (can|should|could|may) (i |we )?(go|sail|fish)\b|\b(ok(ay)?|good|fine|alright) to (go|sail|fish)\b|\bgood (day|time) (to|for) (go|fish|sail)|\b(hogbahuda|hogabahuda|hogabahudu|hogbahudu|hogabeka|hogona|pogalama|pokalama|pogalaama|vellavacha|vellocha|vellavaccha|vellagalama|pokamo|pokaamo|jaipariba|jaiparibi)\b|\b(jaana|jana) (theek|thik|sahi)|\bja+ ?sak(te|ta|ti|to)\b|\bja+u? shak(to|te)\b|\bja+i shaka?y\b|\b(jawa|jaoa) jabe\b/;
 const GO_NATIVE = [
   'ಹೋಗಬಹುದ',
   'ಹೋಗಬೇಕ',
@@ -152,7 +152,7 @@ const LIGHTNING_NATIVE = [
   'ഇടി',
 ];
 const WEATHER =
-  /\b(weather|wind|winds|windy|rain|rainy|storms?|forecast|gale|squalls?|visibility|conditions?|mausam|mosam|havaman|hawaman|havamana|vaanilai|vanilai|kaalavastha|kalavastha|vatavaranam|gaali|hawa)\b/;
+  /\b(weather|wind|winds|windy|rain|rainy|storms?|forecast|gale|squalls?|visibility|conditions?|mausam|mosam|havaman|hawaman|havamana|vaanilai|vanilai|kaalavastha|kalavastha|vatavaranam|gaali|hawa)\b|\b(how|is|will) (is |be )?the (sea|water|ocean) (be )?(now|today|tomorrow|like|ok(ay)?|fine|good|bad|rough|calm)\b|\b(sea|samudra|kadal|kadalu) (state|kaisa|kaise|hege|eppadi|engane)\b/;
 const WARNINGS = /\b(warnings?|alerts?|advisor(y|ies)|bulletins?|chetavani|echcharike)\b/;
 
 const SST = /\b(sst|sea surface temperature|(sea|water|ocean) temp\w*|temperature)\b/;
@@ -261,7 +261,7 @@ const ROUTE_NATIVE = [
   'വഴി',
 ];
 const RETURN =
-  /\b(return|get back|go back|going back|take me back|route me back|head back|back) (me )?(to )?(the |my )?(nearest |closest )?(shore|harbou?r|port|home|land|coast)\b|\b(nearest|closest|safe) (fishing |landing )?(harbou?rs?|ports?|landing cent(re|er)s?|shelter|centres?)\b|\bshelter\b|\b(wapas|vapas|waapas|dadakke|karaikku|odduki)\b/;
+  /\b(go|going|get|come|coming) (back )?home\b|\b(return|get back|go back|going back|take me back|route me back|head back|back) (me )?(to )?(the |my )?(nearest |closest )?(shore|harbou?r|port|home|land|coast)\b|\b(nearest|closest|safe) (fishing |landing )?(harbou?rs?|ports?|landing cent(re|er)s?|shelter|centres?)\b|\bshelter\b|\b(wapas|vapas|waapas|dadakke|karaikku|odduki)\b/;
 const RETURN_NATIVE = [
   'वापस',
   'वापिस',
@@ -470,6 +470,23 @@ export function namesFishingZone(text: string): boolean {
   );
 }
 
+/** "Can I stay here?" is asked by someone already out, not planning a trip. */
+const STAYING = /\b(continue|carry on|keep|stay|remain)\b/;
+
+/**
+ * "Can I go fishing today?" ('go') or "is it safe to fish?" ('safe'); null
+ * when the question is not about going out to fish. "Can I go tomorrow?" says
+ * nothing about fish and, here, can mean nothing else.
+ */
+export function asksAboutFishingTrip(text: string): 'go' | 'safe' | null {
+  const haystack = text.toLowerCase();
+  const goes = any(haystack, GO, GO_NATIVE) && !STAYING.test(haystack);
+  if (!goes && !any(haystack, FISH, NATIVE_TOPIC_WORDS.fish)) return null;
+  // Never "you can plan to go" to someone asking whether to stay out there.
+  if (any(haystack, SAFETY_WORD, SAFETY_NATIVE) || STAYING.test(haystack)) return 'safe';
+  return any(haystack, GO, GO_NATIVE) ? 'go' : null;
+}
+
 /** Every capability the wording plainly asks for, most decision-critical first. */
 export function detectCapabilities(text: string): Capability[] {
   // "Fishing harbour" is a harbour, and "fishing boats" are boats.
@@ -506,7 +523,8 @@ export function detectCapabilities(text: string): Capability[] {
     found.add('ANALYZE_FISH_PRODUCTIVITY');
   }
 
-  if (safetyWord || (go && !(where && fish && /\bwhere\b/.test(haystack)))) {
+  const goingHome = /\b(go|going|get|come|coming) (back )?home\b/.test(haystack);
+  if (safetyWord || (go && !goingHome && !(where && fish && /\bwhere\b/.test(haystack)))) {
     found.add('CHECK_FISHING_CONDITIONS');
   }
 
@@ -547,6 +565,8 @@ export function detectCapabilities(text: string): Capability[] {
 
   if (
     !comparesRoutes &&
+    // Comparing the water along a coast is not comparing fishing zones.
+    !(any(haystack, SST, SST_NATIVE) && !fish) &&
     COMPARE.test(haystack) &&
     !lessCrowded &&
     // "Where should I not go" matches "should ... go" without comparing.

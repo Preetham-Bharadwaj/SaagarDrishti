@@ -1,21 +1,25 @@
 'use client';
 
-import { SUPPORTED_LOCALES, type AssistantMetadata, type ChatMessage } from '@saagardrishti/shared';
+import {
+  SAFETY_DISCLAIMER,
+  SAFETY_DISCLAIMER_TEXT,
+  SUPPORTED_LOCALES,
+  type AssistantMetadata,
+  type ChatMessage,
+} from '@saagardrishti/shared';
 import { useEffect, useState } from 'react';
 
+import { AnswerDetailsView, AnswerSourcesView } from './AnswerDetailsView';
 import { ExecutionView } from './ExecutionView';
-import { ForecastChart } from './ForecastChart';
 import { RiskBadge } from './RiskBadge';
-import { SourceChip } from './SourceChip';
 import { uiText, type UiKey } from '@/lib/i18n';
 import { downloadReport } from '@/lib/report';
 import { isVoiceOutputSupported, speakText, stopSpeaking } from '@/lib/speech';
 
-type Tab = 'answer' | 'evidence' | 'sources' | 'agents';
+type Panel = 'details' | 'sources' | 'agents';
 
-const TAB_LABELS: Record<Tab, UiKey> = {
-  answer: 'tabAnswer',
-  evidence: 'tabEvidence',
+const PANEL_LABELS: Record<Panel, UiKey> = {
+  details: 'showDetails',
   sources: 'tabSources',
   agents: 'tabAgents',
 };
@@ -27,85 +31,44 @@ function formatTime(iso: string): string {
     : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-interface LanguageBadge {
-  text: string;
-  title: string;
-  warn: boolean;
+/**
+ * Said only when an answer is not wholly in the language it was meant for:
+ * anyone can see which language the rest is in. `locale` alone would be a
+ * small lie about what the user is looking at.
+ */
+function languageBadge(metadata: AssistantMetadata): string | null {
+  if (metadata.locale === 'en' || !metadata.partlyEnglish) return null;
+  const entry = SUPPORTED_LOCALES.find((candidate) => candidate.code === metadata.locale);
+  return `${entry?.endonym ?? metadata.locale} + English`;
 }
 
-/**
- * What language this one answer is actually in.
- *
- * Shown only when that is not obvious — i.e. when the answer was meant for a
- * language other than English, which is exactly when the user cannot tell at a
- * glance whether detection worked.
- *
- * The important case is the warning one: `locale` records the language the
- * answer was MEANT to be in, but when no model was available to render it the
- * deterministic writer gives a short summary in that language and the details
- * in English. Badging that as plain "हिन्दी" would be the UI telling a small
- * lie about what the user is looking at, so it names both.
- */
-function languageBadge(metadata: AssistantMetadata): LanguageBadge | null {
-  const { locale } = metadata;
-  if (locale === 'en') {
-    return null;
-  }
+/** The app shows the standing safety note itself, always, by the message box. */
+const STANDING_NOTES: ReadonlySet<string> = new Set([
+  SAFETY_DISCLAIMER,
+  ...Object.values(SAFETY_DISCLAIMER_TEXT),
+]);
 
-  const entry = SUPPORTED_LOCALES.find((candidate) => candidate.code === locale);
-  const endonym = entry?.endonym ?? locale;
-  const englishName = entry?.label ?? locale;
-  const rendered = metadata.llm.provider !== 'rule-based';
-
-  // A question back to the user, and rescue guidance, are fixed text in their own language.
-  if (!rendered && !metadata.clarification && !metadata.emergency) {
-    return {
-      text: `${endonym} + English`,
-      title:
-        `No language model was available to write this answer in ${englishName}, so only the ` +
-        `summary is in ${englishName} and the details are in English.` +
-        (metadata.llm.fallbackReason ? ` (${metadata.llm.fallbackReason})` : ''),
-      warn: true,
-    };
-  }
-
-  return {
-    text: metadata.detectedLanguage ? `${endonym} · detected` : endonym,
-    title: metadata.detectedLanguage
-      ? `Your question was identified as ${englishName}, so this answer is written in ${englishName}.`
-      : `This answer is written in ${englishName}.`,
-    warn: false,
-  };
-}
-
-/**
- * Renders an answer with its caveat lines set apart.
- *
- * Every advisory must carry SAFETY_DISCLAIMER and its caveats, so they cannot
- * be dropped — but run together with the answer they bury the one or two
- * lines the fisherman actually needs. Splitting on the warning marker keeps
- * them on screen while letting the answer read short.
- */
+/** The answer, with any caveat of its own set apart beneath it. */
 function AnswerText({ content }: { content: string }) {
   const lines = content.split('\n');
-  const firstCaveat = lines.findIndex((line) => line.trimStart().startsWith('⚠'));
-  const body = (firstCaveat === -1 ? lines : lines.slice(0, firstCaveat)).join('\n').trim();
-  const caveats =
-    firstCaveat === -1
-      ? []
-      : lines
-          .slice(firstCaveat)
-          .map((line) => line.replace(/^\s*⚠\s*/, '').trim())
-          .filter((line) => line.length > 0);
+  const isCaveat = (line: string): boolean => line.trimStart().startsWith('⚠');
+  const caveats = lines
+    .filter(isCaveat)
+    .map((line) => line.replace(/^\s*⚠\s*/, '').trim())
+    .filter((line) => line.length > 0 && !STANDING_NOTES.has(line));
+  const body = lines
+    .filter((line) => !isCaveat(line))
+    .join('\n')
+    .trim();
 
   return (
     <>
       <p className="whitespace-pre-line">{body}</p>
       {caveats.length > 0 ? (
-        <ul className="mt-3 space-y-1 border-t border-abyss-700 pt-2">
+        <ul className="mt-3 space-y-1 rounded-xl bg-caution-soft px-3 py-2">
           {caveats.map((caveat) => (
-            <li key={caveat} className="flex gap-1.5 text-xs leading-snug text-foam-300/85">
-              <span aria-hidden className="text-signal-amber">
+            <li key={caveat} className="flex gap-1.5 text-sm leading-snug text-ink">
+              <span aria-hidden className="text-caution-ink">
                 ⚠
               </span>
               <span>{caveat}</span>
@@ -136,7 +99,7 @@ export function MessageBubble({
   uiLocale?: string;
 }) {
   const t = uiText(uiLocale);
-  const [tab, setTab] = useState<Tab>('answer');
+  const [open, setOpen] = useState<Panel | null>(null);
   const isUser = message.role === 'user';
   const metadata = isUser ? null : readMetadata(message.metadata);
   // Resolved after mount so server and client render the same markup.
@@ -151,165 +114,88 @@ export function MessageBubble({
 
   const language = metadata ? languageBadge(metadata) : null;
 
-  const availableTabs: Tab[] = ['answer'];
+  const place = metadata?.assumedLocation?.split(',')[0];
+
+  const panels: Panel[] = [];
   if (metadata) {
-    if (metadata.evidence.length > 0) availableTabs.push('evidence');
-    if (metadata.sources.length > 0) availableTabs.push('sources');
+    const { details, evidence, sources } = metadata;
+    if ((details?.sections.length ?? 0) > 0 || evidence.length > 0) panels.push('details');
+    if (sources.length > 0) panels.push('sources');
     // How the platform ran is not something a fisherman needs to read to act
     // on an answer, so it stays hidden unless asked for.
-    if (isDeveloper && metadata.execution) availableTabs.push('agents');
+    if (isDeveloper && metadata.execution) panels.push('agents');
+  }
+
+  const iconButton =
+    'flex h-11 w-11 items-center justify-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ocean';
+
+  if (isUser) {
+    return (
+      <div data-role="user" className="flex justify-end">
+        <div className="max-w-[85%] rounded-3xl rounded-br-md bg-ocean px-4 py-2.5 text-base leading-relaxed font-medium whitespace-pre-line text-white">
+          {message.content}
+        </div>
+      </div>
+    );
   }
 
   return (
-    <div data-role={message.role} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
-      <div className={`max-w-[92%] space-y-1.5 ${isUser ? 'items-end' : 'items-start'}`}>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {metadata?.risk && metadata.risk.level !== 'unknown' ? (
-            <RiskBadge
-              level={metadata.risk.level}
-              score={metadata.risk.score}
-              incomplete={metadata.risk.incomplete}
-            />
-          ) : null}
-
-          {metadata?.assumedLocation ? (
-            <span
-              className="inline-flex items-center gap-1 rounded-full border border-signal-amber/40 bg-signal-amber/10 px-2.5 py-0.5 text-[11px] text-signal-amber"
-              title="This answer is for the place named in your question, not for your own position"
-            >
-              assuming {metadata.assumedLocation}
-            </span>
-          ) : null}
-
-          {language ? (
-            <span
-              lang={language.warn ? 'en' : metadata?.locale}
-              title={language.title}
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] ${
-                language.warn
-                  ? 'border-signal-amber/40 bg-signal-amber/10 text-signal-amber'
-                  : 'border-abyss-600 bg-abyss-800/60 text-foam-300'
-              }`}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                className="h-3 w-3"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden
-              >
-                <circle cx="12" cy="12" r="9" />
-                <path d="M3 12h18M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18" strokeLinecap="round" />
-              </svg>
-              {language.text}
-            </span>
-          ) : null}
-        </div>
-
-        <div
-          className={`rounded-2xl text-base leading-relaxed ${
-            isUser
-              ? 'rounded-br-sm bg-signal-teal px-3.5 py-2.5 font-medium whitespace-pre-line text-abyss-950'
-              : 'rounded-bl-sm border border-abyss-700 bg-abyss-800/70 text-foam-100'
-          }`}
+    <div data-role={message.role} className="flex justify-start gap-2.5">
+      <span
+        aria-hidden
+        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ocean-soft text-ocean"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          className="h-4.5 w-4.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
         >
-          {isUser ? (
-            message.content
-          ) : (
-            <>
-              {availableTabs.length > 1 ? (
-                <div className="flex gap-1 border-b border-abyss-700 px-2 pt-2">
-                  {availableTabs.map((candidate) => (
-                    <button
-                      key={candidate}
-                      type="button"
-                      onClick={() => setTab(candidate)}
-                      className={`min-h-9 rounded-t-md px-3 py-1 text-xs font-medium transition ${
-                        tab === candidate
-                          ? 'bg-abyss-700 text-foam-100'
-                          : 'text-foam-300/60 hover:text-foam-100'
-                      }`}
-                    >
-                      {t(TAB_LABELS[candidate])}
-                      {candidate === 'evidence' && metadata ? ` (${metadata.evidence.length})` : ''}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+          <path d="M2 15c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2" strokeLinecap="round" />
+          <path d="M2 10c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 5-2" strokeLinecap="round" />
+        </svg>
+      </span>
+      <div className="min-w-0 flex-1 space-y-1.5">
+        {metadata?.risk || place || language ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {metadata?.risk ? <RiskBadge level={metadata.risk.level} locale={uiLocale} /> : null}
+            {place ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-medium text-ink">
+                <span aria-hidden>📍</span>
+                {place}
+              </span>
+            ) : null}
+            {language ? (
+              <span className="inline-flex items-center rounded-full bg-caution-soft px-2.5 py-0.5 text-xs font-medium text-caution-ink">
+                {language}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
 
-              <div className="px-3.5 py-2.5">
-                {tab === 'answer' ? <AnswerText content={message.content} /> : null}
-
-                {tab === 'evidence' && metadata ? (
-                  <ul className="space-y-2">
-                    {metadata.layers?.focus ? (
-                      <li className="border-l-2 border-signal-teal/40 pl-2.5">
-                        <p className="mb-1 text-[11px] tracking-wide text-foam-300/60 uppercase">
-                          Forecast chart
-                        </p>
-                        <ForecastChart point={metadata.layers.focus} />
-                      </li>
-                    ) : null}
-                    {metadata.evidence.map((item) => (
-                      <li key={item.id} className="border-l-2 border-signal-teal/40 pl-2.5">
-                        <p className="text-[11px] tracking-wide text-foam-300/60 uppercase">
-                          {item.label}
-                        </p>
-                        <p className="text-sm">{item.value}</p>
-                        <p className="text-[10px] text-foam-300/40">
-                          {metadata.sources.find((source) => source.id === item.sourceId)?.name ??
-                            item.sourceId}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-
-                {tab === 'sources' && metadata ? (
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      {metadata.sources.map((source) => (
-                        <SourceChip key={source.id} source={source} />
-                      ))}
-                    </div>
-                    {metadata.sources
-                      .filter((source) => source.note)
-                      .map((source) => (
-                        <p key={`${source.id}-note`} className="text-[11px] text-foam-300/60">
-                          <span className="text-foam-300/80">{source.name}:</span> {source.note}
-                        </p>
-                      ))}
-                  </div>
-                ) : null}
-
-                {tab === 'agents' && metadata ? <ExecutionView metadata={metadata} /> : null}
-              </div>
-            </>
-          )}
+        <div className="text-base leading-relaxed text-ink">
+          <AnswerText content={message.content} />
         </div>
+        {open && metadata ? (
+          <div className="rounded-2xl border border-line bg-surface p-3">
+            {open === 'details' ? (
+              <AnswerDetailsView metadata={metadata} uiLocale={uiLocale} />
+            ) : open === 'sources' ? (
+              <AnswerSourcesView metadata={metadata} />
+            ) : (
+              <ExecutionView metadata={metadata} />
+            )}
+          </div>
+        ) : null}
 
-        <div className="flex items-center gap-2">
-          <p className={`text-[11px] text-foam-300/70 ${isUser ? 'text-right' : 'text-left'}`}>
-            {formatTime(message.createdAt)}
-            {message.location
-              ? ` · ${message.location.latitude.toFixed(3)}, ${message.location.longitude.toFixed(3)}`
-              : ''}
-            {metadata?.partial ? ' · partial data' : ''}
-          </p>
-          {!isUser && metadata ? (
+        <div className="-ml-2 flex flex-wrap items-center gap-x-1">
+          {canSpeak ? (
             <button
               type="button"
-              onClick={() => downloadReport(question, message)}
-              className="min-h-11 px-1 text-xs text-foam-300/80 underline decoration-dotted underline-offset-2 transition hover:text-signal-teal"
-              title="Download this answer, with its evidence and sources, as a Markdown report"
-            >
-              {t('downloadReport')}
-            </button>
-          ) : null}
-          {!isUser && canSpeak ? (
-            <button
-              type="button"
+              aria-label={speaking ? t('stopReading') : t('listen')}
+              title={speaking ? t('stopReading') : t('listen')}
+              aria-pressed={speaking}
               onClick={() => {
                 if (speaking) {
                   stopSpeaking();
@@ -321,13 +207,63 @@ export function MessageBubble({
                 // summary in this language, and that is the part to hear.
                 speakText(message.content, metadata?.locale ?? 'en', () => setSpeaking(false));
               }}
-              className={`min-h-9 rounded-full px-2 text-sm underline decoration-dotted underline-offset-2 transition hover:text-signal-teal ${
-                speaking ? 'text-signal-teal' : 'text-foam-300'
-              }`}
+              className={`${iconButton} ${speaking ? 'bg-ocean-soft text-ocean' : ''}`}
             >
-              {speaking ? t('stopReading') : t('listen')}
+              <svg
+                viewBox="0 0 24 24"
+                className="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden
+              >
+                <path d="M4 9v6h4l5 4V5L8 9H4Z" strokeLinejoin="round" />
+                {speaking ? (
+                  <path d="M17 9v6M20 9v6" strokeLinecap="round" />
+                ) : (
+                  <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" strokeLinecap="round" />
+                )}
+              </svg>
             </button>
           ) : null}
+          {panels.map((panel) => (
+            <button
+              key={panel}
+              type="button"
+              aria-expanded={open === panel}
+              onClick={() => setOpen(open === panel ? null : panel)}
+              className={`min-h-11 rounded-full px-3 text-sm font-medium transition hover:bg-surface-2 ${
+                open === panel ? 'bg-ocean-soft text-ocean-dark' : 'text-muted'
+              }`}
+            >
+              {t(PANEL_LABELS[panel])} <span aria-hidden>{open === panel ? '▴' : '▾'}</span>
+            </button>
+          ))}
+          {metadata ? (
+            <button
+              type="button"
+              onClick={() => downloadReport(question, message)}
+              aria-label={t('downloadReport')}
+              title={t('downloadReport')}
+              className={iconButton}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden
+              >
+                <path
+                  d="M12 4v11M7 10l5 5 5-5M5 20h14"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          ) : null}
+          <span className="px-1 text-xs text-muted">{formatTime(message.createdAt)}</span>
         </div>
       </div>
     </div>

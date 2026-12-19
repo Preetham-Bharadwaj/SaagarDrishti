@@ -55,9 +55,22 @@ export function UserMenu({ locale = 'en' }: { locale?: string }) {
     return (
       <Link
         href={`/login?lang=${encodeURIComponent(locale)}`}
-        className="inline-flex min-h-11 items-center rounded-full border border-abyss-700 bg-abyss-900 px-3 text-xs whitespace-nowrap text-foam-300 transition hover:border-signal-teal/50 hover:text-signal-teal"
+        aria-label={t('signIn')}
+        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-sm font-medium whitespace-nowrap text-ink transition hover:border-ocean hover:text-ocean"
       >
-        {t('signIn')}
+        <svg
+          viewBox="0 0 24 24"
+          className="h-5 w-5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          aria-hidden
+        >
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21a8 8 0 0 1 16 0" strokeLinecap="round" />
+        </svg>
+        {/* A phone keeps the room for the place name; the icon says it. */}
+        <span className="max-sm:hidden">{t('signIn')}</span>
       </Link>
     );
   }

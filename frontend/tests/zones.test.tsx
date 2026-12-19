@@ -152,5 +152,7 @@ describe('a question about a place nobody could be sure of', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Minicoy' }));
     expect(onSend).toHaveBeenCalledWith('Minicoy');
+    // The standing safety note, once and always in view.
+    expect(screen.getAllByText(`⚠ ${t('safetyDisclaimer')}`)).toHaveLength(1);
   });
 });

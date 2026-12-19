@@ -54,6 +54,8 @@ const ContextSchema = z.object({
     .nullable()
     .default(null),
   capabilities: z.array(z.enum(CAPABILITIES)).max(8).default([]),
+  /** They asked whether they can go fishing, or whether it is safe to. */
+  trip: z.enum(['go', 'safe']).nullable().default(null),
   timeframe: z.enum(['now', 'today', 'tomorrow', 'coming_days']).default('now'),
   window: Window.nullable().default(null),
   zones: z.array(ShownZone).max(6).default([]),

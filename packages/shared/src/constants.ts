@@ -114,6 +114,5 @@ export const API_ROUTES = {
 
 /** Safety text the UI must show wherever a route or go/no-go reading appears. */
 export const SAFETY_DISCLAIMER =
-  'Advisory only. SaagarDrishti is not a navigation system and does not replace official ' +
-  'INCOIS and IMD bulletins or your own judgement at sea. Always confirm with your harbour ' +
-  'authority before sailing.';
+  'Advice only, not a navigation system. Check the official INCOIS and IMD bulletins ' +
+  'and ask your harbour before you go.';

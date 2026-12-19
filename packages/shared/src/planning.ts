@@ -92,7 +92,8 @@ export interface QueryUnderstanding {
   timeWindow: { fromIso: string; toIso: string; label: string };
   /** Where the answer is for, and how that was decided. */
   place: {
-    source: 'gps' | 'manual' | 'named' | 'previous' | 'none';
+    /** 'nearest_port': the user is inland, and the answer says which port was used. */
+    source: 'gps' | 'manual' | 'named' | 'previous' | 'nearest_port' | 'none';
     label: string | null;
   };
   zoneReference: ZoneReference | null;
@@ -163,6 +164,8 @@ export interface SafetyIssue {
     | 'route_crosses_restricted';
   severity: 'critical' | 'caution';
   message: string;
+  /** The areas it is about, for a message written in another language. */
+  names?: string;
 }
 
 export interface SafetyReport {

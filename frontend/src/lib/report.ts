@@ -1,4 +1,9 @@
-import { AGENT_LABELS, type AssistantMetadata, type ChatMessage } from '@saagardrishti/shared';
+import {
+  AGENT_LABELS,
+  SAFETY_DISCLAIMER,
+  type AssistantMetadata,
+  type ChatMessage,
+} from '@saagardrishti/shared';
 
 /** The metadata column is free-form jsonb, so narrow it defensively. */
 function readMetadata(message: ChatMessage): AssistantMetadata | null {
@@ -35,9 +40,19 @@ export function buildReportMarkdown(question: string, answer: ChatMessage): stri
 
   if (metadata?.assumedLocation) {
     lines.push(
-      `> This answer is for **${metadata.assumedLocation}**, a place named in the conversation, not a measured position.`,
+      `> This answer is for **${metadata.assumedLocation}**, not for a measured position.`,
       '',
     );
+  }
+
+  if (metadata?.details) {
+    for (const { heading, lines: facts } of metadata.details.sections) {
+      if (facts.length > 0)
+        lines.push(`## ${heading}`, '', ...facts.map((fact) => `- ${fact}`), '');
+    }
+    if (metadata.details.limits.length > 0) {
+      lines.push('## What is not known', '', ...metadata.details.limits.map((l) => `- ${l}`), '');
+    }
   }
 
   if (metadata?.risk && metadata.risk.level !== 'unknown') {
@@ -106,13 +121,7 @@ export function buildReportMarkdown(question: string, answer: ChatMessage): stri
     );
   }
 
-  lines.push(
-    '---',
-    '',
-    '*Advisory only. SaagarDrishti is not a navigation system and does not replace official ' +
-      'INCOIS and IMD bulletins or your own judgement at sea. Always confirm with your harbour ' +
-      'authority before sailing.*',
-  );
+  lines.push('---', '', `*${SAFETY_DISCLAIMER}*`);
 
   return lines.join('\n');
 }
