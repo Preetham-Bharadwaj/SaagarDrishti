@@ -270,7 +270,19 @@ const fromStore = (collection: GeoJsonCollection, origin: GeoPoint | null, sourc
   unreadable: unreadableIn(collection),
 });
 
-export async function fetchPfzAdvisories(origin: GeoPoint | null): Promise<PfzResult> {
+/**
+ * INCOIS is slow at times: a first request has taken over half a minute. An
+ * answer cannot wait that long, so it tries twice and then uses the stored
+ * advisory, labelled as stored. The background refresh can wait, and keeps
+ * that stored copy recent.
+ */
+const ANSWER_FETCH = { timeoutMs: 11_000, retries: 1 };
+const BACKGROUND_FETCH = { timeoutMs: 60_000, retries: 2 };
+
+export async function fetchPfzAdvisories(
+  origin: GeoPoint | null,
+  options: { background?: boolean } = {},
+): Promise<PfzResult> {
   const wfsBase = env.sources.incoisPfzWfsUrl;
 
   if (wfsBase === null) {
@@ -309,6 +321,7 @@ export async function fetchPfzAdvisories(origin: GeoPoint | null): Promise<PfzRe
     url,
     cacheKey: `incois:pfz:${env.sources.incoisPfzLayer}`,
     ttlSeconds: 10_800,
+    ...(options.background ? BACKGROUND_FETCH : ANSWER_FETCH),
     parse: (raw) => {
       if (!isCollection(raw)) {
         throw new Error('INCOIS PFZ endpoint did not return a GeoJSON FeatureCollection');
@@ -349,13 +362,13 @@ export async function fetchPfzAdvisories(origin: GeoPoint | null): Promise<PfzRe
 }
 
 /**
- * Chlorophyll-a from an ERDDAP griddap dataset.
+ * Chlorophyll-a from an INCOIS ERDDAP griddap dataset, where one is set.
  *
  * ERDDAP's griddap query grammar is dataset-specific, so the dataset id is
  * configuration rather than a hardcoded guess. Returns null — never a
  * fabricated concentration — when no dataset is configured or reachable.
  */
-export async function fetchChlorophyll(
+export async function fetchIncoisChlorophyll(
   location: GeoPoint,
 ): Promise<{ value: number | null; source: SourceRef }> {
   const base = env.sources.incoisErddapBase;

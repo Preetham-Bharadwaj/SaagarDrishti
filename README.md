@@ -44,7 +44,7 @@ were verified and which were not.
 | -------------- | ------------------------------------------------------------------------ | ----------------------------------- |
 | **PFZ**        | INCOIS Potential Fishing Zone advisory lines, with distance and bearing  | INCOIS WFS (see below)              |
 | **Weather**    | Waves, swell, wind, rain, visibility, cyclone tracks, official bulletins | Open-Meteo Marine + Forecast, IMD   |
-| **Ocean Data** | Sea surface temperature, thermal fronts, chlorophyll-a                   | Open-Meteo Marine, INCOIS ERDDAP    |
+| **Ocean Data** | Sea surface temperature, satellite chlorophyll, tide estimate            | Open-Meteo Marine, NOAA CoastWatch  |
 | **GIS & Risk** | Geofencing against maritime zones, conservative hazard scoring           | PostGIS, NDMA SACHET                |
 | **Route**      | Compares checked sea paths and harbours by forecast along the way        | PostGIS + Natural Earth, Open-Meteo |
 | **Response**   | Builds a deterministic brief, then renders it in the user's language     | —                                   |

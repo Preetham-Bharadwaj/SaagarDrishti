@@ -38,9 +38,17 @@ export const SOURCE_DEFINITIONS = {
     name: 'INCOIS ERDDAP Ocean Data',
     url: 'https://incois.gov.in/',
   },
+  'noaa-chlorophyll': {
+    name: 'NOAA CoastWatch satellite chlorophyll (NOAA-20 VIIRS)',
+    url: 'https://coastwatch.noaa.gov/erddap/griddap/noaacwN20VIIRSchlaDaily.html',
+  },
+  'noaa-sst': {
+    name: 'NOAA CoastWatch blended sea surface temperature',
+    url: 'https://coastwatch.noaa.gov/erddap/griddap/noaacwBLENDEDCsstDaily.html',
+  },
   tide: {
-    name: 'Tide predictions',
-    url: 'https://github.com/',
+    name: 'Open-Meteo sea-level model (tide estimate, not a tide table)',
+    url: 'https://open-meteo.com/en/docs/marine-weather-api',
   },
   // User-reported and unverified; never an official source.
   'saagardrishti-community': {

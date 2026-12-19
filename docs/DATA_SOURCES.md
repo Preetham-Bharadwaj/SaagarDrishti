@@ -97,6 +97,33 @@ costs lives.
 then matches them by state and shows them as text. It never draws an area the
 issuer did not publish.
 
+### Satellite chlorophyll and sea temperature: NOAA CoastWatch
+
+- Server: `https://coastwatch.noaa.gov/erddap` (`NOAA_ERDDAP_BASE`). No key; NOAA
+  lets the data be used and redistributed for free.
+- Chlorophyll: `noaacwN20VIIRSchlaDaily`, mg/m³, 4 km, daily since August 2021.
+- Sea temperature: `noaacwBLENDEDCsstDaily`, °C, 5 km, daily since 2002. Used only
+  for the comparison with earlier years; forecasts stay with Open-Meteo.
+- Checked on 19 December 2026: the newest chlorophyll image was of 16 December,
+  and ten images together covered 343 of 361 grid points off Karnataka.
+
+Cloud hides the sea from the chlorophyll sensor on many days, so
+`datasources/satelliteOcean.ts` takes the middle value of the last ten images
+within about 28 km, and every answer carries the dates of those images. Fewer
+than three clear points means no value. These are measured values, not the
+gap-filled product, which interpolates. Near river mouths mud reads as
+chlorophyll; answers say so, and a survey does not rank such water first.
+
+"Why has the catch fallen" compares the last ten images with the same two weeks
+of the three years before. It states the figures and never a cause.
+
+### Tide estimate: Open-Meteo sea level
+
+`sea_level_height_msl` from the same marine endpoint, hourly. `datasources/tide.ts`
+finds the turning points. **It is a model estimate, not a tide table**, and every
+answer says that. Heights are above mean sea level, not above a chart's zero, and
+the tide inside a creek or river mouth can turn at another time.
+
 ### Lightning
 
 No free, verified live lightning feed was found for Indian waters. IITM runs a
@@ -136,6 +163,11 @@ Behaviour at each stage:
 | Set but failing           | The last stored snapshot, marked `cached` **with its true age** and a note to confirm against the official bulletin |
 | Set, failing, no snapshot | `unavailable` — never an empty "no zones" answer                                                                    |
 
+INCOIS is slow at times; a first request has taken over 30 seconds. An answer
+tries twice, 11 seconds each, and then uses the stored advisory, marked `cached`
+with its age. A background refresh, on the same timer as the warnings, waits up
+to a minute and keeps that stored copy recent.
+
 To verify the host yourself, open the INCOIS PFZ WebGIS page in a browser with
 the network tab open and read the WFS request it issues.
 
@@ -164,30 +196,16 @@ INCOIS_ERDDAP_BASE=https://<verified erddap host>/erddap
 INCOIS_CHLOROPHYLL_DATASET=<datasetID>
 ```
 
-Unset, `chlorophyllMgM3` stays `null` and the Ocean Data Agent reports the
-reading as unavailable. Sea surface temperature is unaffected — it comes from
-Open-Meteo Marine and works out of the box.
+Unset, NOAA CoastWatch is used (above). INCOIS's own chlorophyll dataset ends in
+2006, so there is nothing to set here unless INCOIS publishes a current one.
 
-### Tide
+### ISRO — MOSDAC
 
-No free, India-wide, verified tide-prediction API was found while this was
-built. NOAA's Tides & Currents API only covers US stations; the commercial
-options (Stormglass, WorldTides) are key-gated services this project has not
-verified against a real key, so wiring one in would mean guessing a request
-shape against an unconfirmed contract — exactly what this document exists to
-avoid.
-
-```bash
-TIDE_API_BASE=https://<a host you verified>/...
-TIDE_API_KEY=<your key>
-```
-
-Unset (the default), the Ocean Data Agent reports tide as **explicitly
-unavailable**, with the reason, in every answer where it would otherwise be
-relevant — never silently dropped. To add a real source, verify it yourself,
-then implement the actual request in `backend/src/datasources/tide.ts` (the
-env vars and the `TideReading` shape are already wired through to the agent
-and the answer text; only the request itself needs writing).
+MOSDAC publishes Oceansat-3 chlorophyll and sea temperature. Its download API
+asks for a MOSDAC account (user name and password in its `config.json`; manual at
+<https://mosdac.gov.in/node/2070>, read on 19 December 2026), so nothing here uses
+it. With an account, an adapter would go beside `satelliteOcean.ts` and run in
+the background, because MOSDAC serves whole files and not single points.
 
 ---
 
@@ -277,25 +295,17 @@ entering a harbour.
 
 Checked in December 2026. "Cost" means what the project would pay.
 
-| Data                             | Where it could come from                                       | What is needed                                     | Settings                                           | Now                                                         |
-| -------------------------------- | -------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------- |
-| Marine bulletins, port warnings  | IMD API                                                        | Register with IMD, then be granted access. No cost | `IMD_API_KEY`, `IMD_AUTH_TOKEN`                    | Built, never run against real credentials                   |
-| Live lightning                   | IITM or IMD                                                    | A written request                                  | None yet                                           | Not available; forecast thunderstorm codes only             |
-| Tide times and heights           | INCOIS or the Survey of India's tide tables                    | Permission to reuse them                           | `TIDE_API_BASE`, `TIDE_API_KEY`                    | Not available, and said so                                  |
-| Chlorophyll as a number          | NOAA CoastWatch ERDDAP (see below); INCOIS ERDDAP ends in 2006 | Nothing: public, no key                            | `INCOIS_ERDDAP_BASE`, `INCOIS_CHLOROPHYLL_DATASET` | Not wired in. The NASA GIBS layer is a picture, not a value |
-| Sea temperature, currents, waves | Open-Meteo Marine                                              | Nothing for non-commercial use                     | `OPEN_METEO_MARINE_URL`                            | Working: model values, not measurements                     |
-| Legal boundaries, closed areas   | Ministry of External Affairs, National Hydrographic Office     | Official geometry with permission to use it        | Files in `backend/data/zones/`                     | Not available. Crossing warnings stay off                   |
-| Harbours and landing centres     | CMFRI, state fisheries departments                             | A list with positions and permission to use it     | `backend/seeds/`                                   | 30 approximate entries                                      |
+| Data                             | Where it could come from                                   | What is needed                                     | Settings                        | Now                                              |
+| -------------------------------- | ---------------------------------------------------------- | -------------------------------------------------- | ------------------------------- | ------------------------------------------------ |
+| Marine bulletins, port warnings  | IMD API                                                    | Register with IMD, then be granted access. No cost | `IMD_API_KEY`, `IMD_AUTH_TOKEN` | Built, never run against real credentials        |
+| Live lightning                   | IITM or IMD                                                | A written request                                  | None yet                        | Not available; forecast thunderstorm codes only  |
+| Official tide tables             | INCOIS or the Survey of India                              | Permission to reuse them                           | None yet                        | Model estimate from Open-Meteo, labelled as one  |
+| ISRO satellite data              | MOSDAC (Oceansat-3)                                        | A MOSDAC account. No cost                          | None yet                        | Not used. NOAA satellite values are used instead |
+| Sea temperature, currents, waves | Open-Meteo Marine                                          | Nothing for non-commercial use                     | `OPEN_METEO_MARINE_URL`         | Working: model values, not measurements          |
+| Legal boundaries, closed areas   | Ministry of External Affairs, National Hydrographic Office | Official geometry with permission to use it        | Files in `backend/data/zones/`  | Not available. Crossing warnings stay off        |
+| Harbours and landing centres     | CMFRI, state fisheries departments                         | A list with positions and permission to use it     | `backend/seeds/`                | 30 approximate entries                           |
 
 None of these is filled with an estimate that looks like the real thing.
-
-**Chlorophyll, the next thing worth adding.** NOAA CoastWatch
-(<https://coastwatch.noaa.gov/erddap>) serves measured values in mg/m³, free to
-use and redistribute. One request was made on 17 December 2026: the gap-filled
-daily 9 km dataset `noaacwNPPN20VIIRSDINEOFDaily` answered 0.33 mg/m³ off Kochi,
-dated **3 November 2026**. Its values are partly interpolated and that one was six
-weeks old, so an adapter must show the date and say which values are filled in.
-It also needs its own source name: the current adapter would label it INCOIS.
 
 ---
 

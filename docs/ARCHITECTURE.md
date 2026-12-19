@@ -46,13 +46,20 @@ back to shore, which keeps the route and carries the warning).
 
 ## Planning: rules first, model second
 
-`planWithRules` runs on every question. It reads one or more of 21 capabilities
+`planWithRules` runs on every question. It reads one or more of the capabilities
 (`CAPABILITIES` in `packages/shared/src/planning.ts`), the time window, a
 destination and any pointer to a zone shown earlier. Plain questions stop there
 and cost no model call. For the rest a Gemini or Groq model may _add_
 capabilities from the same list, never remove one, so a confused model cannot
 strip the safety agents out of a safety question. It may also name a place, which
 is then looked up in our own table: it cannot supply a coordinate.
+
+Three readings worth knowing about:
+
+- **"The day after"** is counted from the day last answered for, not from today.
+- **"From Mangalore to Malpe"** starts the route at the first name, not at the phone.
+- **A route with no destination** goes to the recommended fishing zone, and the
+  answer says that this was assumed. If no zone can be recommended, it asks.
 
 With no key, the rule-based plan is the plan. Nothing else degrades.
 

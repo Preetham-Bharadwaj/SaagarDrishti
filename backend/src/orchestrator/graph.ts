@@ -21,7 +21,7 @@ import { routeAgent } from '../agents/routeAgent';
 import { windowFor, type Agent, type AgentContext } from '../agents/types';
 import { weatherAgent } from '../agents/weatherAgent';
 import { env } from '../config/env';
-import { namesFishingZone } from '../llm/capabilities';
+import { namesFishingZone, refersToHome } from '../llm/capabilities';
 import { isLlmEnabled } from '../llm/client';
 import { detectLanguage } from '../llm/language';
 import { quoteExternal } from '../llm/grounding';
@@ -274,6 +274,7 @@ async function planNode(state: GraphStateType): Promise<Partial<GraphStateType>>
     state.question,
     previous,
     now,
+    timezone,
   );
   let modelCalls = 0;
   if (!inherited.includes('topic')) {
@@ -284,7 +285,7 @@ async function planNode(state: GraphStateType): Promise<Partial<GraphStateType>>
       allowModel: state.deadlineAt - Date.now() > ANSWER_RESERVE_MS + 10_000,
     });
     modelCalls = read.planner === 'model' ? 1 : 0;
-    ({ plan, inherited } = applyFollowUp(read, state.question, previous, now));
+    ({ plan, inherited } = applyFollowUp(read, state.question, previous, now, timezone));
   }
 
   // "Show me the route" or "a calmer route" after an answer: the same trip.
@@ -316,6 +317,21 @@ async function planNode(state: GraphStateType): Promise<Partial<GraphStateType>>
         agents: [...new Set<AgentName>([...plan.agents, 'pfz_agent'])],
       };
       inherited = [...inherited, 'zone'];
+    } else if (
+      // "The safest route for a fishing boat" names no destination. A fishing
+      // boat goes to a fishing zone, so the recommended one is used, and the
+      // answer says that this was assumed.
+      !plan.capabilities.includes('RETURN_TO_SHORE') &&
+      // "Is the route still fine?" is about a route there has to have been.
+      !plan.capabilities.includes('EXPLAIN_ROUTE') &&
+      !refersToHome(state.question) &&
+      !/\b(back|home|shore|harbou?r|port)\b/i.test(state.question)
+    ) {
+      plan = {
+        ...plan,
+        destinationAssumed: true,
+        agents: [...new Set<AgentName>([...plan.agents, 'pfz_agent'])],
+      };
     }
   }
 
@@ -370,6 +386,28 @@ async function resolveLocationNode(state: GraphStateType): Promise<Partial<Graph
   const device = state.location;
   const aboutTheBoat =
     plan?.capabilities.some((capability) => ABOUT_THE_BOAT.has(capability)) ?? false;
+
+  // "From Mangalore to Malpe": the trip starts where it says, not at the phone.
+  const origin = plan?.originHint ?? null;
+  if (origin && plan?.agents.includes('route_agent')) {
+    const read = await readPlaceInText(origin, origin).catch(() => null);
+    if (read?.kind === 'place') {
+      return device && haversineKm(device, read.point) <= SAME_PLACE_KM
+        ? { placeSource: client.locationSource === 'manual' ? 'manual' : 'gps' }
+        : { location: read.point, assumedPlace: read.label, placeSource: 'named' };
+    }
+    if (read) {
+      return {
+        location: null,
+        placeSource: 'none',
+        clarification: {
+          missing: 'location',
+          question: askAboutPlace(read, state.locale),
+          ...(read.options.length > 0 ? { options: read.options } : {}),
+        },
+      };
+    }
+  }
 
   if (!device || !aboutTheBoat) {
     try {

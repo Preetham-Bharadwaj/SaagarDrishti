@@ -127,6 +127,7 @@ marineRouter.get(
           ? Math.round((temperatures.reduce((a, b) => a + b, 0) / temperatures.length) * 100) / 100
           : null,
       chlorophyllMgM3: chlorophyll.value,
+      chlorophyllFrom: chlorophyll.from,
       sources: [marine.source, chlorophyll.source],
     });
   }),

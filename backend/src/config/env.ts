@@ -161,16 +161,8 @@ const EnvSchema = z.object({
   /** ERDDAP griddap dataset id supplying chlorophyll-a, when one is available. */
   INCOIS_CHLOROPHYLL_DATASET: z.string().min(1).optional(),
 
-  /*
-   * Tide — unset by default. No free, India-wide tide-prediction API with a
-   * confirmed stable public contract was found while this was built (NOAA's
-   * is US-only; Stormglass/WorldTides are commercial, key-gated services this
-   * project has not verified against). Rather than guess, the Ocean Data
-   * Agent reports tide as explicitly unavailable until a real, verified
-   * source is configured here. See docs/DATA_SOURCES.md.
-   */
-  TIDE_API_BASE: z.string().url().optional(),
-  TIDE_API_KEY: z.string().min(1).optional(),
+  /** NOAA CoastWatch's public server: satellite chlorophyll and sea temperature. No key. */
+  NOAA_ERDDAP_BASE: z.string().url().default('https://coastwatch.noaa.gov/erddap'),
 
   // --- Fetching behaviour --------------------------------------------------
   EXTERNAL_TIMEOUT_MS: z.coerce.number().int().positive().default(12_000),
@@ -327,8 +319,7 @@ export const env = {
     incoisPfzLayer: raw.INCOIS_PFZ_LAYER,
     incoisErddapBase: raw.INCOIS_ERDDAP_BASE?.replace(/\/+$/, '') ?? null,
     incoisChlorophyllDataset: raw.INCOIS_CHLOROPHYLL_DATASET ?? null,
-    tideApiBase: raw.TIDE_API_BASE?.replace(/\/+$/, '') ?? null,
-    tideApiKey: raw.TIDE_API_KEY ?? null,
+    noaaErddapBase: raw.NOAA_ERDDAP_BASE.replace(/\/+$/, ''),
   },
 
   fetching: {

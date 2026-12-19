@@ -146,6 +146,8 @@ export interface OceanFieldPoint {
   currentDirectionDeg: number | null;
   /** Significant wave height, m. */
   waveHeightM: number | null;
+  /** Satellite chlorophyll-a near the point, mg/m³. Absent when not looked for. */
+  chlorophyllMgM3?: number | null;
 }
 
 /** A coarse grid of sampled sea points around a centre, for map overlays. */
@@ -155,6 +157,25 @@ export interface OceanField {
   /** ISO timestamp the field was sampled. */
   generatedAt: string;
   points: OceanFieldPoint[];
+  /** The satellite images the chlorophyll figures come from. */
+  chlorophyllFrom?: SatellitePeriod;
+}
+
+/** The days a satellite value is taken from. These are past images, not "now". */
+export interface SatellitePeriod {
+  from: string;
+  to: string;
+  /** Images that had any clear water in them. */
+  images: number;
+}
+
+/** One measurement now, against the same weeks of earlier years. */
+export interface OceanComparison {
+  measure: 'chlorophyll' | 'sst';
+  unit: 'mg/m³' | '°C';
+  current: SatellitePeriod & { value: number };
+  /** Years that could not be read are left out. */
+  past: Array<{ year: number; value: number }>;
 }
 
 // --- Tide --------------------------------------------------------------------
@@ -165,13 +186,18 @@ export interface TideEvent {
   heightM: number;
 }
 
+/**
+ * High and low water from a sea-level model. An estimate, never an official
+ * tide table: the API and every screen have to say so.
+ */
 export interface TideReading {
   location: GeoPoint;
-  /** `unavailable` unless a real, verified tide source has been configured. */
   status: 'live' | 'unavailable';
+  /** Every turn of the tide in the forecast. Heights are above mean sea level. */
+  events: Array<TideEvent & { kind: 'high' | 'low' }>;
   nextHigh: TideEvent | null;
   nextLow: TideEvent | null;
-  /** Always present: explains the status, and how to configure a real source. */
+  /** Always present: what the figures are, or why there are none. */
   note: string;
 }
 
@@ -180,8 +206,10 @@ export interface TideReading {
 export interface OceanSnapshot {
   location: GeoPoint;
   seaSurfaceTemperatureC: number | null;
-  /** mg/m^3. Null whenever no ocean-colour source is configured or reachable. */
+  /** mg/m^3. Null whenever no ocean-colour source could be read. */
   chlorophyllMgM3: number | null;
+  /** The images that value comes from, when the source says. */
+  chlorophyllFrom?: SatellitePeriod | null;
   /** Change in SST over the recent window, a crude front indicator. */
   sstGradientCPerDeg: number | null;
   /** Plain-language reading of productivity, never stated more precisely than the data allows. */

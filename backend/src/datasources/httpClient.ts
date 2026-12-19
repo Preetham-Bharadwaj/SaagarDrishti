@@ -31,6 +31,9 @@ export interface FetchJsonOptions<T> {
   headers?: Record<string, string>;
   /** Serve an expired snapshot when the provider fails. Default true. */
   allowStale?: boolean;
+  /** For a source that is slow, or that must not hold the whole answer up. */
+  timeoutMs?: number;
+  retries?: number;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -98,6 +101,7 @@ async function attempt(
   url: string,
   headers: Record<string, string> | undefined,
   as: 'json' | 'text',
+  timeoutMs: number,
 ): Promise<{ body: unknown; status: number }> {
   const response = await fetch(url, {
     headers: {
@@ -105,7 +109,7 @@ async function attempt(
       Accept: as === 'json' ? 'application/json' : 'application/xml, text/xml, text/plain, */*',
       ...headers,
     },
-    signal: AbortSignal.timeout(env.fetching.timeoutMs),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 
   if (!response.ok) {
@@ -142,6 +146,8 @@ export async function fetchJson<T>(options: FetchJsonOptions<T>): Promise<FetchO
     parse,
     headers,
     allowStale = true,
+    timeoutMs = env.fetching.timeoutMs,
+    retries = env.fetching.retries,
   } = options;
 
   if (cacheKey) {
@@ -157,9 +163,9 @@ export async function fetchJson<T>(options: FetchJsonOptions<T>): Promise<FetchO
 
   let lastError = 'Unknown error';
 
-  for (let attemptNumber = 0; attemptNumber <= env.fetching.retries; attemptNumber += 1) {
+  for (let attemptNumber = 0; attemptNumber <= retries; attemptNumber += 1) {
     try {
-      const { body } = await attempt(url, headers, as);
+      const { body } = await attempt(url, headers, as, timeoutMs);
       const value = parse(body);
 
       if (cacheKey) {
@@ -179,7 +185,7 @@ export async function fetchJson<T>(options: FetchJsonOptions<T>): Promise<FetchO
           : null;
       lastError = error instanceof Error ? error.message : String(error);
 
-      const canRetry = attemptNumber < env.fetching.retries && isRetryable(status);
+      const canRetry = attemptNumber < retries && isRetryable(status);
       logger.debug(
         { sourceId, url, attempt: attemptNumber + 1, err: lastError, willRetry: canRetry },
         'External fetch attempt failed',

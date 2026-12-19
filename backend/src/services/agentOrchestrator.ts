@@ -129,6 +129,7 @@ const LAYERS_FOR: Readonly<Partial<Record<Capability, readonly string[]>>> = {
   ANALYZE_CHLOROPHYLL: ['chlorophyll'],
   CHECK_WAVES: ['waves'],
   CHECK_BOUNDARY: ['zones'],
+  FIND_ZONES_TO_AVOID: ['zones'],
   RETURN_TO_SHORE: ['features'],
 };
 
@@ -151,7 +152,10 @@ export function buildDirectives(
   const selectedPfzId =
     asked?.id ??
     (fewest?.kind === 'fewest' ? fewest.pfzId : null) ??
-    ranking.find((zone) => zone.recommended)?.id ??
+    // Opening the recommended zone would contradict "which should I avoid".
+    (plan.capabilities.includes('FIND_ZONES_TO_AVOID')
+      ? pfz.find((zone) => zone.geofenceWarning)?.id
+      : ranking.find((zone) => zone.recommended)?.id) ??
     null;
 
   const wanted = new Set<string>(

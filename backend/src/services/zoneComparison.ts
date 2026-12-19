@@ -13,7 +13,7 @@ import {
   type ZoneConditions,
 } from '@saagardrishti/shared';
 
-import type { TimeWindow } from '../agents/types';
+import { forecastDaysFor, type TimeWindow } from '../agents/types';
 import { fetchMarineForecast, fetchWeatherForecast, sliceHours } from '../datasources';
 import { logger } from '../utils/logger';
 import { alertFeedStatus, findAlertsNear } from './alertService';
@@ -51,7 +51,7 @@ async function conditionsAt(
   point: GeoPoint,
   window: TimeWindow,
 ): Promise<{ conditions: ZoneConditions; sources: SourceRef[] }> {
-  const days = Date.parse(window.toIso) - Date.now() > 2 * 86_400_000 ? 4 : 3;
+  const days = forecastDaysFor(window);
   const [marine, weather, feed, alerts] = await Promise.all([
     fetchMarineForecast(point, days),
     fetchWeatherForecast(point, days),

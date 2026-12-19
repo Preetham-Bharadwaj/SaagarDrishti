@@ -1,4 +1,4 @@
-import { cachePrune } from '../datasources';
+import { cachePrune, fetchPfzAdvisories } from '../datasources';
 import { env } from '../config/env';
 import { refreshAlerts } from '../services/alertService';
 import { purgeExpiredMonitors } from '../services/safetyMonitor';
@@ -29,6 +29,10 @@ async function tick(): Promise<void> {
     const result = await refreshAlerts();
     const log = result.status === 'failed' ? logger.warn.bind(logger) : logger.info.bind(logger);
     log({ fetched: result.fetched, stored: result.stored, status: result.status }, result.message);
+
+    // Costs a request only when the three-hour copy has run out. It means an
+    // answer rarely has to wait for INCOIS, and has a recent copy when it fails.
+    await fetchPfzAdvisories(null, { background: true });
 
     await purgeExpiredMonitors();
     await purgeExpiredCredentials();

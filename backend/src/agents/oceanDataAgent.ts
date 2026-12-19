@@ -1,25 +1,62 @@
 import {
   DEFAULT_SEARCH_RADIUS_KM,
+  type GeoPoint,
+  type OceanComparison,
   type OceanField,
+  type OceanFieldPoint,
   type OceanSnapshot,
+  type SatellitePeriod,
+  type TideReading,
 } from '@saagardrishti/shared';
 
-import { emptyOutput, makeEvidence, type Agent, type AgentOutput } from './types';
-import { fetchChlorophyll, fetchMarineForecast, fetchTide } from '../datasources';
+import {
+  emptyOutput,
+  forecastDaysFor,
+  formatIst,
+  makeEvidence,
+  windowFor,
+  type Agent,
+  type AgentOutput,
+  type TimeWindow,
+} from './types';
+import {
+  buildSourceRef,
+  CHLOROPHYLL_NEAR_KM,
+  compareWithEarlierYears,
+  fetchChlorophyll,
+  fetchChlorophyllField,
+  fetchMarineForecast,
+  fetchTide,
+  valueNear,
+} from '../datasources';
 import { sampleOceanField } from '../services/oceanFieldService';
 import { bearingDeg, compassLabel, haversineKm, roundTo } from '../utils/geo';
 
 /**
  * A fisherman's rough idea of "productive" water for the Indian coast: warm
- * but not at the very top of the range, which tends to track chlorophyll
- * fronts reasonably well without needing chlorophyll data to say so. Used
- * only to ORDER real sampled points for a regional survey — never to invent
- * a reading at a point that wasn't actually sampled.
+ * but not at the very top of the range, with plankton in it. Used only to
+ * ORDER real sampled points for a regional survey — never to invent a reading
+ * at a point that wasn't actually sampled.
  */
 const FAVOURABLE_SST_RANGE_C = { min: 26, max: 30 } as const;
 const SURVEY_TOP_N = 3;
 
-function favourabilityScore(sstC: number | null, waveHeightM: number | null): number {
+/** Above this, more chlorophyll is as likely to be river mud as more plankton. */
+const CHLOROPHYLL_ENOUGH = 1;
+/** Samples are tens of kilometres apart; a satellite cell nearer than this is "there". */
+const SURVEY_MATCH_KM = 15;
+/** From here on a reading near the coast is more likely mud than plankton. */
+export const MUDDY_MG_M3 = 5;
+/** Earlier years are worth waiting this long for, and no longer. */
+const HISTORY_WAIT_MS = 24_000;
+
+/** 0 for open-ocean blue water (0.1 mg/m³ or less), 1 from 1 mg/m³ up. */
+function plankton(value: number): number {
+  if (value >= MUDDY_MG_M3) return 0.4;
+  return Math.max(0, Math.min(1, Math.log10(Math.min(value, CHLOROPHYLL_ENOUGH) / 0.1)));
+}
+
+function favourabilityScore({ sstC, waveHeightM, chlorophyllMgM3 }: OceanFieldPoint): number {
   const sstPenalty =
     sstC === null
       ? 2 // unknown counts against a point, but not as badly as a confirmed bad reading
@@ -29,7 +66,86 @@ function favourabilityScore(sstC: number | null, waveHeightM: number | null): nu
           ? sstC - FAVOURABLE_SST_RANGE_C.max
           : 0;
   const wavePenalty = waveHeightM === null ? 0.5 : waveHeightM * 1.5;
-  return -(sstPenalty + wavePenalty);
+  return 2 * plankton(chlorophyllMgM3 ?? 0.1) - sstPenalty - wavePenalty;
+}
+
+/** The survey's points, most favourable first. Ours, not an INCOIS order. */
+export function rankSurvey(field: OceanField): OceanFieldPoint[] {
+  return field.points
+    .filter((point) => point.sstC !== null || point.waveHeightM !== null)
+    .sort((a, b) => favourabilityScore(b) - favourabilityScore(a))
+    .slice(0, SURVEY_TOP_N);
+}
+
+const shortDate = (iso: string): string =>
+  new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${iso}T12:00:00Z`));
+
+/** "satellite images, 4 Dec 2026 to 16 Dec 2026" */
+export function satelliteDates({ from, to }: SatellitePeriod): string {
+  return from === to
+    ? `satellite image of ${shortDate(to)}`
+    : `satellite images, ${shortDate(from)} to ${shortDate(to)}`;
+}
+
+/** The turns of the tide inside the time asked about, or else the next ones. */
+export function tideLines(tide: TideReading, window: TimeWindow, now = new Date()): string[] {
+  const ahead = tide.events.filter((event) => Date.parse(event.time) >= now.getTime());
+  const inside = ahead.filter(
+    (event) =>
+      Date.parse(event.time) >= Date.parse(window.fromIso) &&
+      Date.parse(event.time) <= Date.parse(window.toIso),
+  );
+  return (inside.length > 0 ? inside : ahead.slice(0, 2)).slice(0, 5).map((event) => {
+    const height = `${Math.abs(event.heightM).toFixed(1)} m ${event.heightM < 0 ? 'below' : 'above'} mean sea level`;
+    return `${event.kind === 'high' ? 'High' : 'Low'} tide about ${formatIst(event.time)} (${height}).`;
+  });
+}
+
+type History = Awaited<ReturnType<typeof compareWithEarlierYears>>;
+
+/** Both comparisons, or neither if the server is slow; it is asked again next time. */
+async function earlierYears(location: GeoPoint): Promise<History[]> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<History[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), HISTORY_WAIT_MS);
+  });
+  return Promise.race([
+    Promise.all([
+      compareWithEarlierYears('chlorophyll', location),
+      compareWithEarlierYears('sst', location),
+    ]),
+    late,
+  ]).finally(() => clearTimeout(timer));
+}
+
+const digits = (measure: OceanComparison['measure']): number => (measure === 'sst' ? 1 : 2);
+
+/** One measurement against earlier years, in words. States, never explains. */
+export function describeComparison({ measure, unit, current, past }: OceanComparison): string {
+  const what = measure === 'sst' ? 'Sea surface temperature' : 'Chlorophyll (plankton)';
+  const show = (value: number): string => `${value.toFixed(digits(measure))} ${unit}`;
+  const now = `${what} is ${show(current.value)} (${satelliteDates(current)}).`;
+  if (past.length === 0) {
+    return `${now} Earlier years could not be read to compare with.`;
+  }
+  const years = past.map((entry) => `${entry.year}: ${show(entry.value)}`).join(', ');
+  if (past.length === 1) {
+    return `${now} Only one earlier year could be read (${years}), too little to compare with.`;
+  }
+  const values = past.map((entry) => Number(entry.value.toFixed(digits(measure))));
+  const value = Number(current.value.toFixed(digits(measure)));
+  const verdict =
+    value > Math.max(...values)
+      ? 'higher than in'
+      : value < Math.min(...values)
+        ? 'lower than in'
+        : 'within the range of';
+  return `${now} That is ${verdict} the same weeks of earlier years (${years}).`;
 }
 
 /**
@@ -57,8 +173,8 @@ function describeChlorophyll(value: number): string {
  *
  * Sea surface temperature comes from the marine model the Weather Agent
  * already fetched, so a combined question costs one upstream call rather than
- * two. Chlorophyll comes from a configured ocean-colour dataset; where none is
- * configured the field stays null and the answer says so.
+ * two. Chlorophyll comes from NOAA's satellite images, with their dates; where
+ * cloud hid the sea the field stays null and the answer says so.
  */
 export const oceanDataAgent: Agent = {
   name: 'ocean_data_agent',
@@ -113,14 +229,44 @@ export const oceanDataAgent: Agent = {
         ? roundTo(Math.max(...temperatures) - Math.min(...temperatures), 2)
         : null;
 
-    const chlorophyll = await fetchChlorophyll(context.location);
-    output.sources.push(chlorophyll.source);
+    const window = windowFor(context.plan);
+    const explaining = context.plan.capabilities.includes('ANALYZE_FISH_PRODUCTIVITY');
+    const [chlorophyll, tide, history] = await Promise.all([
+      fetchChlorophyll(context.location),
+      fetchTide(context.location, forecastDaysFor(window)),
+      explaining ? earlierYears(context.location) : [],
+    ]);
+    output.sources.push(chlorophyll.source, ...history.map((entry) => entry.source));
+
+    const comparisons = history.flatMap(({ comparison }) => (comparison ? [comparison] : []));
+    if (explaining) output.findings.oceanHistory = comparisons;
+    for (const comparison of comparisons) {
+      output.evidence.push(
+        makeEvidence(
+          'Compared with earlier years',
+          describeComparison(comparison),
+          comparison.measure === 'sst' ? 'noaa-sst' : 'noaa-chlorophyll',
+        ),
+      );
+    }
 
     // Honest even when it has nothing to report: say tide is unavailable
-    // rather than silently never mentioning it (see datasources/tide.ts).
-    const tide = await fetchTide(context.location);
+    // rather than silently never mentioning it.
     output.findings.tide = tide;
-    output.evidence.push(makeEvidence('Tide', tide.note, 'tide'));
+    output.sources.push(
+      buildSourceRef({
+        id: 'tide',
+        status: tide.status,
+        retrievedAt: tide.status === 'live' ? new Date() : null,
+        note: tide.note,
+      }),
+    );
+    for (const line of tideLines(tide, window)) {
+      output.evidence.push(makeEvidence('Tide estimate', line, 'tide'));
+    }
+    if (tide.status === 'unavailable') {
+      output.evidence.push(makeEvidence('Tide', tide.note, 'tide'));
+    }
 
     const parts: string[] = [];
     if (sst !== null) {
@@ -147,11 +293,14 @@ export const oceanDataAgent: Agent = {
     }
     if (chlorophyll.value !== null) {
       const band = describeChlorophyll(chlorophyll.value);
-      parts.push(`chlorophyll-a is ${chlorophyll.value.toFixed(2)} mg/m³ (${band})`);
+      const when = chlorophyll.from ? `; ${satelliteDates(chlorophyll.from)}` : '';
+      parts.push(
+        `chlorophyll-a within about ${CHLOROPHYLL_NEAR_KM} km is ${chlorophyll.value.toFixed(2)} mg/m³ (${band}${when})`,
+      );
       output.evidence.push(
         makeEvidence(
           'Chlorophyll-a',
-          `${chlorophyll.value.toFixed(2)} mg/m³ — ${band}`,
+          `${chlorophyll.value.toFixed(2)} mg/m³ — ${band}${when}`,
           chlorophyll.source.id,
         ),
       );
@@ -161,6 +310,7 @@ export const oceanDataAgent: Agent = {
       location: context.location,
       seaSurfaceTemperatureC: sst,
       chlorophyllMgM3: chlorophyll.value,
+      chlorophyllFrom: chlorophyll.from,
       sstGradientCPerDeg: sstGradient,
       interpretation:
         parts.length === 0
@@ -173,10 +323,24 @@ export const oceanDataAgent: Agent = {
     // --- "Which regions/areas..." — survey a spread of real sampled points --
     if (context.plan.surveyRegion) {
       try {
-        const field: OceanField = await sampleOceanField(
-          context.location,
-          DEFAULT_SEARCH_RADIUS_KM,
-        );
+        const [sampled, satellite] = await Promise.all([
+          sampleOceanField(context.location, DEFAULT_SEARCH_RADIUS_KM),
+          fetchChlorophyllField(context.location, DEFAULT_SEARCH_RADIUS_KM),
+        ]);
+        const images = satellite.ok ? satellite.value : null;
+        output.sources.push(satellite.source);
+        const field: OceanField = {
+          ...sampled,
+          ...(images && images.cells.length > 0
+            ? { chlorophyllFrom: { from: images.from, to: images.to, images: images.images } }
+            : {}),
+          points: sampled.points.map((entry) => ({
+            ...entry,
+            chlorophyllMgM3: images
+              ? valueNear(images, entry.point, SURVEY_MATCH_KM, haversineKm)
+              : null,
+          })),
+        };
         output.findings.oceanSurvey = field;
         output.sources.push({
           id: 'open-meteo-marine',
@@ -187,12 +351,7 @@ export const oceanDataAgent: Agent = {
           ageSeconds: 0,
         });
 
-        const ranked = [...field.points].sort(
-          (a, b) =>
-            favourabilityScore(b.sstC, b.waveHeightM) - favourabilityScore(a.sstC, a.waveHeightM),
-        );
-
-        for (const sample of ranked.slice(0, SURVEY_TOP_N)) {
+        for (const sample of rankSurvey(field)) {
           const distance = roundTo(haversineKm(context.location, sample.point), 1);
           const bearing = compassLabel(bearingDeg(context.location, sample.point));
           const sstText = sample.sstC === null ? 'SST unknown' : `SST ${sample.sstC.toFixed(1)} °C`;
@@ -203,7 +362,11 @@ export const oceanDataAgent: Agent = {
           output.evidence.push(
             makeEvidence(
               'Favourable sampled point',
-              `${distance} km to the ${bearing} — ${sstText}, ${waveText}`,
+              `${distance} km to the ${bearing} — ${sstText}, ${waveText}, chlorophyll ${
+                sample.chlorophyllMgM3 == null
+                  ? 'not seen'
+                  : `${sample.chlorophyllMgM3.toFixed(2)} mg/m³`
+              }`,
               'open-meteo-marine',
             ),
           );
@@ -219,15 +382,13 @@ export const oceanDataAgent: Agent = {
           );
         }
 
-        // Chlorophyll has no verified regional (multi-point) source — only a
-        // point reading, and only when INCOIS ERDDAP is configured. Say so
-        // rather than silently surveying SST/waves and leaving chlorophyll
-        // out with no explanation.
         output.evidence.push(
           makeEvidence(
             'Regional chlorophyll',
-            'Not available — no verified source supports a regional chlorophyll scan; only a single-point reading is possible, and that needs INCOIS_ERDDAP_BASE configured.',
-            'incois-erddap',
+            field.chlorophyllFrom
+              ? `Read from ${satelliteDates(field.chlorophyllFrom)}.`
+              : 'The satellite images could not be read, or cloud covered this area.',
+            'noaa-chlorophyll',
           ),
         );
       } catch (error) {

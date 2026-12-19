@@ -17,7 +17,7 @@ import {
   refersToShownZones,
 } from './capabilities';
 import { generateJson, isLlmEnabled } from './client';
-import { parseTimeExpression, type TimeWindow } from './timeExpressions';
+import { dayExpression, dayIndexOf, parseTimeExpression, type TimeWindow } from './timeExpressions';
 import { NATIVE_TOPIC_WORDS } from './vocabulary';
 
 export type QueryIntent =
@@ -46,6 +46,10 @@ export interface QueryPlan {
   timeframe: Timeframe;
   /** A place name the user mentioned as a destination, for the Route Agent. */
   destinationHint: string | null;
+  /** Where the trip starts, when the question names it ("from Mangalore to Malpe"). */
+  originHint?: string | null;
+  /** True when a route was asked for and nothing said where to. */
+  destinationAssumed?: boolean;
   /** True when the answer is materially worse without the user's position. */
   needsLocation: boolean;
   /**
@@ -60,6 +64,8 @@ export interface QueryPlan {
   window: TimeWindow | null;
   /** True when the question itself named a time, so none may be inherited. */
   timeExplicit: boolean;
+  /** "The day after": a day counted from the one last talked about. */
+  relativeDay?: boolean;
   /** "The first one", "that place", "another zone". */
   zoneReference: ZoneReference | null;
   /** A place the model read out of the text; only ever looked up, never located by it. */
@@ -325,6 +331,8 @@ export function detectTimeframe(text: string): Timeframe {
  */
 export function extractDestination(text: string): string | null {
   const patterns = [
+    // "Route from Mangalore to Malpe": the second name is where it goes.
+    /\bfrom\s+[A-Za-z][A-Za-z\s.'-]{2,40}?\s+to\s+([A-Za-z][A-Za-z\s.'-]{2,40})/i,
     /\b(?:route|way|path|sail|go|head|return|navigate)\s+(?:back\s+)?to\s+([A-Za-z][A-Za-z\s.'-]{2,40})/i,
     /\bhow\s+far\s+(?:is|to|from me to)\s+([A-Za-z][A-Za-z\s.'-]{2,40})/i,
     /\bdistance\s+to\s+([A-Za-z][A-Za-z\s.'-]{2,40})/i,
@@ -347,6 +355,26 @@ export function extractDestination(text: string): string | null {
     }
   }
   return null;
+}
+
+/**
+ * Where a trip starts, when the question says so: "from Mangalore to Malpe",
+ * "to Malpe from Mangalore". Null for "from here", which is the boat itself.
+ */
+export function extractOrigin(text: string): string | null {
+  const match =
+    /\bfrom\s+([A-Za-z][A-Za-z\s.'-]{2,40}?)\s+to\s+[A-Za-z]/i.exec(text) ??
+    /\bto\s+[A-Za-z][A-Za-z\s.'-]{2,40}?\s+from\s+([A-Za-z][A-Za-z\s.'-]{2,40})/i.exec(text);
+  const name = match?.[1]
+    ?.replace(/\b(today|tomorrow|now|please|tonight|by|via|in|at|this|the) ?.*$/i, '')
+    .replace(/[?.!,]+$/, '')
+    .trim();
+  return name &&
+    name.length >= 3 &&
+    !NOT_A_PLACE.test(name) &&
+    !/^(here|where|me|my|our|current|this|shore|home)\b/i.test(name)
+    ? name
+    : null;
 }
 
 /** Things a boat can be routed to by meaning rather than by name. */
@@ -427,7 +455,9 @@ export function planWithRules(text: string, now = new Date(), timezone?: string)
     timeframe: time.timeframe,
     window: time.window,
     timeExplicit: time.explicit,
+    ...(time.relativeDay ? { relativeDay: true } : {}),
     destinationHint: zoneReference ? null : extractDestination(text),
+    originHint: agents.has('route_agent') ? extractOrigin(text) : null,
     needsLocation: true,
     surveyRegion,
     planner: 'rules',
@@ -445,6 +475,7 @@ const INTENT_FOR_CAPABILITY: Readonly<Record<Capability, QueryIntent>> = {
   FIND_PFZ: 'fishing',
   COMPARE_PFZ: 'fishing',
   FIND_LESS_CROWDED_PFZ: 'community',
+  FIND_ZONES_TO_AVOID: 'fishing',
   CHECK_FISHING_CONDITIONS: 'safety',
   CHECK_WEATHER: 'weather',
   CHECK_WAVES: 'weather',
@@ -489,6 +520,7 @@ export function applyFollowUp(
   text: string,
   previous: FollowUpContext | null,
   now = new Date(),
+  timezone?: string,
 ): { plan: QueryPlan; inherited: string[] } {
   if (!previous) {
     return { plan, inherited: [] };
@@ -525,6 +557,19 @@ export function applyFollowUp(
       agents: [...new Set([...next.agents, ...agentsFor(carried)])],
     };
     inherited.push('topic');
+  }
+
+  // "And the day after?" moves on from the day last answered for, which need
+  // not be today: after "tomorrow" it is the day after tomorrow.
+  if (plan.relativeDay) {
+    const before = previous.window
+      ? dayIndexOf(previous.window.fromIso, now, timezone)
+      : previous.timeframe === 'tomorrow'
+        ? 1
+        : 0;
+    const { timeframe, window } = dayExpression(before + 1, null, now, timezone);
+    next = { ...next, timeframe, window };
+    inherited.push('time');
   }
 
   const stillAhead = !previous.window || Date.parse(previous.window.toIso) > now.getTime();
@@ -604,7 +649,8 @@ export async function planQuery(text: string, options: PlanOptions = {}): Promis
       'It may be in English, Hindi, Kannada, Tamil, Telugu, Malayalam, Marathi, Gujarati, ' +
       'Bengali or Odia, in its own script or typed in Latin letters, or mixed.\n' +
       `Choose every capability that applies, only from this list: ${CAPABILITIES.join(', ')}.\n` +
-      '- FIND_PFZ: where fish are likely. CHECK_FISHING_CONDITIONS: may I go out.\n' +
+      '- FIND_PFZ: where fish are likely. CHECK_FISHING_CONDITIONS: may I go out. ' +
+      'FIND_ZONES_TO_AVOID: which fishing zones to stay away from.\n' +
       '- ANALYZE_FISH_PRODUCTIVITY: why the catch changed. EXPLAIN_PREVIOUS_RESULT: why an ' +
       'earlier recommendation was made. EXPLAIN_ALERT: why the app gave them a warning. ' +
       'EXPLAIN_ROUTE: why a route was suggested, or whether it has changed. ' +

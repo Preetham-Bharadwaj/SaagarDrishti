@@ -32,10 +32,18 @@ import {
 } from '@saagardrishti/shared';
 
 import { formatIst, windowFor, type Agent, type AgentContext, type AgentOutput } from './types';
+import {
+  describeComparison,
+  MUDDY_MG_M3,
+  rankSurvey,
+  satelliteDates,
+  tideLines,
+} from './oceanDataAgent';
 import { THUNDERSTORM_CODE } from './weatherAgent';
 import { env } from '../config/env';
+import { TIDE_NOTE } from '../datasources';
 import { generateText, isLlmEnabled } from '../llm/client';
-import { checkGrounding, quoteExternal } from '../llm/grounding';
+import { checkGrounding, foreignWords, quoteExternal, respellMixedWords } from '../llm/grounding';
 import { localHazard, localText } from '../llm/localText';
 import type { LlmProviderName } from '../llm/providers';
 import { localeLabel } from '../llm/language';
@@ -82,6 +90,8 @@ export type SectionKey =
   | 'conditions'
   | 'warnings'
   | 'pfz'
+  /** "Which zones should I stay away from?" */
+  | 'avoid'
   | 'ocean'
   | 'survey'
   | 'zones'
@@ -153,6 +163,7 @@ const SECTIONS_BY_CAPABILITY: Readonly<Record<Capability, readonly SectionKey[]>
   FIND_PFZ: ['pfz'],
   COMPARE_PFZ: ['pfz', 'community'],
   FIND_LESS_CROWDED_PFZ: ['community', 'pfz'],
+  FIND_ZONES_TO_AVOID: ['avoid'],
   CHECK_FISHING_CONDITIONS: ['monitoring', 'conditions', 'why'],
   CHECK_WEATHER: ['conditions'],
   CHECK_WAVES: ['conditions'],
@@ -181,6 +192,7 @@ const SECTION_AGENTS: Readonly<Record<SectionKey, readonly AgentName[]>> = {
   warnings: ['weather_agent', 'gis_risk_agent'],
   checked: ['weather_agent', 'gis_risk_agent'],
   pfz: ['pfz_agent'],
+  avoid: ['pfz_agent', 'weather_agent', 'gis_risk_agent'],
   choice: ['pfz_agent'],
   ocean: ['ocean_data_agent'],
   tide: ['ocean_data_agent'],
@@ -328,6 +340,81 @@ function choiceLines(context: AgentContext, findings: AgentFindings): string[] {
   return lines;
 }
 
+/**
+ * Which of the zones looked at to stay away from, and why.
+ *
+ * Every reason is one the platform checked at the zone itself: a mapped
+ * restricted area or boundary, an official warning, or rough water. A zone
+ * that could not be checked is named as such, and none being marked is never
+ * worded as the others being all right.
+ */
+export function avoidLines(
+  context: AgentContext,
+  findings: AgentFindings,
+  stateLine: string | null,
+): string[] {
+  const trip = fishingTime(context);
+  const zones = (findings.pfz ?? [])
+    .filter((zone) => pfzUsable(zone, trip))
+    .sort((a, b) => (zoneNumber(findings, a.id) ?? 99) - (zoneNumber(findings, b.id) ?? 99));
+  if (zones.length === 0) {
+    return [stateLine ?? 'No current fishing zone could be checked.'];
+  }
+
+  const avoid: string[] = [];
+  const unchecked: string[] = [];
+  for (const zone of zones) {
+    const number = zoneNumber(findings, zone.id);
+    const where =
+      zone.distanceKm === null
+        ? ''
+        : `${zone.distanceKm.toFixed(0)} km${zone.bearingDeg === null ? '' : ` to the ${compassLabel(zone.bearingDeg)}`}`;
+    const name =
+      [number === null ? 'The zone' : `Zone ${number}`, where].filter(Boolean).join(', ') +
+      (zone.advisoryDate ? ` (advisory of ${zone.advisoryDate})` : '');
+    const { conditions } = zone;
+    const rough = conditions?.level === 'high' || conditions?.level === 'severe';
+    const water = [
+      conditions?.maxWaveHeightM == null
+        ? null
+        : `waves up to ${conditions.maxWaveHeightM.toFixed(1)} m`,
+      conditions?.maxWindKmh == null ? null : `wind up to ${conditions.maxWindKmh.toFixed(0)} km/h`,
+    ].filter((part): part is string => part !== null);
+    const reasons = [
+      zone.geofenceWarning?.replace(/\.\s*$/, '') ?? null,
+      conditions?.officialWarning
+        ? `official warning: ${quoteExternal(conditions.officialWarning)}`
+        : null,
+      rough ? `rough water, ${water.join(', ')}` : null,
+    ].filter((reason): reason is string => reason !== null);
+    if (reasons.length > 0) {
+      avoid.push(`Avoid ${name}: ${reasons.join('; ')}.`);
+    }
+    if (reasons.length > 0) continue;
+    if (
+      !conditions ||
+      conditions.maxWaveHeightM === null ||
+      conditions.maxWindKmh === null ||
+      !conditions.warningsChecked
+    ) {
+      unchecked.push(`${name}: not everything could be checked there, so treat it as unknown.`);
+    }
+  }
+
+  const when = windowFor(context.plan).label;
+  const count = `${zones.length} INCOIS fishing ${zones.length === 1 ? 'zone' : 'zones'} nearest you`;
+  return [
+    ...(stateLine ? [stateLine] : []),
+    ...(avoid.length > 0
+      ? avoid
+      : [
+          `None of the ${count} was marked to avoid for ${when}. Only what is listed here was checked, and the sea can change: ask again before you leave.`,
+        ]),
+    ...unchecked,
+    `Checked for the ${count}, for ${when}: waves, wind, official warnings, and the restricted areas and boundaries in our map (approximate lines). Other zones were not checked.`,
+  ];
+}
+
 /** Plain yes/no/unknown answers to "is there a…?" questions. */
 function checkedLines(context: AgentContext, findings: AgentFindings, label: string): string[] {
   const asked = new Set(context.plan.capabilities);
@@ -388,6 +475,14 @@ function routeLines(context: AgentContext, assessment: RouteAssessment): string[
   const nameOf = (option: RouteOption): string =>
     `${option.destination.name ?? 'your destination'}${option.strategy === 'calmer' ? ' by the calmer way' : ''}`;
 
+  if (
+    context.plan.destinationAssumed &&
+    assessment.options.some((option) => option.destination.type === 'fishing_zone')
+  ) {
+    lines.push(
+      'You did not say where to go, so this is the way to a current INCOIS fishing zone. Name a harbour to see the route there.',
+    );
+  }
   const shown = context.client?.route;
   if (context.plan.capabilities.includes('EXPLAIN_ROUTE') && shown && lead) {
     const same =
@@ -875,6 +970,14 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
     }
   }
 
+  if (context.plan.capabilities.includes('FIND_ZONES_TO_AVOID')) {
+    sections.push({
+      key: 'avoid',
+      heading: 'Fishing zones to avoid',
+      lines: avoidLines(context, findings, stateLine),
+    });
+  }
+
   if (context.plan.intent === 'explain_choice') {
     sections.push({
       key: 'choice',
@@ -892,41 +995,38 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
   const oceanLines: string[] = [];
   if (findings.ocean && findings.ocean.interpretation.length > 0) {
     oceanLines.push(findings.ocean.interpretation);
+    if (findings.ocean.chlorophyllMgM3 !== null) {
+      oceanLines.push(
+        'Chlorophyll is plankton seen by satellite. Near river mouths, mud can look the same.',
+      );
+    } else if (context.plan.capabilities.includes('ANALYZE_CHLOROPHYLL')) {
+      oceanLines.push(
+        'Chlorophyll could not be read here: cloud, land or a source that did not answer.',
+      );
+    }
   }
-  if (oceanLines.length > 0) {
+  // "Why has the catch fallen" already has these readings, beside earlier years.
+  const inHistory = (findings.oceanHistory ?? []).some((entry) => entry.measure === 'chlorophyll');
+  if (oceanLines.length > 0 && !inHistory) {
     sections.push({ key: 'ocean', heading: 'Ocean conditions', lines: oceanLines });
   }
   if (findings.tide) {
-    // Never silently dropped — but the operator's version of "why not"
-    // (env var names, a path into the repo) is no use to a fisherman and was
-    // the longest line in the answer. The full note stays in the Evidence
-    // tab, where whoever runs the platform will read it.
+    const turns =
+      findings.tide.status === 'live' ? tideLines(findings.tide, windowFor(context.plan)) : [];
     sections.push({
       key: 'tide',
-      heading: 'Tide',
-      lines: [
-        findings.tide.status === 'live'
-          ? quoteExternal(findings.tide.note)
-          : 'Tide: not available — no tide source is connected yet. Check the tide table at your harbour.',
-      ],
+      heading: 'Tide (estimate)',
+      lines:
+        turns.length > 0
+          ? [...turns, TIDE_NOTE, 'Check the tide table at your harbour before you rely on it.']
+          : ['The tide could not be estimated just now. Check the tide table at your harbour.'],
     });
   }
 
   // --- Regional survey (a "which areas/regions..." question) ---------------
   const survey = findings.oceanSurvey;
   if (survey && survey.points.length > 0) {
-    const ranked = [...survey.points]
-      .filter((point) => point.sstC !== null || point.waveHeightM !== null)
-      .sort((a, b) => {
-        const score = (point: typeof a): number => {
-          const sstOk = point.sstC !== null && point.sstC >= 26 && point.sstC <= 30;
-          const wave = point.waveHeightM ?? 1;
-          return (sstOk ? 1 : 0) - wave * 0.2;
-        };
-        return score(b) - score(a);
-      })
-      .slice(0, 3);
-    const lines = ranked.map((point) => {
+    const lines = rankSurvey(survey).map((point) => {
       const distance = haversineKm(survey.center, point.point);
       const where =
         distance < 1
@@ -935,11 +1035,17 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
       const sst = point.sstC === null ? 'SST unknown' : `${point.sstC.toFixed(1)} °C`;
       const wave =
         point.waveHeightM === null ? 'wave unknown' : `${point.waveHeightM.toFixed(1)} m waves`;
-      return `${where}: ${sst}, ${wave}.`;
+      const green =
+        point.chlorophyllMgM3 == null
+          ? 'chlorophyll not seen (cloud or no image)'
+          : `chlorophyll ${point.chlorophyllMgM3.toFixed(2)} mg/m³${point.chlorophyllMgM3 >= MUDDY_MG_M3 ? ' (so high that it is probably mud)' : ''}`;
+      return `${where}: ${green}, ${sst}, ${wave}.`;
     });
     lines.push(
-      "This order is SaagarDrishti's own: water of 26-30 °C first, then calmer sea. It is not an INCOIS advisory and does not say where fish are.",
-      'Chlorophyll could not be surveyed regionally — only a single-point reading is possible, and that needs a configured chlorophyll source. The map can show the NASA satellite chlorophyll picture.',
+      "This order is SaagarDrishti's own: more plankton, water of 26-30 °C and calmer sea come first. It is not an INCOIS advisory and does not say where fish are.",
+      survey.chlorophyllFrom
+        ? `Chlorophyll is from NOAA ${satelliteDates(survey.chlorophyllFrom)}. Near river mouths, mud can look like plankton.`
+        : 'Chlorophyll could not be read for this area just now. The map can show the NASA satellite chlorophyll picture.',
     );
     sections.push({
       key: 'survey',
@@ -1028,6 +1134,7 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
       key: 'route',
       heading: 'Route',
       lines: [
+        ...(findings.routeProblem ? [findings.routeProblem] : []),
         'No sea route could be worked out for this, so none is shown. Use your own chart and the channel you know.',
       ],
     });
@@ -1086,22 +1193,37 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
   }
 
   // --- "Why has the catch fallen?" ----------------------------------------
-  // The honest answer to a causal question. This platform holds today's
-  // observations, not a historical baseline for this ground, so it lists what
-  // it can actually see and says plainly that this is not an attribution.
+  // The honest answer to a causal question. The sea can be compared with the
+  // same weeks of earlier years, but nobody here knows the catch, so it lists
+  // what can be seen and says plainly that this is not an attribution.
   // Inventing a cause here would be the same failure as inventing a wave
   // height — it would just be harder for the user to catch.
-  if (context.plan.intent === 'explain') {
+  if (
+    context.plan.intent === 'explain' ||
+    context.plan.capabilities.includes('ANALYZE_FISH_PRODUCTIVITY')
+  ) {
     const observed: string[] = [];
 
     const ocean = findings.ocean;
-    if (ocean?.seaSurfaceTemperatureC !== null && ocean?.seaSurfaceTemperatureC !== undefined) {
+    const history = findings.oceanHistory ?? [];
+    const compared = new Set(history.map((entry) => entry.measure));
+    observed.push(...history.map(describeComparison));
+    if (compared.has('sst')) {
+      // Said already, with the years beside it.
+    } else if (
+      ocean?.seaSurfaceTemperatureC !== null &&
+      ocean?.seaSurfaceTemperatureC !== undefined
+    ) {
       observed.push(
         `Sea surface temperature here is ${ocean.seaSurfaceTemperatureC.toFixed(1)} °C` +
           `${ocean.sstGradientCPerDeg !== null ? `, varying ${ocean.sstGradientCPerDeg.toFixed(1)} °C across the window` : ''}.`,
       );
     }
-    if (ocean?.chlorophyllMgM3 !== null && ocean?.chlorophyllMgM3 !== undefined) {
+    if (compared.has('chlorophyll')) {
+      observed.push(
+        'Near river mouths, mud can look like plankton to a satellite. Small fish feed where there is plankton, and INCOIS uses the same signal for its fishing zones.',
+      );
+    } else if (ocean?.chlorophyllMgM3 !== null && ocean?.chlorophyllMgM3 !== undefined) {
       observed.push(
         `Chlorophyll-a is ${ocean.chlorophyllMgM3.toFixed(2)} mg/m³ — the productivity signal INCOIS itself uses for fishing-zone advisories.`,
       );
@@ -1138,8 +1260,8 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
     sections.push({ key: 'explain', heading: 'What can be observed', lines: observed });
 
     caveats.push(
-      'These are observations, not a cause. SaagarDrishti holds current readings, not a ' +
-        'historical baseline for this ground, so it cannot tell you why a catch changed. ' +
+      'These are observations, not a cause. SaagarDrishti can compare the water with earlier ' +
+        'years, but holds no catch records, so it cannot tell you why a catch changed. ' +
         'Fish stocks move with fishing effort, season, river outflow, currents and long-term ' +
         'stock health — attributing a decline needs CMFRI or state fisheries data this ' +
         'platform does not have.',
@@ -1199,7 +1321,13 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
       ...SECTIONS_BY_INTENT[context.plan.intent],
     ]),
   ];
+  // Asked what to stay away from, a list that leads with "recommended" is the
+  // opposite of an answer. The zones themselves are in the 'avoid' section.
+  const avoiding =
+    context.plan.capabilities.includes('FIND_ZONES_TO_AVOID') &&
+    !context.plan.capabilities.includes('COMPARE_PFZ');
   const spoken = sections
+    .filter((section) => !(avoiding && section.key === 'pfz'))
     .filter((section) => ALWAYS_KEEP.has(section.key) || wanted.includes(section.key))
     .sort((a, b) => sectionRank(a.key, wanted) - sectionRank(b.key, wanted));
 
@@ -1246,6 +1374,10 @@ function buildSystemPrompt(locale: string, languageName: string): string {
       `printed on bulletins and charts: INCOIS, IMD, EEZ, NNW and the other ` +
       `compass abbreviations, km, m, nm, °C, and the hazard word in the brief's ` +
       `own brackets.\n` +
+      `Write every figure with its unit exactly as the brief has it: "17 km/h", ` +
+      `never "17 km". Write a direction as its letter alone: "W", "SSE".\n` +
+      `Every other word must be spelled in the ${languageName} script only. Do not ` +
+      `borrow a word or a letter from another Indian language.\n` +
       `Do NOT add an English translation in brackets after your own words. An ` +
       `earlier version bracketed the English after nearly every term — ` +
       `"ದೋಣಿಗಳು [craft]", "ನಕ್ಷೆ [map]" — which made the answer twice as long ` +
@@ -1334,6 +1466,8 @@ export const responseAgent: Agent = {
  * to generate.
  */
 const RENDER_TIMEOUT_MS = env.gemini.timeoutMs * 2;
+/** Two rewrites finished within this leave time for a third. */
+const QUICK_REWRITE_MS = 6_000;
 
 export interface ComposedAnswer {
   text: string;
@@ -1376,7 +1510,7 @@ function fixedLead(context: AgentContext, findings: AgentFindings): string[] {
   // none" in a translation.
   const state = pfzState(context, findings);
   const aboutZones = context.plan.capabilities.some((capability) =>
-    SECTIONS_BY_CAPABILITY[capability].includes('pfz'),
+    SECTIONS_BY_CAPABILITY[capability].some((key) => key === 'pfz' || key === 'avoid'),
   );
   if (context.locale !== 'en' && aboutZones) {
     if (state === 'unavailable') {
@@ -1405,7 +1539,9 @@ export function localSummary(context: AgentContext, findings: AgentFindings): st
   if (wind != null) {
     lines.push(localText(locale, 'wind', { n: wind.toFixed(0) }));
   }
-  for (const { id, rank } of findings.zoneRanking ?? []) {
+  // A bare list of zones would read as the ones to avoid.
+  const avoiding = context.plan.capabilities.includes('FIND_ZONES_TO_AVOID');
+  for (const { id, rank } of avoiding ? [] : (findings.zoneRanking ?? [])) {
     const zone = findings.pfz?.find((advisory) => advisory.id === id);
     if (
       zone &&
@@ -1514,8 +1650,11 @@ export async function composeAnswer(
   let reason = 'the reply did not match the retrieved data';
   let correction = '';
   let modelCalls = 0;
-  // One rewrite, and one more if it said something the brief does not.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  const startedAt = Date.now();
+  let attempts = 2;
+  // One rewrite, and one more if it said something the brief does not. A third
+  // only when a stray foreign word is all that was wrong and it was quick.
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     modelCalls += 1;
     const result = await generateText(
       buildSystemPrompt(context.locale, languageName),
@@ -1530,12 +1669,20 @@ export async function composeAnswer(
       break;
     }
 
-    const { text, truncated, provider, model } = result.value;
-    const grounding = checkGrounding(text, forModel, context.question);
-    if (!grounding.ok) {
-      logger.warn({ provider, problems: grounding.problems }, 'Rejected an ungrounded answer');
-      reason = `the reply contained ${grounding.problems.join(' and ')}`;
-      correction = `\n\nYour previous reply was rejected because it contained ${grounding.problems.join(' and ')}. Use only what is in the brief.`;
+    const { truncated, provider, model } = result.value;
+    const text = respellMixedWords(result.value.text, context.locale);
+    const { problems } = checkGrounding(text, forModel, context.question);
+    const foreign = foreignWords(text, `${forModel}\n${context.question}`, context.locale);
+    if (foreign.length > 0) {
+      if (problems.length === 0 && Date.now() - startedAt < QUICK_REWRITE_MS) attempts = 3;
+      problems.push(
+        `letters from another language's script (in ${foreign.slice(0, 3).join(', ')}); write every word in the ${languageName} script or in Latin letters`,
+      );
+    }
+    if (problems.length > 0) {
+      logger.warn({ provider, problems }, 'Rejected an answer');
+      reason = `the reply contained ${problems.join(' and ')}`;
+      correction = `\n\nYour previous reply was rejected because it contained ${problems.join(' and ')}. Use only what is in the brief.`;
       continue;
     }
 

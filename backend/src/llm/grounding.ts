@@ -33,10 +33,26 @@ function numbersIn(text: string): string[] {
 /** A figure with the unit written straight after it: "2.5 m", "30 km/h". */
 const FIGURE = /(\d+(?:\.\d+)?)\s*(km\/h|mg\/m³|km|nm|mm|°C|m|%|h)(?![\p{L}\p{M}/])/gu;
 
+/**
+ * "Per hour" as a word. Indian languages say it before the figure ("മണിക്കൂറിൽ
+ * 17 km"), which is the same speed as "17 km/h" and not a distance.
+ */
+const PER_HOUR =
+  'per hour|an hour|प्रति घंट[ेा]|प्रति घण्ट[ेा]|प्रति तास|ताशी|ঘণ্টায়|ঘন্টায়|প্রতি ঘণ্টায়|કલાકે|પ્રતિ કલાકે?|ଘଣ୍ଟାକୁ|ଘଣ୍ଟା ପ୍ରତି|ପ୍ରତି ଘଣ୍ଟା|மணிக்கு|గంటకు|ಗಂಟೆಗೆ|മണിക്കൂറിൽ';
+const HOUR_FIRST = new RegExp(
+  `(?:${PER_HOUR})\\s+(\\d+(?:\\.\\d+)?)\\s*km(?![\\p{L}\\p{M}/])`,
+  'gu',
+);
+const HOUR_LAST = new RegExp(`(\\d+(?:\\.\\d+)?)\\s*km\\s+(?:${PER_HOUR})`, 'gu');
+
 function figuresIn(text: string): Map<string, Set<string>> {
   const found = new Map<string, Set<string>>();
   for (const [, value, unit] of toLatinDigits(text)
     .replace(/(\d),(?=\d{3}\b)/g, '$1')
+    // Composed and decomposed spellings of the same letter must both match.
+    .normalize('NFC')
+    .replace(HOUR_LAST, '$1 km/h')
+    .replace(HOUR_FIRST, '$1 km/h')
     .matchAll(FIGURE)) {
     const key = String(Number(value));
     found.set(key, (found.get(key) ?? new Set()).add(unit ?? ''));
@@ -113,6 +129,114 @@ export function checkGrounding(reply: string, brief: string, question = ''): Gro
     problems.push('a statement that it is safe or without risk, which the brief does not make');
   }
   return { ok: problems.length === 0, problems };
+}
+
+const DEVANAGARI = /\p{Script=Devanagari}/u;
+const LOCALE_SCRIPT: Readonly<Record<string, RegExp>> = {
+  hi: DEVANAGARI,
+  mr: DEVANAGARI,
+  bn: /\p{Script=Bengali}/u,
+  gu: /\p{Script=Gujarati}/u,
+  or: /\p{Script=Oriya}/u,
+  ta: /\p{Script=Tamil}/u,
+  te: /\p{Script=Telugu}/u,
+  kn: /\p{Script=Kannada}/u,
+  ml: /\p{Script=Malayalam}/u,
+};
+const ANY_SCRIPT = /[\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u;
+
+/**
+ * Words with a letter that does not belong to the language of the answer.
+ *
+ * Models slip: a Tamil answer came back with a Bengali vowel inside "bulletin"
+ * and a Hindi one with an Urdu word, and neither can be read by the person who
+ * asked. Letters the brief itself quotes are not the model's doing.
+ */
+export function foreignWords(reply: string, brief: string, locale: string): string[] {
+  const own = LOCALE_SCRIPT[locale];
+  const quoted = new Set(brief);
+  const belongs = (letter: string): boolean =>
+    !/[\p{L}\p{M}]/u.test(letter) ||
+    ANY_SCRIPT.test(letter) ||
+    own?.test(letter) === true ||
+    quoted.has(letter);
+  return [
+    ...new Set(
+      reply.split(/[^\p{L}\p{M}\u200c\u200d]+/u).filter((word) => ![...word].every(belongs)),
+    ),
+  ];
+}
+
+/** Where each script's letters start. All nine follow the same order. */
+const SCRIPT_START: Readonly<Record<string, number>> = {
+  hi: 0x0900,
+  mr: 0x0900,
+  bn: 0x0980,
+  gu: 0x0a80,
+  or: 0x0b00,
+  ta: 0x0b80,
+  te: 0x0c00,
+  kn: 0x0c80,
+  ml: 0x0d00,
+};
+
+/** Tamil has one letter for k, kh, g and gh, and so on down the rows. */
+const TAMIL_ROWS: ReadonlyArray<readonly [number, number, number]> = [
+  [0x15, 0x18, 0x15],
+  [0x1a, 0x1b, 0x1a],
+  [0x1c, 0x1d, 0x1c],
+  [0x1f, 0x22, 0x1f],
+  [0x24, 0x27, 0x24],
+  [0x2a, 0x2d, 0x2a],
+];
+
+/**
+ * Whole Tamil words the model keeps slipping into Malayalam wind lines, each
+ * with the same word in Malayalam. Only words seen in real replies, of one
+ * meaning, with no figure, place or safety sense. Longest first.
+ */
+const KNOWN_SLIPS: Readonly<Record<string, ReadonlyArray<readonly [RegExp, string]>>> = {
+  ml: [
+    [/(?<![\p{L}\p{M}])திசையிலிருந்து(?![\p{L}\p{M}])/gu, 'ദിശയിൽ നിന്ന്'],
+    [/(?<![\p{L}\p{M}])திசையில்(?![\p{L}\p{M}])/gu, 'ദിശയിൽ'],
+    [/(?<![\p{L}\p{M}])இருந்து(?![\p{L}\p{M}])/gu, 'നിന്ന്'],
+  ],
+};
+
+/**
+ * Respells a word that starts in one Indian script and ends in another.
+ *
+ * The scripts' code charts run in parallel, so "bu" in Bengali letters has the
+ * same place as "bu" in Telugu ones: the letter changes and the sound does not.
+ * Beyond `KNOWN_SLIPS`, only such half-and-half words are touched. Any other
+ * whole foreign word is left for
+ * `foreignWords` to reject, because respelling it would not make it understood.
+ */
+export function respellMixedWords(text: string, locale: string): string {
+  const own = LOCALE_SCRIPT[locale];
+  const start = SCRIPT_START[locale];
+  if (!own || start === undefined) return text;
+  const known = (KNOWN_SLIPS[locale] ?? []).reduce(
+    (said, [slip, word]) => said.replace(slip, word),
+    text,
+  );
+  return known.replace(/[\p{L}\p{M}\u200c\u200d]+/gu, (word) => {
+    if (!own.test(word)) return word;
+    return [...word]
+      .map((letter) => {
+        const code = letter.codePointAt(0) ?? 0;
+        if (own.test(letter) || ANY_SCRIPT.test(letter) || code < 0x0900 || code > 0x0d7f) {
+          return letter;
+        }
+        let place = code % 0x80;
+        if (locale === 'ta') {
+          place = TAMIL_ROWS.find(([from, to]) => place >= from && place <= to)?.[2] ?? place;
+        }
+        const respelt = String.fromCodePoint(start + place);
+        return own.test(respelt) ? respelt : letter;
+      })
+      .join('');
+  });
 }
 
 const MAX_QUOTE = 280;

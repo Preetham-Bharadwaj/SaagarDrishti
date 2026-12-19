@@ -159,6 +159,7 @@ should also call the existing endpoints directly:
 - Chlorophyll overlay is a NASA GIBS satellite raster (a Leaflet tile layer in
   `MarineMap.tsx`, in its own pane so the dark-tile filter doesn't invert it) —
   frontend-only, no API. INCOIS's own chlorophyll dataset is a 2003–2006 archive.
+  Chlorophyll as a number comes from NOAA (see 6a).
 - `ForecastChart.tsx` (Evidence tab) calls `/marine/forecast` directly for the
   answer's resolved point. Inline SVG — deliberately no chart library.
 
@@ -178,8 +179,23 @@ should also call the existing endpoints directly:
   `CycloneTrack.sourceId`, never IMD. Cached values must not hold per-caller
   data: tracks are cached without distances and `withDistances` adds them per
   request (a shared cache once served one boat's cyclone distance to everyone).
-- **Tide** — `datasources/tide.ts`, unset by default, always reports
-  `unavailable` with its reason. Never fabricate a tide time or height.
+- **Tide** — `datasources/tide.ts` finds high and low water in Open-Meteo's
+  sea-level model. Always worded as an estimate, never as a tide table.
+- **Satellite chlorophyll** — `datasources/satelliteOcean.ts`, NOAA CoastWatch, no
+  key. Rules to keep: a value always travels with its image dates and is never
+  "now"; fewer than 3 clear cells means null; 5 mg/m³ and up is treated as
+  probable mud; earlier years are compared in the same weeks only, and the
+  answer never names a cause. A NASA GIBS picture is never read as a number.
+- **Zones to avoid** — `FIND_ZONES_TO_AVOID` → `avoidLines`. Only reasons checked at
+  the zone itself; none marked is never worded as the zones being safe.
+- **Trip reading** — `originHint` ("from X to Y"); `destinationAssumed` only ever
+  leads to a _recommended_ zone and is said in the answer; `relativeDay` ("the
+  day after") counts from the window last answered for.
+- **Script check** — `respellMixedWords` then `foreignWords` (`llm/grounding.ts`): a
+  model reply with letters of another language is repaired only when one word
+  mixes two Indian scripts, and otherwise rejected.
+- **INCOIS is slow** — answers try for ~23 s and then use the stored advisory; the
+  alert poller refreshes it in the background with a longer limit.
 - **Multi-turn** — `conversationContext.ts` stores what a conversation
   established in `chat_sessions.context` (place, window, zones shown), never
   marine data: that is fetched again each turn. `applyFollowUp` completes a
@@ -305,7 +321,8 @@ should also call the existing endpoints directly:
   `alertFeedStatus()` says the feed was read. `findAlertsNear` drops an unplaced
   alert only when it names another state, and applies `limit` after that.
 - **Grounding** — `llm/grounding.ts` rejects a model reply with a figure the
-  brief lacks or an all-clear. Feed and report text goes through
+  brief lacks or an all-clear. A speed
+  said in words ("മണിക്കൂറിൽ 17 km") counts as km/h (`PER_HOUR`). Feed and report text goes through
   `quoteExternal` before it can reach a brief.
 - **Forecast times** — Open-Meteo hours are converted to real UTC instants on
   arrival. "Today" means from the current hour on (`windowFor`).

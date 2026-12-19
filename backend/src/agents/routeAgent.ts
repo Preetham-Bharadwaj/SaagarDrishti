@@ -11,6 +11,7 @@ import {
 } from './types';
 import { buildSourceRef } from '../datasources';
 import { namesFishingZone, refersToHome } from '../llm/capabilities';
+import { quoteExternal } from '../llm/grounding';
 import { matchShownZone } from '../services/conversationContext';
 import { findFeatureByName, findFeaturesNearby } from '../services/geoService';
 import { readPlace } from '../services/placeService';
@@ -110,7 +111,14 @@ async function destinationFor(context: AgentContext): Promise<Destination | { no
       };
     }
     if (target?.nearestPoint) {
-      const rank = findings.zoneRanking?.find((zone) => zone.id === target.id)?.rank;
+      const ranked = findings.zoneRanking?.find((zone) => zone.id === target.id);
+      const rank = ranked?.rank;
+      // Nobody asked for this zone by name, so it has to be one worth going to.
+      if (plan.destinationAssumed && !ranked?.recommended) {
+        return {
+          none: 'You did not say where to go, and no fishing zone near you can be recommended now, because of a warning, rough water or something that could not be checked. So no route was picked for you. Name a harbour or a zone to see the way there.',
+        };
+      }
       return {
         destinationType: 'fishing_zone',
         destinationId: target.id,
@@ -148,7 +156,7 @@ async function destinationFor(context: AgentContext): Promise<Destination | { no
   }
   return {
     none: plan.agents.includes('pfz_agent')
-      ? 'No current INCOIS fishing zone could be used as a destination, so no route was planned.'
+      ? 'No current INCOIS fishing zone could be used as a destination, so no route was planned. Name a harbour to see the route there.'
       : 'No destination was named, so no route was planned.',
   };
 }
@@ -191,6 +199,7 @@ export const routeAgent: Agent = {
 
     const target = await destinationFor(context);
     if ('none' in target) {
+      output.findings.routeProblem = quoteExternal(target.none);
       return { ...output, status: 'skipped', summary: target.none };
     }
 
@@ -208,7 +217,10 @@ export const routeAgent: Agent = {
           ...(gps && client.accuracyM !== undefined ? { accuracyM: client.accuracyM } : {}),
           ...(departAt ? { departAt } : {}),
           ...(client.speedKmh === undefined ? {} : { speedKmh: client.speedKmh }),
-          preferCalm: plan.capabilities.includes('COMPARE_ROUTES'),
+          // "Safest" asks for the calmer water to be looked at as well.
+          preferCalm:
+            plan.capabilities.includes('COMPARE_ROUTES') ||
+            /\bsafe(st|r)\b/i.test(context.question),
         },
         context.viewerId ?? null,
       );

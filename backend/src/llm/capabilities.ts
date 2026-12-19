@@ -224,7 +224,7 @@ const LESS_CROWDED_NATIVE = [
 ];
 
 const BOUNDARY =
-  /\b(boundar(y|ies)|borders?|eez|imbl|restricted|protected|sanctuary|prohibited|forbidden|no[- ]fishing|gadi|seema)\b/;
+  /\b(boundar(y|ies)|borders?|eez|imbl|restricted|protected|sanctuary|prohibited|forbidden|geofenc\w*|no[- ]fishing|gadi|seema)\b/;
 const BOUNDARY_NATIVE = [
   'सीमा',
   'সীমা',
@@ -331,6 +331,27 @@ const ZONE_NOUN =
 const COMPARE = new RegExp(
   `\\bcompare\\b|\\bbest ${ZONE_NOUN}\\b|\\b(which|what) (${ZONE_NOUN} )?(is|are|should|would|looks?) .*\\b(best|better|go|choose|prefer|closer|calmer|safer)\\b`,
 );
+
+/** "Which zones should I stay away from?" */
+const AVOID =
+  /\bavoid(ed|ing)?\b|\b(stay|keep) away\b|\bsteer clear\b|\b(should|must) (i |we )?not (go|fish)\b|\bshouldn'?t (i |we )?(go|fish)\b/;
+const DANGEROUS_PLACE = new RegExp(`\\b(unsafe|dangerous|hazardous) ${ZONE_NOUN}\\b`);
+const A_PLACE = /\b(zones?|areas?|places?|spots?|grounds?|waters|pfz|where)\b/;
+const AVOID_NATIVE = [
+  'बचना',
+  'बचें',
+  'बचूं',
+  'टाळ',
+  'ತಪ್ಪಿಸ',
+  'தவிர்க்க',
+  'నివారించ',
+  'తప్పించ',
+  'ഒഴിവാക്ക',
+  'ટાળ',
+  'এড়ি',
+  'এড়া',
+  'ଏଡ଼ା',
+];
 
 // --- References to an earlier answer -------------------------------------------
 
@@ -454,7 +475,9 @@ export function detectCapabilities(text: string): Capability[] {
   // "Fishing harbour" is a harbour, and "fishing boats" are boats.
   const haystack = text
     .toLowerCase()
-    .replace(/\bfishing (harbou?rs?|ports?|boats?|vessels?)\b/g, '$1');
+    .replace(/\bfishing (harbou?rs?|ports?|boats?|vessels?)\b/g, '$1')
+    // "The sea near my fishing spot" asks about the sea, not for a zone.
+    .replace(/\b(my|our) (usual )?fishing (location|spot|place|area|ground)s?\b/g, '$1 $3');
 
   const found = new Set<Capability>();
   const reference = detectZoneReference(haystack);
@@ -500,6 +523,15 @@ export function detectCapabilities(text: string): Capability[] {
   }
 
   const comparesRoutes = any(haystack, COMPARE_ROUTES, COMPARE_ROUTES_NATIVE);
+  const avoid =
+    !route &&
+    !comparesRoutes &&
+    ((AVOID.test(haystack) && A_PLACE.test(haystack)) ||
+      DANGEROUS_PLACE.test(haystack) ||
+      (fish && hasNativeWord(haystack, AVOID_NATIVE)));
+  if (avoid) {
+    found.add('FIND_ZONES_TO_AVOID');
+  }
   if (comparesRoutes) {
     found.add('COMPARE_ROUTES');
   } else if (
@@ -513,13 +545,20 @@ export function detectCapabilities(text: string): Capability[] {
     found.add('PLAN_FISHING_ROUTE');
   }
 
-  if (!comparesRoutes && COMPARE.test(haystack) && !lessCrowded) {
+  if (
+    !comparesRoutes &&
+    COMPARE.test(haystack) &&
+    !lessCrowded &&
+    // "Where should I not go" matches "should ... go" without comparing.
+    (!avoid || /\b(best|better|compare)\b/.test(haystack))
+  ) {
     found.add('COMPARE_PFZ');
   }
   const asksForZone = new RegExp(`\\b(show|find|see|get)\\b.*\\b${ZONE_NOUN}\\b`).test(haystack);
   if (
     (fish || reference?.kind === 'another') &&
     !lessCrowded &&
+    !avoid &&
     !found.has('ANALYZE_FISH_PRODUCTIVITY') &&
     !found.has('PLAN_FISHING_ROUTE') &&
     // "Can I go fishing" asks about the sea, not for a place.
@@ -555,6 +594,7 @@ export const CAPABILITY_AGENTS: Readonly<Record<Capability, readonly AgentName[]
   FIND_PFZ: ['pfz_agent', 'weather_agent', 'ocean_data_agent', 'gis_risk_agent'],
   COMPARE_PFZ: ['pfz_agent', 'weather_agent', 'community_agent', 'gis_risk_agent'],
   FIND_LESS_CROWDED_PFZ: ['pfz_agent', 'community_agent', 'weather_agent', 'gis_risk_agent'],
+  FIND_ZONES_TO_AVOID: ['pfz_agent', 'weather_agent', 'gis_risk_agent'],
   CHECK_FISHING_CONDITIONS: ['weather_agent', 'gis_risk_agent'],
   CHECK_WEATHER: ['weather_agent'],
   CHECK_WAVES: ['weather_agent'],

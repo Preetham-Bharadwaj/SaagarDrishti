@@ -189,7 +189,7 @@ one-line "why": e.g. _"PFZ-2 — calmer route and less crowded than PFZ-1."_ A
 5. ✅ **Calmest route option** — wave-field sampling + wave-risk penalty in A* cost
    (`routeService.ts`, `preferCalm`); honest caveat when marine data is missing.
 6. ✅ Problem-statement capabilities (2026-12-07) — PFZ × geofencing "avoid"
-   flags, regional chlorophyll/SST survey from chat, honest unavailable tide,
+   flags, regional chlorophyll/SST survey from chat, labelled tide estimate,
    multi-turn follow-ups, an inline forecast chart, downloadable Markdown
    reports, real Web Speech voice in/out, and an `explain` intent for "why has
    the catch declined" that reports observations and refuses to invent a cause.

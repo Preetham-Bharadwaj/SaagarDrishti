@@ -125,6 +125,12 @@ export function windowFor(
     : window;
 }
 
+/** Days of forecast needed to reach the end of a window. */
+export function forecastDaysFor(window: TimeWindow, now = new Date()): number {
+  const days = Math.ceil((Date.parse(window.toIso) - now.getTime()) / 86_400_000) + 1;
+  return Math.min(7, Math.max(3, Number.isNaN(days) ? 3 : days));
+}
+
 /** Formats an ISO instant as an IST clock time, e.g. "Mon 06:00 IST". */
 export function formatIst(iso: string): string {
   const parsed = Date.parse(iso);

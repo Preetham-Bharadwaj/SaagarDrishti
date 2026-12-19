@@ -2,6 +2,7 @@ import { WAVE_THRESHOLDS_M, WIND_THRESHOLDS_KMH } from '@saagardrishti/shared';
 
 import {
   emptyOutput,
+  forecastDaysFor,
   formatIst,
   makeEvidence,
   windowFor,
@@ -43,7 +44,7 @@ export const weatherAgent: Agent = {
     }
 
     const window = windowFor(context.plan);
-    const forecastDays = context.plan.timeframe === 'coming_days' ? 4 : 3;
+    const forecastDays = forecastDaysFor(window);
 
     const [marineOutcome, weatherOutcome, cycloneOutcome, seaOutcome, coastalOutcome, portOutcome] =
       await Promise.all([

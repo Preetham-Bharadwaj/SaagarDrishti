@@ -9,6 +9,7 @@ import type {
   MarineBulletin,
   MarineForecast,
   OceanField,
+  OceanComparison,
   OceanSnapshot,
   PfzAdvisory,
   TideReading,
@@ -109,6 +110,8 @@ export interface AgentFindings {
   /** A spread of sampled points, for a "which regions/areas..." question. */
   oceanSurvey?: OceanField;
   tide?: TideReading;
+  /** Now against the same weeks of earlier years, for "why has the catch fallen". */
+  oceanHistory?: OceanComparison[];
   geofence?: GeofenceReport;
   alerts?: MarineAlert[];
   risk?: RiskAssessment;
@@ -117,6 +120,8 @@ export interface AgentFindings {
   alternativeRoute?: RoutePlan;
   /** Every option compared, with what rules each in or out. */
   routeAssessment?: RouteAssessment;
+  /** Why no route was planned, when the destination could not be settled. */
+  routeProblem?: string;
   /** Set instead of a route when the user is inland and must pick a harbour. */
   departureChoices?: DepartureChoice[];
   /** Whether the official alert feed had actually been read recently. */

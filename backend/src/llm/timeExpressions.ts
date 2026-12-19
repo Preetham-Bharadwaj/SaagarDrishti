@@ -21,6 +21,8 @@ export interface TimeExpression {
   window: TimeWindow | null;
   /** False when the text named no time at all, so one may be inherited. */
   explicit: boolean;
+  /** "The day after", "next day": counted from the day last talked about. */
+  relativeDay?: boolean;
 }
 
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
@@ -47,6 +49,21 @@ const DAY_AFTER: Words = {
     'પરમ દિવસે',
     'পরশু',
     'ପଅରଦିନ',
+  ],
+};
+/** Meaningful only next to the day already being talked about. */
+const RELATIVE_DAY: Words = {
+  latin: /\bday after(?! tomorrow)\b|\b(next|following) day\b/,
+  native: [
+    'अगले दिन',
+    'दुसऱ्या दिवशी',
+    'ಮರುದಿನ',
+    'மறுநாள்',
+    'మరుసటి రోజు',
+    'പിറ്റേന്ന്',
+    'બીજા દિવસે',
+    'পরের দিন',
+    'ପରଦିନ',
   ],
 };
 const TOMORROW: Words = {
@@ -223,14 +240,21 @@ export function parseTimeExpression(
 
   const dayAfter = mentions(haystack, DAY_AFTER);
   const tomorrow = !dayAfter && mentions(haystack, TOMORROW);
-  const comingDays = !dayAfter && !tomorrow && mentions(haystack, COMING_DAYS);
   const today = !dayAfter && !tomorrow && mentions(haystack, TODAY);
+  const relativeDay = !dayAfter && !tomorrow && !today && mentions(haystack, RELATIVE_DAY);
+  const comingDays = !dayAfter && !tomorrow && !relativeDay && mentions(haystack, COMING_DAYS);
   const part = comingDays
     ? null
     : (DAY_PARTS.find(([, words]) => mentions(haystack, words))?.[0] ?? null);
 
   if (comingDays) {
     return { timeframe: 'coming_days', window: null, explicit: true };
+  }
+  if (relativeDay) {
+    // With nothing said before, "the next day" is tomorrow and "the day after"
+    // the one after it. `applyFollowUp` counts from the earlier day instead.
+    const index = /\bday after\b/.test(haystack) ? 2 : 1;
+    return { ...dayExpression(index, part, now, timezone), relativeDay: true };
   }
   if (!part && !dayAfter) {
     return tomorrow
@@ -240,19 +264,43 @@ export function parseTimeExpression(
         : { timeframe: 'now', window: null, explicit: mentions(haystack, NOW) };
   }
 
+  return dayExpression(dayAfter ? 2 : tomorrow ? 1 : 0, part, now, timezone);
+}
+
+/** The instant today began on the local clock. */
+function localMidnight(now: Date, timezone: string): number {
   const offset = offsetMinutes(timezone, now) * 60_000;
   const local = new Date(now.getTime() + offset);
-  const midnight =
-    Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - offset;
+  return Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - offset;
+}
 
-  let dayIndex = dayAfter ? 2 : tomorrow ? 1 : 0;
+/** How many days after today an earlier answer's window began. */
+export function dayIndexOf(fromIso: string, now: Date, timezone = DEFAULT_TIMEZONE): number {
+  return Math.max(0, Math.floor((Date.parse(fromIso) - localMidnight(now, timezone)) / DAY));
+}
+
+/** A whole day, or a part of one, `dayIndex` days from today. */
+export function dayExpression(
+  dayIndex: number,
+  part: DayPart | null = null,
+  now = new Date(),
+  timezone: string = DEFAULT_TIMEZONE,
+): TimeExpression {
+  const midnight = localMidnight(now, timezone);
   const [startHour, endHour] = part ? PART_HOURS[part] : ([0, 24] as const);
   // "In the morning", asked in the afternoon, can only mean the next one.
   if (dayIndex === 0 && midnight + endHour * HOUR <= now.getTime()) {
     dayIndex = 1;
   }
 
-  const dayName = ['today', 'tomorrow', 'the day after tomorrow'][dayIndex] ?? 'tomorrow';
+  const dayName =
+    ['today', 'tomorrow', 'the day after tomorrow'][dayIndex] ??
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: timezone,
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    }).format(new Date(midnight + dayIndex * DAY + 12 * HOUR));
   const label =
     part === null
       ? dayName
@@ -262,7 +310,7 @@ export function parseTimeExpression(
           ? `this ${part}`
           : dayIndex === 1
             ? `tomorrow ${part}`
-            : `the ${part} of the day after tomorrow`;
+            : `the ${part} of ${dayName}`;
 
   const start = midnight + dayIndex * DAY + startHour * HOUR;
   return {

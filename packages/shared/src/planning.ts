@@ -11,6 +11,8 @@ export const CAPABILITIES = [
   'FIND_PFZ',
   'COMPARE_PFZ',
   'FIND_LESS_CROWDED_PFZ',
+  /** "Which fishing zones should I stay away from?" */
+  'FIND_ZONES_TO_AVOID',
   'CHECK_FISHING_CONDITIONS',
   'CHECK_WEATHER',
   'CHECK_WAVES',
