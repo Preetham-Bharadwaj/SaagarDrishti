@@ -362,7 +362,11 @@ function emergencyAnswer(input: OrchestratorInput): OrchestratorResult {
   // An old fix would send the rescue to the wrong place.
   const position =
     measured && age <= SAFETY_RULES.positionMaxAgeMs ? (input.location ?? null) : null;
-  const { locale } = detectLanguage(input.content, input.locale, input.client?.languageChosen);
+  const { locale } = detectLanguage(
+    input.content,
+    input.locale,
+    input.client?.languageChosen === true && 'menu',
+  );
   const failed = failedAnswer(locale);
   return {
     content: emergencyText(locale, position),
@@ -377,7 +381,11 @@ function emergencyAnswer(input: OrchestratorInput): OrchestratorResult {
 
 /** How the app behaves is a fact about the app: nothing is fetched to say it. */
 function missingZonesAnswer(input: OrchestratorInput): OrchestratorResult {
-  const { locale } = detectLanguage(input.content, input.locale, input.client?.languageChosen);
+  const { locale } = detectLanguage(
+    input.content,
+    input.locale,
+    input.client?.languageChosen === true && 'menu',
+  );
   const failed = failedAnswer(locale);
   return {
     content: localText(locale, 'ifZonesUnread'),

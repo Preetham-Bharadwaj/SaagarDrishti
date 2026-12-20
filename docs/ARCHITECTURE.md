@@ -387,6 +387,22 @@ the safety watch runs it fetches a new assessment (at most every 3 minutes) and
 offers it beside the old one. The last assessment is kept for 24 hours on the
 phone only, marked as saved. There is no offline routing.
 
+## How an answer is worded
+
+`buildTalk` (`agents/conversation.ts`) picks whole sentences from `llm/talkText.ts` in ten
+languages. What was asked comes first, and three levels hold the rest: the chat says what is
+needed to decide, Details holds figures, categories and reasons, and Sources holds providers,
+times and limits. A model words an open question only, and never the decision, a warning or
+what could not be checked; when it is out of quota or says something the facts lack, the
+fixed sentences stand.
+
+The answer's language comes from the question itself when it is recognisable, in its own
+script or in Latin letters, and from the app's language otherwise. "Answer in Hindi" outranks
+both and is remembered for the conversation.
+
+A follow-up about a place ("how will that affect Mangaluru?") keeps the day and the weather
+system talked about, says that the effect is not known, and gives that place's own forecast.
+
 ## Providers: who may answer for what
 
 `datasources/providers.ts` declares each provider's authority, terms, coverage and the

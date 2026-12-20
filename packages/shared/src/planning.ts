@@ -61,7 +61,7 @@ export interface ChatClientContext {
   selectedPfzId?: string;
   /** The safety watch running on this phone, if any. Access is checked again. */
   monitorId?: string;
-  /** True when the user picked the answer language themselves. */
+  /** The app's language was picked in the menu. A question in another one still decides. */
   languageChosen?: boolean;
   /** Harbour this boat left from, as remembered on the phone. */
   homeHarbourId?: string;

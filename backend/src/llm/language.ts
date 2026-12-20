@@ -341,20 +341,26 @@ export function requestedLanguage(text: string): string | null {
 /**
  * Resolves the language to answer in.
  *
- * `preferred` is the session locale. When the user picked it themselves
- * (`chosen`) it wins over whatever script they typed in; otherwise it is only
- * the default, and the language of the question decides.
+ * `preferred` is the language of the app, or the one asked for in words. The
+ * language a question is plainly written in, in its own script or in Latin
+ * letters, decides; only `chosen: true` ("answer in Hindi", said earlier)
+ * outranks it.
+ *
+ * `'menu'`: picked in the language menu. That is the language of the app, and
+ * of questions that show none of their own. It used to count as "answer in
+ * this": once the menu had been touched, even only to go back to English, a
+ * question typed in Tamil was answered in English.
  */
 export function detectLanguage(
   text: string,
   preferred: string | null,
-  chosen = false,
+  chosen: boolean | 'menu' = false,
 ): LanguageDetection {
   const requested = requestedLanguage(text);
   if (requested) {
     return { locale: requested, method: 'requested', ambiguous: false };
   }
-  if (chosen && preferred !== null && SUPPORTED_CODES.has(preferred)) {
+  if (chosen === true && preferred !== null && SUPPORTED_CODES.has(preferred)) {
     return { locale: preferred, method: 'default', ambiguous: false };
   }
 
@@ -382,7 +388,12 @@ export function detectLanguage(
     return { locale: transliterated, method: 'transliteration', ambiguous: false };
   }
   if (preferred !== null && SUPPORTED_CODES.has(preferred)) {
-    return { locale: preferred, method: 'default', ambiguous: preferred === 'en' };
+    return {
+      locale: preferred,
+      method: 'default',
+      // Picked by hand, English is English, and not a guess for a model to better.
+      ambiguous: preferred === 'en' && chosen !== 'menu',
+    };
   }
   return { locale: 'en', method: 'default', ambiguous: true };
 }

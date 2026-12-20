@@ -383,7 +383,7 @@ function detectLanguageNode(
   const detection = detectLanguage(
     state.question,
     remembered ?? state.sessionLocale,
-    remembered !== null || state.client.languageChosen === true,
+    remembered !== null || (state.client.languageChosen === true && 'menu'),
   );
   return {
     detectedLanguage: detection.method === 'default' ? null : detection.locale,

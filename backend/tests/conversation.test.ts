@@ -322,9 +322,9 @@ describe('a warning list asked about by name', () => {
   it('keeps every list apart, and turns none of them into an all-clear', async () => {
     const text = said(await ask(BOTH, { ...backup(), portWarningsRead: false }));
     expect(text).toContain(
-      "I couldn't read the latest official marine bulletin, or check the official cyclone and port warnings.",
+      "I couldn't check the official sea bulletin, or the cyclone and port warnings.",
     );
-    expect(text).toContain('in the NDMA list');
+    expect(text).toContain('The NDMA list shows no warning here.');
     expect(text).not.toMatch(/No cyclone is reported|you can plan|all clear|lightning/i);
   });
 

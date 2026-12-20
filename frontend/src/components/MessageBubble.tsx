@@ -66,7 +66,13 @@ function AnswerText({ content }: { content: string }) {
 
   return (
     <>
-      <p className="whitespace-pre-line">{body}</p>
+      <div data-answer className="space-y-2">
+        {body.split(/\n{2,}/).map((paragraph, index) => (
+          <p key={index} className="whitespace-pre-line">
+            {paragraph}
+          </p>
+        ))}
+      </div>
       {caveats.length > 0 ? (
         <ul className="mt-3 space-y-1 rounded-xl bg-caution-soft px-3 py-2">
           {caveats.map((caveat) => (

@@ -58,10 +58,11 @@ import { spokenAlert } from '@/components/SafetyWatchPanel';
 import type { ConnectionState } from '@/components/StatusBadge';
 import * as api from '@/lib/api';
 import { rankPfz } from '@/lib/pfzRanking';
-import { uiText } from '@/lib/i18n';
+import { uiText, type UiKey } from '@/lib/i18n';
 import { speakText, stopSpeaking } from '@/lib/speech';
 import { useAuth } from '@/hooks/useAuth';
 import { LOCATION_PROBLEM_TEXT, useGeolocation } from '@/hooks/useGeolocation';
+import { useMapReference, type MapReference } from '@/hooks/useMapReference';
 import { useRoutePlanner } from '@/hooks/useRoutePlanner';
 import { useSafetyMonitor } from '@/hooks/useSafetyMonitor';
 import { useTripMode } from '@/hooks/useTripMode';
@@ -111,6 +112,14 @@ function describeError(error: unknown): string {
   return error instanceof api.ApiRequestError && error.status === 429 ? 'sendBusy' : 'sendFailed';
 }
 
+/** The one thing missing from the map that matters most, as words to show. */
+function mapNotice(unread: readonly MapReference[], visible: readonly MapLayerId[]): UiKey | null {
+  if (visible.includes('features') && unread.includes('harbours')) return 'mapHarboursUnread';
+  if (visible.includes('zones') && unread.includes('lines')) return 'mapLinesUnread';
+  if (visible.includes('features') && unread.includes('distances')) return 'mapDistancesUnread';
+  return null;
+}
+
 function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
@@ -140,8 +149,6 @@ export default function HomePage() {
   const [connection, setConnection] = useState<ConnectionState>('checking');
   const [session, setSession] = useState<ChatSession | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [features, setFeatures] = useState<CoastalFeature[]>([]);
-  const [zones, setZones] = useState<api.ZoneGeometry[]>([]);
   const [alerts, setAlerts] = useState<MarineAlert[]>([]);
   // Whether `alerts` was read for the user's place or is the all-India feed.
   // Only the first may say anything about the sea here.
@@ -164,12 +171,12 @@ export default function HomePage() {
   const inFlight = useRef<{ controller: AbortController; pendingId: string; text: string } | null>(
     null,
   );
-  // A language picked here is the one to answer in, whatever is typed.
+  // A language picked here is the app's, and that of a question which shows none of
+  // its own. One plainly typed in another language is answered in that language.
   const [languageChosen, setLanguageChosen] = useState(false);
   const chosenLocale = useRef<string | null>(null);
   const [isLoadingLayers, setIsLoadingLayers] = useState(true);
   const [chatError, setChatError] = useState<string | null>(null);
-  const [layerError, setLayerError] = useState<string | null>(null);
 
   const [visibleLayers, setVisibleLayers] = useState<MapLayerId[]>(DEFAULT_VISIBLE_LAYERS);
   // Mobile is map-first: the chat is a bottom sheet, folded until it is used.
@@ -223,6 +230,14 @@ export default function HomePage() {
   }, [locale]);
   const geolocation = useGeolocation();
   const { position, positionForQuestion } = geolocation;
+  const {
+    features,
+    zones,
+    unread: mapUnread,
+    readHarbours,
+    readLines,
+    retry: retryMap,
+  } = useMapReference(position);
   const tripMode = useTripMode(position, geolocation.status, geolocation.lowAccuracy);
   const { mode } = tripMode;
   const { user, setLocale: persistLocale } = useAuth();
@@ -243,7 +258,6 @@ export default function HomePage() {
     async function boot(): Promise<void> {
       setConnection('checking');
       setIsLoadingLayers(true);
-      setLayerError(null);
       setChatError(null);
 
       try {
@@ -251,23 +265,18 @@ export default function HomePage() {
         setHealth(healthResponse);
         setConnection(healthResponse.status === 'ok' ? 'online' : 'degraded');
 
-        const [newSession, coastalFeatures, zoneGeometries] = await Promise.all([
+        const [newSession] = await Promise.all([
           chosenLocale.current
             ? api.createSessionWithLocale(chosenLocale.current).then(({ session: made }) => made)
             : api.createSession(),
-          api.listFeatures().catch((error: unknown) => {
-            setLayerError(describeError(error));
-            return [] as CoastalFeature[];
-          }),
-          api.listZones().catch(() => [] as api.ZoneGeometry[]),
+          readHarbours(),
+          readLines(),
         ]);
 
         setSession(newSession);
         // One picked while this was loading, or before a failed try, stands.
         setLocale(chosenLocale.current ?? newSession.locale);
         setMessages([]);
-        setFeatures(coastalFeatures);
-        setZones(zoneGeometries);
       } catch (error) {
         setConnection('offline');
         setChatError(describeError(error));
@@ -277,53 +286,7 @@ export default function HomePage() {
     }
 
     void boot();
-  }, [bootAttempt]);
-
-  // Position changes: refresh distances and pull alerts that actually apply here.
-  useEffect(() => {
-    if (!position) {
-      setFeatures((previous) =>
-        previous.some((feature) => feature.properties.distanceKm !== undefined)
-          ? previous.map(({ properties, ...feature }) => {
-              const { distanceKm, ...rest } = properties;
-              void distanceKm;
-              return { ...feature, properties: rest };
-            })
-          : previous,
-      );
-      return;
-    }
-
-    const controller = new AbortController();
-
-    void (async () => {
-      try {
-        const nearby = await api.listNearbyFeatures(
-          { origin: position, radiusKm: DEFAULT_SEARCH_RADIUS_KM },
-          controller.signal,
-        );
-
-        setLayerError(null);
-        const distanceById = new Map(
-          nearby.map((feature) => [feature.properties.id, feature.properties.distanceKm]),
-        );
-        setFeatures((previous) =>
-          previous.map((feature) => {
-            const distanceKm = distanceById.get(feature.properties.id);
-            return distanceKm === undefined
-              ? feature
-              : { ...feature, properties: { ...feature.properties, distanceKm } };
-          }),
-        );
-      } catch (error) {
-        if (!isAbort(error)) {
-          setLayerError(describeError(error));
-        }
-      }
-    })();
-
-    return () => controller.abort();
-  }, [position]);
+  }, [bootAttempt, readHarbours, readLines]);
 
   // Official warnings: near the user when a position is known, otherwise the
   // whole feed. A failed read is reported as unavailable, never as "none".
@@ -1071,6 +1034,10 @@ export default function HomePage() {
     [persistLocale, user],
   );
 
+  // What the map could not be drawn with, by name. Not for a layer that is off,
+  // and not beside the notice that nothing at all can be reached.
+  const mapError = connection === 'offline' ? null : mapNotice(mapUnread, visibleLayers);
+
   const toggleLayer = useCallback(
     (layer: MapLayerId) => {
       const on = !visibleLayers.includes(layer);
@@ -1553,7 +1520,8 @@ export default function HomePage() {
             visibleLayers={visibleLayers}
             onToggleLayer={toggleLayer}
             isLoading={isLoadingLayers}
-            error={layerError && t(layerError === NO_CONNECTION ? 'offlineNotice' : 'layerUnread')}
+            error={mapError && t(mapError)}
+            onRetry={retryMap}
             onRequestLocation={handleLocateFromMap}
             community={community}
             communityFailed={communityFailed}

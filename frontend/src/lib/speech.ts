@@ -32,6 +32,8 @@ export function spokenAnswer(content: string): string {
     .map((paragraph) =>
       paragraph
         .replace(/https?:\/\/\S+/g, '')
+        // A voice says "warning sign" for it, or nothing at all.
+        .replace(/⚠\uFE0F?/g, '')
         .replace(/\s+/g, ' ')
         .trim(),
     )

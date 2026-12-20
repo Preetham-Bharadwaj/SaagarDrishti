@@ -464,7 +464,17 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     const text = quoteExternal(openSea).replace(/\.\s*$/, '');
     warned.set('IMD:high seas', `IMD (open sea): “${text}”`);
   }
-  const prohibited = !atSea && warnedAshore(findings);
+  // Told in so many words to stay ashore, or a severe warning on a bad day: then the
+  // warning is the reason, not "the conditions". On the worst days the verdict is
+  // already firmer ("It is dangerous. Stay in harbour."), and stands.
+  const prohibited =
+    !atSea &&
+    (warnedAshore(findings) ||
+      (trip &&
+        level === 'high' &&
+        (findings.alerts ?? []).some(
+          ({ severity }) => severity === 'severe' || severity === 'extreme',
+        )));
   const checked = everythingChecked(findings);
   const unreadBulletin = findings.bulletinsRead === false;
   // "Can I go fishing?" is answered from the one judgement of the trip that the
@@ -509,10 +519,16 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     (findings.pfz ?? []).some(
       (zone) => zone.conditions?.maxWaveHeightM != null && zone.conditions.maxWindKmh != null,
     );
-  if (findings.risk && (trip || stayAshore)) {
+  // Nothing read at all is still a decision to give: "I can't say".
+  if ((findings.risk || fishing) && (trip || stayAshore)) {
     if (prohibited) lead.push(say('prohibited'));
     else if (mayGo && level === 'low') lead.push(say('yes'));
     else if (mayGo && level === 'moderate') lead.push(say('goCarefully'));
+    // The forecast is there, the check of the dangers is not: no go-ahead, and no
+    // word that the forecast could not be read.
+    else if (!atSea && !findings.risk && (findings.marine || findings.weather)) {
+      lead.push(say('notYet'));
+    }
     // A way home is no reason to be told to stay in harbour.
     else if (!atSea && zonesRead) {
       lead.push(say('unknownZonesRead'));
@@ -547,7 +563,7 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     lead.push(localText(locale, 'warningsUnverified'));
   }
   if (warned.size > 0) {
-    if (!prohibited) lead.push(say('warnings', { n: warned.size }));
+    if (!prohibited || !warnedAshore(findings)) lead.push(say('warnings', { n: warned.size }));
     lead.push(
       ...[...warned.values()]
         .filter(Boolean)
@@ -714,7 +730,9 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     keep.push(say('cycloneNotOfficial'));
     // GDACS's "none" is always said to be a backup's, more briefly beside a trip.
     // What a sea's system may do to a place is not something a backup can say.
-    if (findings.cyclones.length === 0 && !impact) {
+    // Beside a trip, IMD's own outlook for the sea says more: the backup's "none" is
+    // then in Details, and in the chat only when there is no outlook.
+    if (findings.cyclones.length === 0 && !impact && !(fishing && findings.outlook)) {
       keep.push(say(mixed ? 'cycloneBackupNoneShort' : 'cycloneBackupNone'));
     }
   } else if (trip || asked.has('CHECK_CYCLONE')) {
@@ -895,7 +913,9 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
   const explainsChoice = asked.has('EXPLAIN_PREVIOUS_RESULT');
   // Nobody told to stay ashore needs a place to go.
   if (aboutZones || explainsChoice || (trip && plan.fishingTrip && !stayAshore)) {
-    if (zones.length === 0) {
+    if (zones.length === 0 && seaSaid && !zonesRead && !aboutZones && !explainsChoice) {
+      // "I can't say" stands. The unread list of zones is on the cards and in Details.
+    } else if (zones.length === 0) {
       // "Could not be read" must not be reworded into "there are none".
       (state === 'unavailable' ? keep : answer).push(noZones());
     } else {
@@ -1230,8 +1250,41 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     keep.splice(lists, 1);
   }
   // A trip: the checks before the zones, the zones before what to do.
-  if (spotsFrom >= 0) keep.push(...answer.splice(spotsFrom));
-  keep.push(...cautions, ...closing);
+  const spots = spotsFrom >= 0 ? answer.splice(spotsFrom) : [];
+  // "Can I go, and are there any warnings?": the sea there, what could not be
+  // checked and what to do about it, in one paragraph right under the decision,
+  // because a phone shows about five lines at first. Then the wider sea, and the
+  // zones last. An active cyclone or warning is in `lead`, above all of this.
+  const combined =
+    blocked && rest.length === 0 && asksAny(['CHECK_CYCLONE', 'CHECK_OFFICIAL_WARNINGS']);
+  if (combined) {
+    const about = new Set<string>([
+      ...(['gapAllOfficial', 'gapBoth', 'gapRoute', 'gapBulletin'] as const).map((key) => say(key)),
+      ...(['cyclonePortUnread', 'cycloneNotOfficial', 'cycloneUnreadShort'] as const).map((key) =>
+        say(key),
+      ),
+      ...(['cycloneBackupNoneShort', 'portUnread', 'portNone', 'coastalNone'] as const).map((key) =>
+        say(key),
+      ),
+      ...(['openSeaNone', 'openSeaUnread', 'noWarnings'] as const).map((key) => say(key)),
+      withoutPlace(say('noCyclone', { where: '' })),
+    ]);
+    const all = [...answer.splice(0), ...keep.splice(0)];
+    const ndma = say('noWarnings');
+    const wider = new Set(outlookLines(context, findings, 'short'));
+    answer.push(...all.filter((line) => !about.has(line) && !wider.has(line)));
+    keep.push(
+      ...all.filter((line) => about.has(line) && line !== ndma),
+      ...closing,
+      ...paragraph([
+        ...all.filter((line) => wider.has(line)),
+        ...(all.includes(ndma) ? [say('noWarningsShort')] : []),
+      ]),
+      ...paragraph([...spots, ...cautions]),
+    );
+  } else {
+    keep.push(...paragraph([...spots, ...cautions, ...closing]));
+  }
 
   // An answer about another day has to say so. The place is on the answer's own
   // label, so it is not said again here.
@@ -1256,6 +1309,10 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
   const once = (lines: string[]): string[] => [...new Set(lines.filter(Boolean))];
   return { lead: once(lead), answer: once(answer), keep: once(keep), notes: once(notes), rest };
 }
+
+/** These lines in a paragraph of their own: see `sayIt`. */
+const paragraph = ([first, ...others]: readonly string[]): string[] =>
+  first ? [`\n\n${first}`, ...others] : [];
 
 /** The official pages for what was asked by name and could not be read. */
 export function officialPagesFor(

@@ -75,7 +75,9 @@ interface MapPanelProps {
   visibleLayers: MapLayerId[];
   onToggleLayer: (layer: MapLayerId) => void;
   isLoading: boolean;
+  /** What could not be read for the map, in words. */
   error: string | null;
+  onRetry?: () => void;
   /** Interface language, for the chart's own labels. */
   locale?: string;
   /** On a phone: the sheet is open and covers much of the map. */
@@ -142,6 +144,7 @@ export function MapPanel(props: MapPanelProps) {
     onToggleLayer,
     isLoading,
     error,
+    onRetry,
     locale = 'en',
     covered = false,
     hidden = false,
@@ -273,8 +276,20 @@ export function MapPanel(props: MapPanelProps) {
       ) : null}
 
       {error ? (
-        <div className="border-b border-danger/30 bg-danger-soft px-4 py-2 text-sm text-danger-ink">
-          {error}
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-x-3 border-b border-danger/30 bg-danger-soft px-4 py-1 text-sm text-danger-ink"
+        >
+          <span>{error}</span>
+          {onRetry ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="min-h-11 px-2 font-semibold underline underline-offset-2"
+            >
+              {t('tryAgain')}
+            </button>
+          ) : null}
         </div>
       ) : null}
 

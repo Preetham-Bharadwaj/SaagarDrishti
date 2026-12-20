@@ -190,7 +190,8 @@ describe('the thing asked is the first thing said', () => {
   it('finds fishing zones in a few sentences, without repeating the cards', async () => {
     const { text } = await answer('Where can I find fish today?', calm());
     expect(first(text)).toBe('I found 3 current fishing zones near Mangalore.');
-    expect(text).toMatch(/closest is zone 1, about 18 km to the south-west/);
+    // 250 degrees is nearer to west (270) than to south-west (225).
+    expect(text).toMatch(/closest is zone 1, about 18 km to the west\./);
     expect(words(text)).toBeLessThanOrEqual(45);
     // The calm water and the figures are on the card.
     expect(text).not.toContain(talk('en', 'zoneCalm'));
@@ -208,11 +209,20 @@ describe('a trip decision comes first, and why straight after', () => {
     const at = (part: string) => body.indexOf(part);
     expect(at('fairly calm')).toBeGreaterThan(0);
     expect(at(talk('en', 'gapBulletin'))).toBeGreaterThan(at('fairly calm'));
-    expect(at('18 km')).toBeGreaterThan(at(talk('en', 'gapBulletin')));
+    // The way there was checked, so its length by sea is said, not the straight line.
+    expect(at('19 km by sea')).toBeGreaterThan(at(talk('en', 'gapBulletin')));
+    expect(body).not.toContain('18 km');
     expect(body.endsWith(talk('en', 'askFirst'))).toBe(true);
     expect(words(text)).toBeGreaterThanOrEqual(25);
     expect(words(text)).toBeLessThanOrEqual(60);
     expect(text.match(/⚠/g)).toHaveLength(1);
+  });
+
+  it('gives a straight line as a distance only, when no way by sea was checked', async () => {
+    const findings = { ...calm(), routeAssessment: undefined } as AgentFindings;
+    const body = said((await answer('Can I go fishing today?', findings)).text);
+    expect(body).toContain('The nearest is 18 km away.');
+    expect(body).not.toMatch(/by sea|each way|hour/);
   });
 
   it.each(LOCALES)('opens with the decision in %s', async (locale) => {
@@ -229,8 +239,10 @@ describe('a trip decision comes first, and why straight after', () => {
       cycloneSource: 'gdacs-cyclone',
       portWarningsRead: false,
       outlook: OUTLOOK,
+      // "Can I go" does not plan a way: the phone does, after the answer.
+      routeAssessment: undefined,
     } as AgentFindings;
-    const { text } = await answer(
+    const { text, brief } = await answer(
       'Can I go fishing tomorrow from Chennai Port? Are there any cyclone or port warnings?',
       findings,
       { location: { latitude: 13.1, longitude: 80.3 } },
@@ -239,12 +251,55 @@ describe('a trip decision comes first, and why straight after', () => {
     expect(body).toMatch(/^I can't recommend going out yet\./);
     // The missing official checks are the second paragraph's first lines, not its last.
     const reason = talk('en', 'gapAllOfficial');
-    expect(body.indexOf(reason)).toBeLessThan(body.indexOf('fishing spot'));
-    expect(body).toContain('in the NDMA list');
-    expect(body).toMatch(/backup list \(GDACS\)/);
+    expect(body).toContain(reason);
+    expect(body).toContain(talk('en', 'noWarningsShort'));
+    // Decision; the sea there, what is missing and what to do; the wider sea; the
+    // zones. A phone shows the first two at once.
+    const parts = body.split('\n\n');
+    expect(parts).toHaveLength(4);
+    expect(parts[0]).toBe(talk('en', 'notYet'));
+    expect(parts[1]).toMatch(/^The sea is forecast to be fairly calm/);
+    expect(parts[1]!.endsWith(`${reason} ${talk('en', 'askFirst')}`)).toBe(true);
+    expect(parts[2]).toMatch(/low-pressure area in the Bay of Bengal.*depression/);
+    expect(parts[2]!.endsWith(talk('en', 'noWarningsShort'))).toBe(true);
+    expect(parts[3]).toMatch(/fishing spot/);
+    // The backup list's "none" is in Details, where it is named as a backup.
+    expect(body).not.toContain('GDACS');
+    expect(JSON.stringify(brief)).toMatch(/none is listed by GDACS, an international backup/);
     expect(body).toMatch(/A depression may form around Mon, 21 Dec \(moderate chance\)\./);
     expect(body).not.toMatch(/you can plan|no chance|tropical outlook/i);
-    expect(words(text)).toBeLessThanOrEqual(95);
+    expect(words(text)).toBeGreaterThanOrEqual(50);
+    expect(words(text)).toBeLessThanOrEqual(75);
+  });
+
+  it('says in a combined answer what a backup shows when IMD gave no outlook', async () => {
+    const { text } = await answer(
+      'Can I go fishing today? Are there any cyclone or port warnings?',
+      { ...calm(), cycloneSource: 'gdacs-cyclone', portWarningsRead: false } as AgentFindings,
+    );
+    expect(text).toContain(talk('en', 'cycloneBackupNoneShort'));
+    expect(text).toContain(talk('en', 'gapAllOfficial'));
+  });
+
+  it('keeps every hazard in a combined answer, whatever its length', async () => {
+    const findings = {
+      ...calm(),
+      cycloneSource: 'gdacs-cyclone',
+      portWarningsRead: false,
+    } as AgentFindings;
+    findings.weather!.hours = [{ time: new Date().toISOString(), weatherCode: 95 }] as never;
+    findings.cyclones = [
+      { id: 'c', name: 'TEST', nearestDistanceKm: 900, observed: [], forecast: [] },
+    ] as never;
+    const { text } = await answer(
+      'Can I go fishing today? Are there any cyclone or port warnings?',
+      findings,
+    );
+    expect(text).toMatch(/A cyclone is active: TEST/);
+    expect(text).toContain(talk('en', 'cycloneBackupFrom'));
+    expect(text).toMatch(/thunderstorm is forecast/);
+    expect(text).toContain(talk('en', 'gapAllOfficial'));
+    expect(text).not.toMatch(/you can plan|calm enough/i);
   });
 
   it('says plainly not to go when an official warning is active', async () => {
@@ -264,13 +319,56 @@ describe('a trip decision comes first, and why straight after', () => {
     expect(text).not.toMatch(/zone|by sea|18 km/);
   });
 
+  const alert = (severity: string, description = '') =>
+    [
+      {
+        headline: 'High wave alert',
+        description,
+        issuedBy: 'INCOIS',
+        severity,
+        areas: ['Karnataka'],
+      },
+    ] as never;
+
+  it.each(LOCALES)('refuses for a severe warning, and says to follow it, in %s', async (locale) => {
+    const findings = { ...calm(), alerts: alert('severe') };
+    findings.risk!.level = 'high';
+    const { text } = await answer('Can I go fishing today?', findings, { locale });
+    const when = talk(locale, 'whenToday');
+    expect(said(text).startsWith(talk(locale, 'prohibited', { when }))).toBe(true);
+    expect(text).toContain(talk(locale, 'warnings', { n: 1 }));
+    expect(text).toContain('High wave alert');
+    expect(text).not.toContain('18 km');
+  });
+
+  it.each(LOCALES)(
+    'keeps "dangerous, stay in harbour" for an extreme one in %s',
+    async (locale) => {
+      const findings = { ...calm(), alerts: alert('extreme') };
+      findings.risk!.level = 'severe';
+      const { text } = await answer('Can I go fishing today?', findings, { locale });
+      expect(said(text).startsWith(talk(locale, 'danger'))).toBe(true);
+      expect(text).toContain('High wave alert');
+      expect(text).not.toContain('18 km');
+    },
+  );
+
+  it('refuses when a warning says to stay ashore, however mild the day and its grade', async () => {
+    const words = 'Fishermen are advised not to venture into the sea';
+    const findings = { ...calm(), alerts: alert('minor', words) };
+    const { text } = await answer('Can I go fishing today?', findings);
+    expect(first(text)).toBe('Do not go fishing today.');
+    expect(text).not.toMatch(/zone|by sea|18 km|you can plan/);
+  });
+
   it('gives no zone or route on a day of high wind and waves', async () => {
     const findings = calm();
     findings.risk = { ...findings.risk!, level: 'high' };
     findings.marine!.summary.maxWaveHeightM = 3.4;
     findings.weather!.summary.maxWindSpeedKmh = 62;
     const { text } = await answer('Can I go fishing today?', findings);
-    expect(first(text)).toBe(talk('en', 'bad'));
+    // The verdict is two short sentences.
+    expect(said(text).startsWith(talk('en', 'bad'))).toBe(true);
     expect(text).not.toMatch(/zone|by sea|18 km|you can/i);
   });
 
@@ -278,6 +376,22 @@ describe('a trip decision comes first, and why straight after', () => {
     const { text } = await answer('Can I go fishing today?', {});
     expect(said(text)).toMatch(/^I couldn't read the forecast, so I can't say\./);
     expect(text).not.toMatch(/you can|fairly calm|zone|looks good/i);
+  });
+
+  it.each(LOCALES)('says in %s that it cannot say, when nothing was read', async (locale) => {
+    const { text } = await answer('Can I go fishing today?', {}, { locale });
+    expect(said(text).startsWith(talk(locale, 'unknown'))).toBe(true);
+    for (const key of ['yes', 'good', 'goCarefully', 'unchecked'] as const) {
+      expect(text).not.toContain(talk(locale, key));
+    }
+  });
+
+  it('is no go-ahead when the sea was read and the dangers were not', async () => {
+    const findings = { ...calm(), risk: undefined, alerts: undefined } as AgentFindings;
+    const { text } = await answer('Can I go fishing today?', findings);
+    expect(first(text)).toBe("I can't recommend going out yet.");
+    // It was read, so it is not said to be missing.
+    expect(text).not.toMatch(/couldn't read the (sea )?forecast|you can plan|looks good/i);
   });
 });
 
@@ -358,8 +472,25 @@ describe('the words fishermen type', () => {
     ['Meenu sigodu elli?', 'kn'],
     ['Chennai la fishing pogalama?', 'ta'],
     ['Aaj samundar mein ja sakta hoon?', 'hi'],
-  ])('reads "%s" as %s', (question, locale) => {
-    expect(detectLanguage(question, 'en').locale).toBe(locale);
+  ])('reads "%s" as %s, whatever the menu was last set to', (question, locale) => {
+    for (const app of ['en', 'kn', 'bn']) {
+      expect(detectLanguage(question, app).locale).toBe(locale);
+      expect(detectLanguage(question, app, 'menu').locale).toBe(locale);
+    }
+    // Asked for in so many words, another language still wins.
+    expect(detectLanguage(`${question} Answer in Hindi`, 'en', 'menu').locale).toBe('hi');
+    expect(detectLanguage(question, 'te', true).locale).toBe('te');
+  });
+
+  it('answers in the language of the menu when the question shows none of its own', () => {
+    expect(detectLanguage('Where can I find fish?', 'kn', 'menu').locale).toBe('kn');
+    expect(detectLanguage('ok', 'ta', 'menu').locale).toBe('ta');
+    // Devanagari is shared: the menu settles it.
+    expect(detectLanguage('मासे कुठे', 'mr', 'menu').locale).toBe('mr');
+    expect(detectLanguage('Can I go to Chennai?', 'en', 'menu')).toMatchObject({
+      locale: 'en',
+      ambiguous: false,
+    });
   });
 
   it('answers a Kannada rain question in Latin letters with the rain, in Kannada', async () => {

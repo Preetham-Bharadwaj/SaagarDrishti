@@ -531,6 +531,24 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
   your map" only when something is drawn; unread is never "none"; write for a
   fisherman ("be careful"), not a report ("conditions are marginal"). A new
   sentence means all ten locales.
+- **The thing asked first** — a wave, wind or rain question opens with that figure (`focus`
+  in `buildTalk`), a trip with the decision (`notYet`, `prohibited`, "I can't say"). No
+  provider names, issue times or a second date in the chat; those are in Details and
+  Sources. "Can I go, and any warnings?" (`combined`): decision, then the sea there with
+  what could not be checked and what to do, then the wider sea, then the zones, a paragraph
+  each, because a phone first shows about five lines. GDACS's "none" is in the chat only when
+  there is no IMD outlook. Length is a target (50–75 words): a hazard or a gap is never cut.
+- **What a sea's system means for a harbour** — "how will that affect X?" (`asksEffectOn`)
+  keeps the sea and the day talked about, says first that the effect is not known
+  (`impactUnknown`), then the waves, wind and warnings at X. Never "no effect".
+- **Language of an answer** — `detectLanguage`: asked for in words ("answer in Hindi"), else
+  the language the question is plainly written in, script or Latin letters, else the menu's.
+  `'menu'` is only that last default: it once outranked the question, so after any use of the
+  menu "Chennai la fishing pogalama?" was answered in English.
+- **Notice over the map** — `useMapReference` reads harbours, boundary lines and distances,
+  each failure under its own name (`mapNotice` in `page.tsx`), with "Try again", a retry by
+  itself, and gone for a layer that is off, another place or a successful read. Unread
+  official warnings are said in Safety, never there.
 - **One decision on screen** — order in an answer: whether to go, why, zone with
   distance and time in one sentence, what could not be checked. One badge per zone
   (`SpotLabels.tsx`); "nearest" and the like are plain text (`quiet`), never a badge.

@@ -1,0 +1,176 @@
+
+======== A Mangaluru trip today
+
+> Can I go fishing today from Mangaluru?  [0.4s, 44 words, place=New Mangalore Port, window=, region=null, caps=, model=rule-based]
+I can't recommend going out yet.
+
+The sea is forecast to be fairly calm near New Mangalore Port today. I couldn't read the latest official marine bulletin.
+
+I found 3 fishing spots. The nearest is 23 km away. Ask your harbour before you go.
+
+======== B where fish
+
+> Where can I find fish?  [0.2s, 43 words, place=New Mangalore Port, window=, region=null, caps=, model=rule-based]
+I found 3 current fishing zones near New Mangalore Port. The closest is zone 1, about 23 km to the west. I've marked what I found on your map.
+
+I couldn't check the latest official sea bulletin, so ask your harbour before leaving.
+
+======== C waves
+
+> Are the waves high?  [0.0s, 17 words, place=New Mangalore Port, window=, region=null, caps=, model=rule-based]
+The waves near New Mangalore Port are expected to reach 0.5 m in the next 12 hours.
+
+======== D wind tomorrow
+
+> How strong will the wind be tomorrow?  [0.1s, 34 words, place=Chennai Port, window=, region=null, caps=, model=rule-based]
+The wind near Chennai Port is expected to reach 13 km/h tomorrow, with gusts up to 35 km/h. The wind is strongest around Mon 5 pm. Be careful. Small boats should take extra care.
+
+======== E rain
+
+> Will it rain at sea today?  [0.0s, 19 words, place=New Mangalore Port, window=, region=null, caps=, model=rule-based]
+Little or no rain is forecast near New Mangalore Port today. The sea is forecast to be fairly calm.
+
+======== F Arabian inland
+
+> Is there any low-pressure system in the Arabian Sea?  [0.0s, 43 words, place=null, window=, region=["arabian_sea"], caps=, model=rule-based]
+IMD's forecast shows no low-pressure system in the Arabian Sea. It does not show a depression forming there up to Sat, 26 Dec, 8:30 am. Conditions can change. I couldn't check IMD's official cyclone warnings. Tell me your harbour to check local conditions.
+
+======== G Bay happening
+
+> What is happening in the Bay of Bengal?  [8.0s, 35 words, place=null, window=, region=["bay_of_bengal"], caps=, model=rule-based]
+IMD reports a low-pressure area in the Bay of Bengal. A depression may form around Mon, 21 Dec (moderate chance). I couldn't check IMD's official cyclone warnings. Tell me your harbour to check local conditions.
+
+======== H combined Chennai
+
+> Can I go fishing tomorrow from Chennai Port? Are there any cyclone or port warnings?  [0.3s, 71 words, place=Chennai Port, window=, region=null, caps=, model=rule-based]
+I can't recommend going out yet.
+
+Winds may become stronger around Mon 5 pm. I couldn't check the official sea bulletin, or the cyclone and port warnings. Ask your harbour before you go.
+
+IMD reports a low-pressure area in the Bay of Bengal. A depression may form around Mon, 21 Dec (moderate chance). The NDMA list shows no warning here.
+
+I found 3 fishing spots. The nearest is 21 km away.
+
+======== I return to shore at sea
+
+> Help me return to shore  [0.7s, 68 words, place=null, window=, region=null, caps=, model=rule-based]
+You could head back to New Mangalore Port: about 26 km by sea, around 1 hour 44 minutes. Less time in waves and wind is forecast on it than on the others. I've drawn it on your map. For trip planning only. Depth, space and opening at the harbour are not known. Call ahead.
+
+I couldn't check the latest official sea bulletin. Stay in touch with your harbour.
+
+======== J warnings
+
+> Are there any official warnings for my area?  [0.1s, 26 words, place=New Mangalore Port, window=, region=null, caps=, model=rule-based]
+I found no official warning for this area in the NDMA list.
+
+I couldn't check the latest official sea bulletin, so ask your harbour before leaving.
+
+======== K nearby fishermen
+
+> Are other boats out near me?  [0.1s, 20 words, place=New Mangalore Port, window=, region=null, caps=, model=rule-based]
+No other SaagarDrishti user has shared anything near New Mangalore Port lately. That does not mean the sea is empty.
+
+======== L tide
+
+> When is high tide today?  [0.0s, 18 words, place=New Mangalore Port, window=, region=null, caps=, model=rule-based]
+High tide is around 8:20 pm. This is only an estimate. Check the tide table at your harbour.
+
+======== M translit kn
+
+> Ivattu fishing ge hogbahuda?  [0.2s, 52 words, place=New Mangalore Port, window=, region=null, caps=, model=rule-based]
+ಈಗಲೇ ಸಮುದ್ರಕ್ಕೆ ಹೋಗಿ ಎಂದು ಹೇಳಲಾರೆ.
+
+ಇಂದು New Mangalore Port ಬಳಿ ಸಮುದ್ರ ಬಹುತೇಕ ಶಾಂತವಾಗಿರುವ ಮುನ್ಸೂಚನೆ ಇದೆ. ಇತ್ತೀಚಿನ ಅಧಿಕೃತ ಸಮುದ್ರ ಬುಲೆಟಿನ್ ಓದಲು ಆಗಲಿಲ್ಲ.
+
+3 ಮೀನುಗಾರಿಕೆ ಜಾಗಗಳು ಸಿಕ್ಕಿವೆ. ಹತ್ತಿರದ್ದು 23 km ದೂರದಲ್ಲಿದೆ. ಹೊರಡುವ ಮೊದಲು ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.
+
+⚠ ಇದು ಸಲಹೆ ಮಾತ್ರ, ನ್ಯಾವಿಗೇಷನ್ ವ್ಯವಸ್ಥೆ ಅಲ್ಲ. ಹೋಗುವ ಮೊದಲು ಅಧಿಕೃತ INCOIS ಮತ್ತು IMD ಬುಲೆಟಿನ್ ನೋಡಿ, ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.
+
+> Nale Mangaluru alli male ideya?  [3.2s, 55 words, place=New Mangalore Port, window=, region=null, caps=, model=rule-based]
+ನಾಳೆ New Mangalore Port ಬಳಿ ಮಳೆಯ ಮುನ್ಸೂಚನೆ ಇಲ್ಲ, ಇದ್ದರೂ ತುಂಬಾ ಕಡಿಮೆ. ಅಲೆಗಳು ಕಡಿಮೆ, ಆದರೆ ಗಾಳಿ ಜೋರಾಗಬಹುದು. ಗಾಳಿ 14 km/h ವರೆಗೆ, ಬೀಸು 36 km/h ವರೆಗೆ. ಸೋಮ 3 PM ಹೊತ್ತಿಗೆ ಗಾಳಿ ಅತಿ ಜೋರಾಗಿರುತ್ತದೆ. ಎಚ್ಚರವಾಗಿರಿ. ಸಣ್ಣ ದೋಣಿಗಳು ಹೆಚ್ಚು ಜಾಗ್ರತೆ ವಹಿಸಬೇಕು.
+
+⚠ ಇದು ಸಲಹೆ ಮಾತ್ರ, ನ್ಯಾವಿಗೇಷನ್ ವ್ಯವಸ್ಥೆ ಅಲ್ಲ. ಹೋಗುವ ಮೊದಲು ಅಧಿಕೃತ INCOIS ಮತ್ತು IMD ಬುಲೆಟಿನ್ ನೋಡಿ, ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.
+
+> Meenu sigodu elli?  [0.2s, 61 words, place=New Mangalore Port, window=, region=null, caps=, model=rule-based]
+New Mangalore Port ಬಳಿ ಈಗಿನ 3 ಮೀನುಗಾರಿಕೆ ವಲಯಗಳು ಸಿಕ್ಕಿವೆ. ಈ ಮಾಹಿತಿ ನಾಳೆ ಕುರಿತು. ಅತಿ ಹತ್ತಿರದ್ದು ವಲಯ 1, ಸುಮಾರು 23 km ಪಶ್ಚಿಮಕ್ಕೆ. ಸಿಕ್ಕಿದ್ದನ್ನು ನಿಮ್ಮ ನಕ್ಷೆಯಲ್ಲಿ ತೋರಿಸಿದ್ದೇನೆ.
+
+ಎಚ್ಚರವಾಗಿರಿ. ಸಣ್ಣ ದೋಣಿಗಳು ಹೆಚ್ಚು ಜಾಗ್ರತೆ ವಹಿಸಬೇಕು.
+
+ಇತ್ತೀಚಿನ ಸರ್ಕಾರಿ ಸಮುದ್ರ ಬುಲೆಟಿನ್ ಓದಲು ಆಗಲಿಲ್ಲ, ಹಾಗಾಗಿ ಹೊರಡುವ ಮೊದಲು ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.
+
+⚠ ಇದು ಸಲಹೆ ಮಾತ್ರ, ನ್ಯಾವಿಗೇಷನ್ ವ್ಯವಸ್ಥೆ ಅಲ್ಲ. ಹೋಗುವ ಮೊದಲು ಅಧಿಕೃತ INCOIS ಮತ್ತು IMD ಬುಲೆಟಿನ್ ನೋಡಿ, ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.
+
+======== N translit ta/hi
+
+> Chennai la fishing pogalama?  [0.1s, 56 words, place=Chennai Port, window=, region=null, caps=, model=rule-based]
+இப்போதைக்குக் கடலுக்குப் போகப் பரிந்துரைக்க முடியாது.
+
+அடுத்த 12 மணி நேரத்தில் Chennai Port அருகே கடல் ஓரளவு அமைதியாக இருக்கும் என்று கணிப்பு. புதிய அரசு கடல் அறிக்கையைப் படிக்க முடியவில்லை.
+
+3 மீன்பிடி இடங்கள் கிடைத்தன. மிக அருகில் உள்ளது 21 km தொலைவில். கிளம்பும் முன் உங்கள் துறைமுகத்தில் கேளுங்கள்.
+
+⚠ இது ஆலோசனை மட்டுமே, வழிசெலுத்தல் அமைப்பு அல்ல. செல்வதற்கு முன் அதிகாரப்பூர்வ INCOIS, IMD அறிவிப்புகளைப் பார்த்து, உங்கள் துறைமுகத்தில் கேளுங்கள்.
+
+======== O translit hi
+
+> Aaj samundar mein ja sakta hoon?  [0.2s, 71 words, place=New Mangalore Port, window=, region=null, caps=, model=rule-based]
+अभी मैं समुद्र में जाने की सलाह नहीं दे सकता।
+
+आज New Mangalore Port के पास समुद्र काफ़ी शांत रहने का अनुमान है। ताज़ा सरकारी समुद्री बुलेटिन मैं पढ़ नहीं सका।
+
+मछली की 3 जगहें मिलीं। सबसे पास 23 km दूर है। जाने से पहले अपने बंदरगाह से पूछें।
+
+⚠ यह केवल सलाह है, नेविगेशन सिस्टम नहीं। जाने से पहले सरकारी INCOIS और IMD बुलेटिन देखें और अपने बंदरगाह से पूछें।
+
+======== P kannada native
+
+> ಇವತ್ತು ಮೀನುಗಾರಿಕೆಗೆ ಹೋಗಬಹುದೇ?  [0.1s, 52 words, place=New Mangalore Port, window=, region=null, caps=, model=rule-based]
+ಈಗಲೇ ಸಮುದ್ರಕ್ಕೆ ಹೋಗಿ ಎಂದು ಹೇಳಲಾರೆ.
+
+ಇಂದು New Mangalore Port ಬಳಿ ಸಮುದ್ರ ಬಹುತೇಕ ಶಾಂತವಾಗಿರುವ ಮುನ್ಸೂಚನೆ ಇದೆ. ಇತ್ತೀಚಿನ ಅಧಿಕೃತ ಸಮುದ್ರ ಬುಲೆಟಿನ್ ಓದಲು ಆಗಲಿಲ್ಲ.
+
+3 ಮೀನುಗಾರಿಕೆ ಜಾಗಗಳು ಸಿಕ್ಕಿವೆ. ಹತ್ತಿರದ್ದು 23 km ದೂರದಲ್ಲಿದೆ. ಹೊರಡುವ ಮೊದಲು ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.
+
+⚠ ಇದು ಸಲಹೆ ಮಾತ್ರ, ನ್ಯಾವಿಗೇಷನ್ ವ್ಯವಸ್ಥೆ ಅಲ್ಲ. ಹೋಗುವ ಮೊದಲು ಅಧಿಕೃತ INCOIS ಮತ್ತು IMD ಬುಲೆಟಿನ್ ನೋಡಿ, ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.
+
+======== Q sea seq -> kn tomorrow -> en affect Mangaluru
+
+> Is there any low-pressure system in the Arabian Sea?  [0.0s, 43 words, place=null, window=, region=["arabian_sea"], caps=, model=rule-based]
+IMD's forecast shows no low-pressure system in the Arabian Sea. It does not show a depression forming there up to Sat, 26 Dec, 8:30 am. Conditions can change. I couldn't check IMD's official cyclone warnings. Tell me your harbour to check local conditions.
+
+> What about the other sea?  [0.0s, 35 words, place=null, window=, region=["bay_of_bengal"], caps=, model=rule-based]
+IMD reports a low-pressure area in the Bay of Bengal. A depression may form around Mon, 21 Dec (moderate chance). I couldn't check IMD's official cyclone warnings. Tell me your harbour to check local conditions.
+
+> ನಾಳೆ ಹೇಗಿರುತ್ತದೆ?  [0.0s, 51 words, place=null, window=, region=["bay_of_bengal"], caps=, model=rule-based]
+ಬಂಗಾಳ ಕೊಲ್ಲಿಯಲ್ಲಿ ಕಡಿಮೆ ಒತ್ತಡದ ಪ್ರದೇಶ ಇದೆ ಎಂದು ಹವಾಮಾನ ಇಲಾಖೆ (IMD) ಹೇಳಿದೆ. ಸೋಮ, 21 ಡಿಸೆಂ ಸುಮಾರಿಗೆ ವಾಯುಭಾರ ಕುಸಿತ ಉಂಟಾಗಬಹುದು (ಮಧ್ಯಮ ಸಾಧ್ಯತೆ). ಅಧಿಕೃತ ಚಂಡಮಾರುತ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಪರಿಶೀಲಿಸಲು ಸಾಧ್ಯವಾಗಿಲ್ಲ. ನೀವು ಯಾವ ಬಂದರಿನಿಂದ ಹೊರಡುತ್ತೀರಿ? ಹೇಳಿದರೆ ಅಲ್ಲಿನ ಸ್ಥಿತಿ ನೋಡುತ್ತೇನೆ.
+
+⚠ ಇದು ಸಲಹೆ ಮಾತ್ರ, ನ್ಯಾವಿಗೇಷನ್ ವ್ಯವಸ್ಥೆ ಅಲ್ಲ. ಹೋಗುವ ಮೊದಲು ಅಧಿಕೃತ INCOIS ಮತ್ತು IMD ಬುಲೆಟಿನ್ ನೋಡಿ, ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.
+
+> How will that affect Mangaluru?  [0.0s, 86 words, place=New Mangalore Port, Karnataka, window=, region=null, caps=, model=rule-based]
+I can't confirm whether that system will affect the sea near New Mangalore Port tomorrow. The waves stay low tomorrow, but the wind may get strong. Wind up to 14 km/h, with gusts up to 36 km/h. The wind is strongest around Mon 3 pm. I couldn't check IMD's official cyclone warnings. IMD reports a low-pressure area in the Bay of Bengal. A depression may form around Mon, 21 Dec (moderate chance).
+
+I couldn't check the latest official sea bulletin, so ask your harbour before leaving.
+
+SUMMARY
+0.4s	44w	Can I go fishing today from Mangaluru?
+0.2s	43w	Where can I find fish?
+0.0s	17w	Are the waves high?
+0.1s	34w	How strong will the wind be tomorrow?
+0.0s	19w	Will it rain at sea today?
+0.0s	43w	Is there any low-pressure system in the Arabian Sea?
+8.0s	35w	What is happening in the Bay of Bengal?
+0.3s	71w	Can I go fishing tomorrow from Chennai Port? Are there any cyclone or port warnings?
+0.7s	68w	Help me return to shore
+0.1s	26w	Are there any official warnings for my area?
+0.1s	20w	Are other boats out near me?
+0.0s	18w	When is high tide today?
+0.2s	52w	Ivattu fishing ge hogbahuda?
+3.2s	55w	Nale Mangaluru alli male ideya?
+0.2s	61w	Meenu sigodu elli?
+0.1s	56w	Chennai la fishing pogalama?
+0.2s	71w	Aaj samundar mein ja sakta hoon?
+0.1s	52w	ಇವತ್ತು ಮೀನುಗಾರಿಕೆಗೆ ಹೋಗಬಹುದೇ?
+0.0s	43w	Is there any low-pressure system in the Arabian Sea?
+0.0s	35w	What about the other sea?
+0.0s	51w	ನಾಳೆ ಹೇಗಿರುತ್ತದೆ?
+0.0s	86w	How will that affect Mangaluru?
