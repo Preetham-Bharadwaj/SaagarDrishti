@@ -157,6 +157,13 @@ const EnvSchema = z.object({
     .string()
     .url()
     .default('https://tgftp.nws.noaa.gov/data/raw/wt/wtin01.dems..txt'),
+  /*
+   * JTWC is read only where this allows. Its own notices could not be read
+   * first-hand (the site refuses automated reading), so permission to pass its
+   * warnings on to the public is not established: off in production unless
+   * someone who has checked the terms turns it on. See docs/DATA_SOURCES.md.
+   */
+  JTWC_ENABLED: booleanString.optional(),
   /* JTWC's North Indian Ocean warnings; {n} is 31, 32 and 33. */
   JTWC_WARNING_URL: z
     .string()
@@ -341,6 +348,7 @@ export const env = {
     highSeasUrl: raw.HIGH_SEAS_URL,
     outlookUrl: raw.IMD_OUTLOOK_URL,
     stormBulletinUrl: raw.IMD_STORM_BULLETIN_URL,
+    jtwcEnabled: raw.JTWC_ENABLED ?? raw.NODE_ENV !== 'production',
     jtwcWarningUrl: raw.JTWC_WARNING_URL,
     eonetStormsUrl: raw.EONET_STORMS_URL,
     sachetFeedUrl: raw.SACHET_CAP_FEED_URL,

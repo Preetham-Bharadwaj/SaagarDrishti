@@ -1,4 +1,4 @@
-import type { AgentName, Capability, ZoneReference } from '@saagardrishti/shared';
+import type { AgentName, Capability, SeaScope, ZoneReference } from '@saagardrishti/shared';
 
 import { hasNativeWord, NATIVE_TOPIC_WORDS } from './vocabulary';
 
@@ -153,8 +153,9 @@ const LOW_PRESSURE =
   /\b(low[- ]pressure|depressions?|cyclogenesis|tropical (storm|weather outlook)|(cyclone|storm|tropical) outlook)\b|\boutlook\b.*\b(bay of bengal|arabian sea)\b/;
 
 /** The two seas IMD's outlook speaks of, in the words people use for them. */
+type SeaBasinName = Exclude<SeaScope, 'both'>;
 const SEA_BASINS: ReadonlyArray<{
-  basin: 'bay_of_bengal' | 'arabian_sea';
+  basin: SeaBasinName;
   words: RegExp;
   native: readonly string[];
 }> = [
@@ -167,11 +168,13 @@ const SEA_BASINS: ReadonlyArray<{
       'বঙ্গোপসাগর',
       'બંગાળની ખાડી',
       'ବଙ୍ଗୋପସାଗର',
-      'வங்கக் கடல்',
+      // Without the final virama: "கடலில்" (in the sea) changes it to a vowel sign.
+      'வங்கக் கடல',
       'వంగాళాఖాత',
       'బంగాళాఖాత',
       'ಬಂಗಾಳಕೊಲ್ಲಿ',
       'ബംഗാൾ ഉൾക്കടൽ',
+      'ബംഗാൾ ഉൾക്കടല',
     ],
   },
   {
@@ -183,12 +186,13 @@ const SEA_BASINS: ReadonlyArray<{
       'আরব সাগর',
       'અરબી સમુદ્ર',
       'ଆରବ ସାଗର',
-      'அரபிக் கடல்',
-      'அரபிக்கடல்',
+      'அரபிக் கடல',
+      'அரபிக்கடல',
       'అరేబియా సముద్ర',
       'ಅರಬ್ಬೀ ಸಮುದ್ರ',
       'ಅರೇಬಿಯನ್ ಸಮುದ್ರ',
       'അറബിക്കടൽ',
+      'അറബിക്കടല',
     ],
   },
 ];
@@ -206,13 +210,27 @@ export function withoutSeaNames(text: string): string {
   return rest;
 }
 
+/** "Which sea has a cyclone risk?": both seas, though neither is named. */
+const BOTH_SEAS =
+  /\b(which sea|which of the (two )?seas|both seas|either sea|(the )?two seas|indian seas|seas (around|near|off) india|(around|off) (the )?indian (coast|peninsula))\b/;
+
+/** "What about the other sea?": the sea not talked about last. */
+const OTHER_SEA = /\b(the )?other sea\b/;
+export const asksOtherSea = (text: string): boolean => OTHER_SEA.test(text.toLowerCase());
+
+/** "How will that affect Mangaluru?": what was just said, for a place. */
+const AFFECTS =
+  /\b(affect|effect on|impact|hit|reach|mean for|matter for|come (to|near|towards?))\w*\b/;
+export const asksEffectOn = (text: string): boolean => AFFECTS.test(text.toLowerCase());
+
 /**
  * The sea a question is about as a whole ("any low pressure in the Arabian Sea?"),
- * or null. Both named, or neither, is null: the answer is then for a place.
+ * both ("the Arabian Sea and the Bay of Bengal", "which sea…?"), or null.
  */
-export function seaBasinIn(text: string): 'bay_of_bengal' | 'arabian_sea' | null {
+export function seaBasinIn(text: string): SeaScope | null {
   const haystack = text.toLowerCase();
   const named = SEA_BASINS.filter(({ words, native }) => any(haystack, words, native));
+  if (named.length === 2 || (named.length === 0 && BOTH_SEAS.test(haystack))) return 'both';
   return named.length === 1 ? (named[0]?.basin ?? null) : null;
 }
 
@@ -598,6 +616,12 @@ const STAYING = /\b(continue|carry on|keep|stay|remain)\b/;
  * when the question is not about going out to fish. "Can I go tomorrow?" says
  * nothing about fish and, here, can mean nothing else.
  */
+/** Fishing or setting out is in the words at all: "risk" alone is not a trip. */
+export function talksOfFishingOrGoing(text: string): boolean {
+  const haystack = text.toLowerCase();
+  return any(haystack, GO, GO_NATIVE) || any(haystack, FISH, NATIVE_TOPIC_WORDS.fish);
+}
+
 export function asksAboutFishingTrip(text: string): 'go' | 'safe' | null {
   const haystack = text.toLowerCase();
   const goes = any(haystack, GO, GO_NATIVE) && !STAYING.test(haystack);

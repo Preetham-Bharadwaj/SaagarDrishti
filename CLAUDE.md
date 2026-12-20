@@ -314,9 +314,17 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
   `supplementary` can add a storm, never say none; the outlook is never a harbour
   warning or a bulletin. The map popup (`Hazards.tsx`) draws no cone of our own. A
   storm's distance is the nearest point of its path, forecast included, and is worded so.
-- **A whole sea** — `plan.seaBasin` ("low pressure in the Arabian Sea?"): no position is
-  asked for, only storms and the outlook are read, and a sea's name is never a place
-  (`withoutSeaNames`).
+- **A whole sea** — `plan.seaBasin` ("low pressure in the Arabian Sea?", `both` for "which
+  sea"): decided by `isSeaWide` (`graph.ts`) before any harbour is asked for. No position
+  is used, only storms and the outlook are read, and a sea's name is never a place
+  (`withoutSeaNames`). The harbour, trip and zones stay stored; the sea is `context.sea`.
+  `metadata.region` frames the map and hides the trip's layers. NIL is "not shown up to
+  <date>", never "no chance"; a dash is never NIL.
+- **Source freshness** — `SourceRef.freshness` (`services/sourceFreshness.ts`): a file's
+  own dates beside when we read it. A copy kept after a failed refresh is `kept` and used
+  only until its own time is over. A parser's refusal is `Unreadable data:`, `malformed`.
+- **JTWC** — `JTWC_ENABLED`: off in production unless set, because JTWC's terms could not
+  be read first-hand. Off means not asked and not listed, never "no storm".
 - **High-seas bulletin** — `highSeas.ts`: IMD's text via the US NWS file server. It can add
   a storm warning; it never clears anything and has a type of its own for that reason.
 - **Official bulletin links** — shared `officialLinks.ts`, from IMD's own list. Never work

@@ -3,7 +3,7 @@
 import type { AssistantMetadata, TripAssessment } from '@saagardrishti/shared';
 
 import { ForecastChart } from './ForecastChart';
-import { SourceChip } from './SourceChip';
+import { freshnessLine, SourceChip } from './SourceChip';
 import { TripNote } from './TripNote';
 import { uiText } from '@/lib/i18n';
 
@@ -138,6 +138,20 @@ export function AnswerSourcesView({
           <SourceChip key={source.id} source={source} locale={uiLocale} />
         ))}
       </div>
+      {metadata.sources.flatMap((source) => {
+        const line = freshnessLine(source, uiLocale);
+        return line
+          ? [
+              <p
+                key={`${source.id}-fresh`}
+                data-freshness={source.freshness?.standing}
+                className="text-xs text-ink"
+              >
+                {line}
+              </p>,
+            ]
+          : [];
+      })}
       {metadata.sources
         .filter((source) => source.note && source.status !== 'unavailable')
         .map((source) => (

@@ -86,6 +86,13 @@ const ContextSchema = z.object({
     })
     .nullable()
     .default(null),
+  /**
+   * The sea last talked about, for "what about the other sea?". Kept apart from
+   * `location`: asking about a sea never moves the harbour they leave from.
+   */
+  sea: z.enum(['bay_of_bengal', 'arabian_sea', 'both']).nullable().default(null),
+  /** The last answer was for a whole sea, so "and tomorrow?" stays with it. */
+  seaWide: z.boolean().default(false),
   /** Official alert ids in force at the last answer. */
   warningIds: z.array(z.string()).max(10).default([]),
   evidenceIds: z.array(z.string()).max(60).default([]),

@@ -110,7 +110,8 @@ export interface QueryUnderstanding {
 }
 
 export interface Clarification {
-  missing: 'location' | 'zone';
+  /** `sea`: "the other sea" with no sea talked about before. */
+  missing: 'location' | 'zone' | 'sea';
   question: string;
   /** Places to choose from. Each is a real one from the place list. */
   options?: string[];

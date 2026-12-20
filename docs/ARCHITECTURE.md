@@ -126,10 +126,29 @@ the ownership check.
 
 ### A question about a whole sea
 
-"What is the cyclone outlook for the Bay of Bengal?" with no position is not asked
-where the user is: the planner sets `plan.seaBasin`, the graph gives it to the weather
-agent alone, which reads only the storm lists and IMD's outlook, and `buildTalk` answers
-for that sea (`seaWideTalk`) with storms over the other sea left out. No harbour verdict.
+Which place a question is about is decided before any harbour is asked for
+(`isSeaWide` in `orchestrator/graph.ts`, first thing in the locate step). A question is
+about a whole sea when a sea is named or carried over (`plan.seaBasin`: one sea, or
+`both` for "which sea…?"), it asks only about storms, warnings or weather (a "risk" with
+no fishing or setting out counts), no trip, route, zones or boats are asked about, no
+harbour or town is named, and the user does not mean their own place ("here", "my
+harbour"). Then:
+
+- no position is used and no harbour is asked for, whatever GPS says, whatever harbour
+  was picked, and whatever trip was planned (`GraphState.seaWide`);
+- only the weather agent runs, reading the storm lists and IMD's outlook;
+  `seaWideTalk` answers for that sea, with storms over another sea left out;
+- `metadata.region` gives the seas, a frame (`SEA_FRAMES`) and the outlook's dates; the
+  phone frames the sea, shows only its storms and the outlook strip (`RegionNote`),
+  and puts the trip's layers and route panel away without dropping them;
+- no coastal bulletin link, only RSMC New Delhi's cyclone page;
+- the stored harbour, trip and zones are left as they were; the sea goes into
+  `context.sea` and `context.seaWide`, apart from `context.location`.
+
+Follow-ups: "what about the other sea?" turns to the sea not talked about last (with
+none, the user is asked which sea, and no harbour); "and tomorrow?" stays with the sea;
+"how will that affect X?" after a sea answer is a cyclone question for X;
+"what about my harbour?" goes back to the harbour.
 
 ### What an answer waits for
 

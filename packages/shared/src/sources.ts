@@ -28,6 +28,50 @@ export interface SourceRef {
   /** Why a source is cached or unavailable — shown to the user verbatim. */
   note?: string;
   reason?: SourceReason;
+  /**
+   * What the newest thing read from it is, apart from when it was read: a file
+   * fetched a minute ago may have been issued in 2018. Set where it is known.
+   */
+  freshness?: SourceFreshness;
+}
+
+/**
+ * How a source's newest information stands. "Read" is not "current": these keep
+ * apart a current report, an old or expired one we did not use, a read that
+ * found no event, and a source we could not read at all.
+ */
+export type SourceStanding =
+  /** In force or current, and used. */
+  | 'current'
+  /** A refresh failed; an earlier copy still within its own validity is used. */
+  | 'kept'
+  /** Read, but its validity is over: not used. */
+  | 'expired'
+  /** The newest file is too old to be a current report: not used. */
+  | 'not_current'
+  /** Read in full: it lists no event for this region now. */
+  | 'no_event'
+  /** The agency has no bulletin out (it issues one only while a storm lasts). */
+  | 'no_bulletin'
+  /** What it holds is for another region. */
+  | 'outside_coverage'
+  /** Could not be reached. */
+  | 'unavailable'
+  /** Needs an account or key we do not have. */
+  | 'credentials'
+  /** Read, but could not be understood (a missing date, a broken table): not used. */
+  | 'malformed'
+  /** Only some of its parts could be read. */
+  | 'partial';
+
+export interface SourceFreshness {
+  standing: SourceStanding;
+  /** When the provider issued what we hold. */
+  publishedAt?: string | null;
+  /** The time the report is for (a storm position, say). */
+  observedAt?: string | null;
+  validFrom?: string | null;
+  validUntil?: string | null;
 }
 
 /** A single fact the answer rests on, tied back to the source that produced it. */

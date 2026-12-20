@@ -2,7 +2,10 @@ import {
   SAFETY_DISCLAIMER,
   SAFETY_DISCLAIMER_TEXT,
   SAFETY_RULES,
+  SEA_FRAMES,
   emergencyText,
+  seaOfPoint,
+  seasIn,
   soundsLikeEmergency,
   type AgentFindings,
   type AssistantMetadata,
@@ -15,6 +18,8 @@ import {
   type MapLayerPayload,
   type MonitoringEvidence,
   type QueryUnderstanding,
+  type RegionAnswer,
+  type SeaScope,
   type SourceRef,
 } from '@saagardrishti/shared';
 
@@ -22,7 +27,7 @@ import { officialPagesFor } from '../agents/conversation';
 import { claimsFor, collectEvidence, detailsFor } from '../agents/responseAgent';
 import { windowFor } from '../agents/types';
 import { env } from '../config/env';
-import { mergeSourceRefs } from '../datasources';
+import { mergeSourceRefs, outlookCoversUntil } from '../datasources';
 import { asksAboutMissingZones } from '../llm/capabilities';
 import { detectLanguage, requestedLanguage } from '../llm/language';
 import { localText } from '../llm/localText';
@@ -237,6 +242,8 @@ export function nextContext(
     findings: AgentFindings;
     selectedPfzId: string | null;
     evidenceIds: string[];
+    /** The answer was for a whole sea: see `GraphState.seaWide`. */
+    seaWide?: boolean;
     now?: Date;
   },
 ): ConversationContext {
@@ -294,8 +301,31 @@ export function nextContext(
           from,
         }
       : previous.route,
+    // The sea a cyclone answer spoke of: the one asked about, or the harbour's own.
+    sea:
+      plan.seaBasin ??
+      (plan.capabilities.includes('CHECK_CYCLONE') && turn.location
+        ? seaOfPoint(turn.location)
+        : previous.sea),
+    seaWide: turn.seaWide === true,
     warningIds: (findings.alerts ?? []).slice(0, 10).map((alert) => alert.id),
     evidenceIds: turn.evidenceIds.slice(0, 60),
+  };
+}
+
+/** Where the map looks for a whole-sea answer, and the outlook it was read from. */
+export function regionAnswer(scope: SeaScope, findings: AgentFindings): RegionAnswer {
+  const outlook = findings.outlook;
+  return {
+    seas: seasIn(scope),
+    frame: SEA_FRAMES[scope],
+    outlook: outlook
+      ? {
+          issuedAt: outlook.issuedAt,
+          coversUntil: outlookCoversUntil(outlook),
+          usableUntil: outlook.usableUntil,
+        }
+      : null,
   };
 }
 
@@ -418,8 +448,11 @@ export const graphOrchestrator: Orchestrator = {
     // question, and the map must centre on THAT, not stay with a null input.
     // While the place is being asked about there is none: the user's own
     // position would read as the answer for the place they named.
+    // A whole-sea answer is for no place at all: not the phone's, not the harbour's.
     const effectiveLocation =
-      result.clarification?.missing === 'location' ? null : (result.location ?? input.location);
+      result.clarification?.missing === 'location' || result.seaWide
+        ? null
+        : (result.location ?? input.location);
     const layers = buildLayers(findings as Record<string, unknown>, effectiveLocation);
     const directives = buildDirectives(plan, findings, layers, result.shownZone);
     const sources = mergeSourceRefs(result.sources ?? []);
@@ -459,7 +492,8 @@ export const graphOrchestrator: Orchestrator = {
         timeWindow: window,
         place: {
           source: result.placeSource,
-          label: result.assumedPlace ?? client.harbourName ?? null,
+          // A whole sea is no harbour's answer, not even the one picked.
+          label: result.seaWide ? null : (result.assumedPlace ?? client.harbourName ?? null),
         },
         zoneReference: plan.zoneReference,
         inherited: [...new Set(result.inherited)].filter((item) => !result.letGo.includes(item)),
@@ -477,6 +511,7 @@ export const graphOrchestrator: Orchestrator = {
       // A clarifying question is no reason to move the map.
       ...(result.clarification ? {} : { map: directives, trip: findings.trip ?? null }),
       claims: result.brief ? claimsFor(result.brief, evidence) : [],
+      region: result.seaWide && plan.seaBasin ? regionAnswer(plan.seaBasin, findings) : null,
     };
 
     return {
@@ -488,18 +523,23 @@ export const graphOrchestrator: Orchestrator = {
       // A question back keeps what was asked, so that the place alone is enough
       // of a reply, and drops the old place, which is not the one meant.
       ...(result.clarification
-        ? result.clarification.missing === 'location'
+        ? result.clarification.missing === 'sea'
           ? {
-              context: {
-                ...conversation,
-                location: null,
-                capabilities: plan.capabilities.slice(0, 8),
-                trip: plan.fishingTrip ?? null,
-                timeframe: plan.timeframe,
-                window: plan.window,
-              },
+              // The sea they pick ("Arabian Sea") is enough of a reply.
+              context: { ...conversation, capabilities: ['CHECK_CYCLONE'], seaWide: true },
             }
-          : {}
+          : result.clarification.missing === 'location'
+            ? {
+                context: {
+                  ...conversation,
+                  location: null,
+                  capabilities: plan.capabilities.slice(0, 8),
+                  trip: plan.fishingTrip ?? null,
+                  timeframe: plan.timeframe,
+                  window: plan.window,
+                },
+              }
+            : {}
         : {
             context: nextContext(conversation, {
               plan,
@@ -512,6 +552,7 @@ export const graphOrchestrator: Orchestrator = {
               findings,
               selectedPfzId: directives.selectedPfzId,
               evidenceIds: evidence.map((item) => item.id),
+              seaWide: result.seaWide,
             }),
           }),
     };

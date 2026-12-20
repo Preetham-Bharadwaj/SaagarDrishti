@@ -21,6 +21,7 @@ import {
   PROVIDERS,
   whyUnread,
 } from '../datasources';
+import { env } from '../config/env';
 import { query } from '../db/pool';
 import { coastalStanding, highSeasStanding, type Standing } from './bulletinStanding';
 import { findNearestFeature } from './geoService';
@@ -68,6 +69,7 @@ function statusOf(
   hoursAhead: number,
 ): ProviderStatus {
   const { integration, grants } = provider;
+  if (provider.id === 'jtwc-warning' && !env.sources.jtwcEnabled) return 'turned_off';
   if (integration === 'link_only') return 'link_only';
   if (integration === 'permission' || integration === 'unavailable') {
     return LINKED_PAGES.has(provider.url) ? 'link_only' : 'not_implemented';

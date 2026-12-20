@@ -12,6 +12,7 @@ import {
   type GeoPoint,
   type MarineAlert,
   type OceanField,
+  type RegionAnswer,
   type RouteOption,
   type SafetyAlert,
   type SafetyMapFeature,
@@ -33,7 +34,7 @@ import { ZoneLines } from './map/ZoneLines';
 import type { MapLayerId } from './mapLayers';
 import type { ZoneGeometry } from '@/lib/api';
 import { uiText } from '@/lib/i18n';
-import { pointsAlong, resultPoints } from '@/lib/mapDetail';
+import { pointsAlong, regionPoints, resultPoints } from '@/lib/mapDetail';
 import type { RankedPfz } from '@/lib/pfzRanking';
 
 export interface MarineMapProps {
@@ -62,6 +63,8 @@ export interface MarineMapProps {
   alerts: MarineAlert[];
   zones: ZoneGeometry[];
   cyclones: CycloneTrack[];
+  /** A whole-sea answer: the map frames the sea and the storms over it, nothing else. */
+  region?: RegionAnswer | null;
   /** Sampled sea conditions: temperature, currents and waves. */
   oceanField: OceanField | null;
   windField: WindField | null;
@@ -124,6 +127,7 @@ export default memo(function MarineMap(props: MarineMapProps) {
     alerts,
     zones,
     cyclones,
+    region = null,
     oceanField,
     windField,
     windMoving,
@@ -213,27 +217,41 @@ export default memo(function MarineMap(props: MarineMapProps) {
   const harbourFirst = atHarbour !== null && !answerKey && !selectedId && routeOptions.length === 0;
   const results = useMemo(
     () =>
-      harbourFirst
-        ? []
-        : resultPoints({
-            routes: showRoute ? routeOptions.flatMap(({ plan }) => (plan ? [plan.path] : [])) : [],
-            zones: current.map(({ advisory, wayKm, usable }) => ({
-              id: advisory.id,
-              lines: advisory.lines,
-              distanceKm: wayKm,
-              usable,
-            })),
-            selectedId,
-            origin,
-            reachKm: PFZ_REACH_KM,
-            storms: visibleLayers.includes('cyclones')
-              ? cyclones.flatMap(({ observed, forecast }) => {
-                  const latest = observed.at(-1) ?? forecast[0];
-                  return latest ? [[latest.position.longitude, latest.position.latitude]] : [];
-                })
-              : [],
-          }),
-    [harbourFirst, showRoute, routeOptions, current, selectedId, origin, visibleLayers, cyclones],
+      region
+        ? regionPoints(region, visibleLayers.includes('cyclones') ? cyclones : [])
+        : harbourFirst
+          ? []
+          : resultPoints({
+              routes: showRoute
+                ? routeOptions.flatMap(({ plan }) => (plan ? [plan.path] : []))
+                : [],
+              zones: current.map(({ advisory, wayKm, usable }) => ({
+                id: advisory.id,
+                lines: advisory.lines,
+                distanceKm: wayKm,
+                usable,
+              })),
+              selectedId,
+              origin,
+              reachKm: PFZ_REACH_KM,
+              storms: visibleLayers.includes('cyclones')
+                ? cyclones.flatMap(({ observed, forecast }) => {
+                    const latest = observed.at(-1) ?? forecast[0];
+                    return latest ? [[latest.position.longitude, latest.position.latitude]] : [];
+                  })
+                : [],
+            }),
+    [
+      region,
+      harbourFirst,
+      showRoute,
+      routeOptions,
+      current,
+      selectedId,
+      origin,
+      visibleLayers,
+      cyclones,
+    ],
   );
   const routeKey = showRoute ? routeOptions.map(({ id }) => id).join() : '';
 

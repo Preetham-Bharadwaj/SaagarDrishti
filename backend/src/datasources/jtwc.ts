@@ -66,6 +66,9 @@ const TYPES: Readonly<Record<string, string>> = {
   'SUPER TYPHOON': 'Super typhoon',
 };
 
+/** JTWC's names for its other areas of responsibility. */
+const OTHER_OCEAN = /\b(NORTHWESTPAC|NORTHEASTPAC|CENTPAC|SOUTHPAC|SOUTHIO|SOUTHSHWP)\b/;
+
 /** Throws on anything that is not plainly one JTWC warning. Exported for tests. */
 export function parseJtwcWarning(raw: unknown): CycloneTrack {
   const text = typeof raw === 'string' ? raw.toUpperCase().replace(/\s+/g, ' ').trim() : '';
@@ -175,6 +178,8 @@ export async function fetchJtwcWarnings(
   near: GeoPoint | null,
   { background = false }: { background?: boolean } = {},
 ): Promise<JtwcReading> {
+  // Not asked at all: no file, no source listed, and never "no storm".
+  if (!env.sources.jtwcEnabled) return { tracks: [], complete: false, outcomes: [] };
   const outcomes = await Promise.all(
     JTWC_FILES.map((file) =>
       fetchJson<CycloneTrack | null>({
@@ -186,8 +191,13 @@ export async function fetchJtwcWarnings(
         timeoutMs: 8_000,
         retries: 1,
         // An empty or retired file is not a broken read: it holds no warning.
+        // Nor is one of another ocean left in this slot (WTIO33 held a 2018
+        // West Pacific storm): it is not ours to read, and not a broken file.
         parse: (raw) =>
-          typeof raw === 'string' && !/SUBJ\//.test(raw) ? null : parseJtwcWarning(raw),
+          typeof raw === 'string' &&
+          (!/SUBJ\//.test(raw) || (OTHER_OCEAN.test(raw) && !/NORTHIO/.test(raw)))
+            ? null
+            : parseJtwcWarning(raw),
         ...(background ? { insist: true } : { patienceMs: 1_200 }),
       }),
     ),

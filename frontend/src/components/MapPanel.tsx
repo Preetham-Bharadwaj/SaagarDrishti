@@ -2,12 +2,14 @@
 
 import {
   PFZ_REACH_KM,
+  seaOfPoint,
   type CoastalFeature,
   type CommunityLayer,
   type CycloneTrack,
   type GeoPoint,
   type MarineAlert,
   type OceanField,
+  type RegionAnswer,
   type RouteOption,
   type SafetyAlert,
   type SafetyMapFeature,
@@ -15,10 +17,11 @@ import {
   type WindField,
 } from '@saagardrishti/shared';
 import dynamic from 'next/dynamic';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { BasemapId } from './map/basemaps';
 import { LayerPanel, layerReadings, READING_TEXT, SeaKey, type FetchState } from './map/LayerPanel';
+import { RegionNote } from './map/RegionNote';
 import { ZoneCard } from './map/ZoneCard';
 import { MAP_LAYERS, SEA_LAYERS, type MapLayerId } from './mapLayers';
 import { RoutePanel, type RouteView } from './RoutePanel';
@@ -56,6 +59,8 @@ interface MapPanelProps {
   alertStatus: AlertFeedStatus;
   zones: ZoneGeometry[];
   cyclones: CycloneTrack[];
+  /** The answer is about a whole sea: the map frames it and says which outlook it read. */
+  region?: RegionAnswer | null;
   oceanField: OceanField | null;
   fieldState: FetchState;
   windField: WindField | null;
@@ -123,6 +128,7 @@ export function MapPanel(props: MapPanelProps) {
     alertStatus,
     zones,
     cyclones,
+    region = null,
     oceanField,
     fieldState,
     windField,
@@ -163,6 +169,21 @@ export function MapPanel(props: MapPanelProps) {
   useEffect(() => {
     if (covered && isPhone()) setOpen(null);
   }, [covered]);
+  // A whole-sea answer draws the storms over that sea only, as its words do.
+  const regionStorms = useMemo(
+    () =>
+      region
+        ? cyclones.filter(({ observed, forecast }) => {
+            const latest = observed.at(-1) ?? forecast[0];
+            return !latest || region.seas.includes(seaOfPoint(latest.position));
+          })
+        : cyclones,
+    [cyclones, region],
+  );
+  // A whole-sea answer is not about the trip: its panel closes, the trip stays saved.
+  useEffect(() => {
+    if (region) setOpen(null);
+  }, [region]);
   const [basemap, setBasemap] = useState<BasemapId>(FIRST_VIEW);
   const [chlorophyllRead, setChlorophyllRead] = useState(true);
   const [unreachable, setUnreachable] = useState<BasemapId[]>([]);
@@ -275,7 +296,8 @@ export function MapPanel(props: MapPanelProps) {
           onSelectPfz={pick}
           alerts={alerts}
           zones={zones}
-          cyclones={cyclones}
+          cyclones={regionStorms}
+          region={region ?? null}
           oceanField={oceanField}
           windField={windField}
           windMoving={windMoving}
@@ -310,6 +332,8 @@ export function MapPanel(props: MapPanelProps) {
             <path d="m3 13 9 5 9-5" />
           </svg>
         </button>
+
+        {region ? <RegionNote region={region} locale={locale} /> : null}
 
         {communityFailed && visibleLayers.includes('community') ? (
           <p
@@ -363,7 +387,8 @@ export function MapPanel(props: MapPanelProps) {
           </div>
         ) : null}
 
-        {cardOpen || layersOpen ? null : (
+        {/* A whole-sea answer has no trip to show: the saved one waits, unshown. */}
+        {cardOpen || layersOpen || region ? null : (
           <RoutePanel
             locale={locale}
             rankedPfz={rankedPfz}

@@ -29,6 +29,10 @@ const { genesisAhead, outlookInUse, outlookWarningFor, parseTropicalOutlook } =
   await import('../src/datasources/imdOutlook');
 const { jtwcCurrent, parseJtwcWarning } = await import('../src/datasources/jtwc');
 const { PROVIDERS, provides } = await import('../src/datasources/providers');
+const { fetchJtwcWarnings } = await import('../src/datasources/jtwc');
+const { datedFreshness, jtwcFreshness, listFreshness } =
+  await import('../src/services/sourceFreshness');
+const { regionAnswer } = await import('../src/services/agentOrchestrator');
 const { planWithRules } = await import('../src/llm/planner');
 const { bulletinsFor, coastalBulletinCovers } = await import('../src/services/bulletinStanding');
 const { mergeCyclones, sameStorm } = await import('../src/services/cycloneIntelligence');
@@ -453,7 +457,7 @@ describe('cyclone questions when sources fail or disagree (simulated)', () => {
     const { findings } = await look(CHENNAI, 'Are there cyclone warnings near Chennai tomorrow?');
     expect(findings.cyclones).toBeUndefined();
     const text = await say('Are there cyclone warnings near Chennai tomorrow?', findings);
-    expect(text).toMatch(/couldn't check for cyclones/);
+    expect(text).toMatch(/couldn't check (for cyclones|the cyclone warning lists)/);
     expect(text).not.toMatch(/No cyclone/);
   });
 
@@ -529,9 +533,12 @@ describe('questions about a whole sea', () => {
       const outlook = parseTropicalOutlook(OUTLOOK);
       const findings: AgentFindings = { outlook, cyclones: [], cycloneSource: 'gdacs-cyclone' };
       const bay = await say('What is the cyclone outlook for the Bay of Bengal?', findings, null);
-      expect(bay).toMatch(/low-pressure area over the Bay of Bengal/);
-      expect(bay).toMatch(/moderate chance of a depression forming around/);
-      expect(bay).toMatch(/not a warning for your harbour/);
+      // What is there first, in plain words, then what to do next.
+      expect(bay).toMatch(/^IMD reports a low-pressure area in the Bay of Bengal\./);
+      expect(bay).toMatch(/A depression may form around Mon, 21 Dec \(moderate chance\)\./);
+      expect(bay).toMatch(
+        /I couldn't check IMD's official cyclone warnings\. Tell me your harbour to check local conditions\./,
+      );
       expect(bay).toMatch(/couldn't check IMD's official cyclone warnings/);
       expect(bay).not.toMatch(/you can plan to go|Better not to go/i);
       const arabian = await say(
@@ -539,8 +546,15 @@ describe('questions about a whole sea', () => {
         findings,
         null,
       );
-      expect(arabian).toMatch(/names no low-pressure system over the Arabian Sea/);
-      expect(arabian).toMatch(/no chance of a depression forming there in the next 7 days/);
+      expect(arabian).toMatch(/shows no low-pressure system in the Arabian Sea/);
+      // IMD's NIL is "not shown up to" the end of what it covers, never "no chance".
+      expect(arabian).toMatch(
+        /does not show a depression forming there up to Sat, 26 Dec, 8:30 am\. Conditions can change\./,
+      );
+      expect(arabian).not.toMatch(/no chance/);
+      // The dates are said once; when it was issued is on the map and in Details.
+      expect(arabian.match(/26 Dec/g)).toHaveLength(1);
+      expect(arabian).not.toMatch(/issued this outlook/);
       const unread = await say(
         'Is there any low-pressure system in the Arabian Sea?',
         { cyclones: [], cycloneSource: 'gdacs-cyclone' },
@@ -587,5 +601,234 @@ describe('the provider matrix for 8B.2', () => {
     expect(PROVIDERS.find(({ id }) => id === 'imd-forecast-programme')?.integration).toBe(
       'unavailable',
     );
+  });
+});
+
+// --- Phase 8B.3 ------------------------------------------------------------------------
+
+const live = (id: string, retrievedAt = new Date().toISOString()) => ({
+  id,
+  name: id,
+  url: 'https://example.org',
+  status: 'live' as const,
+  retrievedAt,
+  ageSeconds: 60,
+});
+
+describe('NIL, a dash and nothing read are three different things', () => {
+  const at = () => vi.useFakeTimers({ now: OUTLOOK_DAY, toFake: ['Date'] });
+  afterEach(() => vi.useRealTimers());
+
+  it('never reads a dash as NIL, nor a day already past as an outlook', async () => {
+    at();
+    const outlook = parseTropicalOutlook(OUTLOOK);
+    const dashes = {
+      ...outlook,
+      basins: outlook.basins.map((basin) => ({
+        ...basin,
+        genesis: basin.genesis.map((period) => ({ ...period, chance: null })),
+      })),
+    };
+    const text = await say(
+      'Is there any low-pressure system in the Arabian Sea?',
+      { outlook: dashes, cyclones: [], cycloneSource: 'gdacs-cyclone' },
+      null,
+    );
+    expect(text).toMatch(/gives no chance figure for these days/);
+    expect(text).not.toMatch(/does not show a depression|no chance of/);
+    const past = genesisAhead(outlook.basins[0]!, new Date('2026-12-30T00:00:00Z'));
+    expect(past).toEqual([]);
+  });
+
+  it('keeps LOW, MODERATE, HIGH and NIL as IMD gave them in Details', async () => {
+    at();
+    const outlook = parseTropicalOutlook(OUTLOOK);
+    const { brief } = await composeAnswer(
+      {
+        question: 'What is the cyclone outlook for the Bay of Bengal?',
+        locale: 'en',
+        location: null,
+        assumedPlace: null,
+        history: [],
+        plan: planWithRules('What is the cyclone outlook for the Bay of Bengal?'),
+        findings: {},
+      } as never,
+      { outlook, cyclones: [], cycloneSource: 'gdacs-cyclone' },
+    );
+    const lines = JSON.stringify(brief);
+    expect(lines).toMatch(/MODERATE/);
+    expect(lines).toMatch(/NIL/);
+    expect(lines).toMatch(/not given/);
+    expect(lines).toMatch(/not a guarantee/);
+  });
+
+  it('counts the outlook to 03 UTC of its last day, said in India time', () => {
+    const outlook = parseTropicalOutlook(OUTLOOK);
+    const region = regionAnswer('arabian_sea', { outlook });
+    expect(region.outlook?.coversUntil).toBe('2026-12-26T03:00:00.000Z');
+    expect(region.seas).toEqual(['arabian_sea']);
+  });
+
+  it('says when no cyclone source at all could be read, for a whole sea', async () => {
+    const text = await say('What is the cyclone outlook for the Bay of Bengal?', {}, null);
+    expect(text).toMatch(/couldn't check the cyclone warning lists/);
+    expect(text).toMatch(/couldn't read IMD's tropical outlook for the Bay of Bengal/);
+    expect(text).not.toMatch(/No cyclone|does not show/);
+  });
+});
+
+describe('two storms over two seas at once (simulated)', () => {
+  const bay = report({ sourceId: 'jtwc-warning', name: 'Bay storm', lat: 12, lon: 86.5 });
+  const arabian = report({ sourceId: 'jtwc-warning', name: 'Arabian storm', lat: 15, lon: 66 });
+  const findings: AgentFindings = { cyclones: [bay, arabian], cycloneSource: 'supplementary' };
+
+  it('gives each sea its own storm, and both for both seas', async () => {
+    const arabianText = await say('Any low pressure in the Arabian Sea?', findings, null);
+    expect(arabianText).toMatch(/Arabian storm/);
+    expect(arabianText).not.toMatch(/Bay storm/);
+    const bayText = await say('What is the cyclone outlook for the Bay of Bengal?', findings, null);
+    expect(bayText).toMatch(/Bay storm/);
+    expect(bayText).not.toMatch(/Arabian storm/);
+    const both = await say('Which sea has a cyclone risk?', findings, null);
+    expect(both).toMatch(/Bay storm/);
+    expect(both).toMatch(/Arabian storm/);
+  });
+});
+
+describe('when a source published, apart from when we read it', () => {
+  it('calls a bulletin read a minute ago but issued on 11 Dec expired, with its own date', () => {
+    const bulletin = parseStormBulletin(STORM_BULLETIN);
+    const source = datedFreshness(
+      { ok: true, value: bulletin, source: live('imd-storm-bulletin') },
+      ({ issuedAt, validFrom, validTo }) => ({
+        publishedAt: issuedAt,
+        validFrom,
+        validUntil: validTo,
+      }),
+      (value) => stormBulletinInForce(value, new Date('2026-12-20T06:00:00Z')),
+      'expired',
+    );
+    expect(source.freshness?.standing).toBe('expired');
+    expect(source.freshness?.publishedAt?.slice(0, 10)).toBe('2026-12-11');
+    expect(source.retrievedAt?.slice(0, 10)).not.toBe('2026-12-11');
+  });
+
+  it('calls JTWC not current when its only files are old, dated by the newest file', () => {
+    const now = new Date('2026-12-20T06:00:00Z');
+    const kaani = parseJtwcWarning(JTWC_KAANI);
+    const ditwah = parseJtwcWarning(JTWC_DITWAH_2025);
+    const source = jtwcFreshness(
+      [
+        { ok: true, value: kaani, source: live('jtwc-warning') },
+        { ok: true, value: ditwah, source: live('jtwc-warning') },
+        { ok: true, value: null, source: live('jtwc-warning') },
+      ],
+      (track) => jtwcCurrent(track, now),
+    );
+    expect(source?.freshness?.standing).toBe('not_current');
+    expect(source?.freshness?.publishedAt?.slice(0, 10)).toBe('2026-12-10');
+  });
+
+  it('keeps a warning still in its time when a refresh fails, and says it is an earlier read', () => {
+    const kaani = parseJtwcWarning(JTWC_KAANI);
+    const kept = {
+      ...live('jtwc-warning'),
+      status: 'cached' as const,
+      reason: 'unreachable' as const,
+    };
+    const source = jtwcFreshness(
+      [
+        { ok: true, value: kaani, source: kept },
+        { ok: true, value: null, source: live('jtwc-warning') },
+        { ok: true, value: null, source: live('jtwc-warning') },
+      ],
+      (track) => jtwcCurrent(track, KAANI_DAY),
+    );
+    expect(source?.freshness?.standing).toBe('kept');
+  });
+
+  it('says partial when one JTWC file is missing beside a current warning', () => {
+    const kaani = parseJtwcWarning(JTWC_KAANI);
+    const source = jtwcFreshness(
+      [
+        { ok: true, value: kaani, source: live('jtwc-warning') },
+        {
+          ok: false,
+          error: 'HTTP 503',
+          source: { ...live('jtwc-warning'), status: 'unavailable' },
+        },
+      ],
+      (track) => jtwcCurrent(track, KAANI_DAY),
+    );
+    expect(source?.freshness?.standing).toBe('partial');
+  });
+
+  it('keeps "no storm listed", "needs an account", "not understood" and "not read" apart', () => {
+    const down = { ...live('x'), status: 'unavailable' as const };
+    expect(
+      listFreshness({ ok: true, value: [], source: live('gdacs-cyclone') }).freshness?.standing,
+    ).toBe('no_event');
+    expect(
+      listFreshness({ ok: false, error: 'no credentials are configured', source: down }).freshness
+        ?.standing,
+    ).toBe('credentials');
+    expect(
+      listFreshness({ ok: false, error: 'Unreadable data: not a list', source: down }).freshness
+        ?.standing,
+    ).toBe('malformed');
+    expect(listFreshness({ ok: false, error: 'timed out', source: down }).freshness?.standing).toBe(
+      'unavailable',
+    );
+  });
+});
+
+describe('cyclone sources through the agent (simulated)', () => {
+  beforeEach(() => {
+    clearMemoryCache();
+    vi.spyOn(env.sources, 'imdApiKey', 'get').mockReturnValue(null);
+    vi.spyOn(env.sources, 'imdAuthToken', 'get').mockReturnValue(null);
+    vi.spyOn(env.fetching, 'retries', 'get').mockReturnValue(0);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('labels a broken outlook as not understood, not as no system', async () => {
+    vi.useFakeTimers({ now: OUTLOOK_DAY, toFake: ['Date'] });
+    serve({ gdacsapi: NO_STORMS, wtin20: 'THIS IS NOT AN OUTLOOK' });
+    const { findings, sources } = await look(null, 'Any low pressure in the Arabian Sea?');
+    expect(findings.outlook).toBeUndefined();
+    expect(sources.find(({ id }) => id === 'imd-outlook')?.freshness?.standing).toBe('malformed');
+    const text = await say('Any low pressure in the Arabian Sea?', findings, null);
+    expect(text).toMatch(/couldn't read IMD's tropical outlook/);
+  });
+
+  it('names an outlook past its 36 hours as old, and does not use it', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-22T06:00:00Z'), toFake: ['Date'] });
+    serve({ gdacsapi: NO_STORMS, wtin20: OUTLOOK });
+    const { findings, sources } = await look(null, 'Any low pressure in the Arabian Sea?');
+    expect(findings.outlook).toBeUndefined();
+    expect(findings.outlookStale?.issuedAt).toBe(parseTropicalOutlook(OUTLOOK).issuedAt);
+    expect(sources.find(({ id }) => id === 'imd-outlook')?.freshness?.standing).toBe('not_current');
+    const text = await say('Any low pressure in the Arabian Sea?', findings, null);
+    expect(text).toMatch(/newest IMD outlook I found is out of date/);
+  });
+
+  it('reads a West Pacific file left in a North Indian Ocean slot as no warning', async () => {
+    const westPac = JTWC_KAANI.replace('NORTHIO', 'NORTHWESTPAC');
+    serve({ wtio31: westPac });
+    const reading = await fetchJtwcWarnings(null);
+    expect(reading.outcomes[0]).toMatchObject({ ok: true, value: null });
+  });
+
+  it('asks JTWC nothing when it is turned off, and lists no JTWC source', async () => {
+    vi.spyOn(env.sources, 'jtwcEnabled', 'get').mockReturnValue(false);
+    const fetched = serve({ wtio31: JTWC_KAANI });
+    const reading = await fetchJtwcWarnings(null);
+    expect(reading).toEqual({ tracks: [], complete: false, outcomes: [] });
+    expect(fetched.mock.calls.some(([url]) => /wtio3/.test(String(url)))).toBe(false);
+    expect(jtwcFreshness(reading.outcomes, () => true)).toBeNull();
   });
 });

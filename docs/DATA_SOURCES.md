@@ -209,9 +209,36 @@ and `wtio33` a 2018 warning with no year in it.
 | GDACS              | `gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=TC`               | As listed                    | Latest position only                               |
 | NASA EONET         | `eonet.gsfc.nasa.gov/api/v3/events?category=severeStorms` (`EONET_STORMS_URL`) | Latest point within 24 h     | Position; its storms here are JTWC's               |
 
-All are free and need no key except IMD's API. JTWC's terms page refused automated
-reading, so its terms could not be checked; US Government works are generally public
-domain. NASA EONET is public. GDACS is run by the UN and the European Commission.
+All are free and need no key except IMD's API. NASA EONET is public. GDACS is run by
+the UN and the European Commission.
+
+**JTWC's terms (checked 20 Dec 2026).** JTWC's own notice page
+(`https://www.metoc.navy.mil/jtwc/jtwc.html?notices=`) answers automated reading with
+HTTP 403, and that refusal was respected. Search-engine copies of that notice say JTWC's
+material is public information that may be distributed or copied, that third parties
+must carry the 17 U.S.C. § 403 notice, that the products are meant for US government
+use, that their dates should be checked, and that no endorsement is implied. This was
+not read first-hand, so permission is not taken as established:
+
+- `JTWC_ENABLED` decides whether JTWC is asked at all. Unset, it is **on** in
+  development and tests and **off when `NODE_ENV=production`**. Someone who has read
+  the notice themselves may set `JTWC_ENABLED=true` on a public server.
+- Off, no JTWC file is fetched, no JTWC source is listed under an answer (never "no
+  storm"), and the provider dashboard says "Turned off on this server".
+- The attribution stays "Joint Typhoon Warning Center; relayed by the US National
+  Weather Service", and JTWC is never an official warning.
+
+A file of another ocean left in a North Indian Ocean slot (WTIO33 held a 2018 West
+Pacific storm, `NORTHWESTPAC`) is read as no warning, not as a broken file.
+
+**Freshness of each source** (`services/sourceFreshness.ts`, `SourceRef.freshness`).
+"Checked" is when we read it; a file's own dates are said beside it, so a 2018 file read
+four minutes ago is never taken for one issued then. Standings: in force; kept from an
+earlier read (a refresh failed, the copy is still within its own time); only an expired
+file; newest file out of date; no storm listed; no bulletin in force; outside its area;
+could not be read; needs an account; could not be understood (its parser refused it,
+`Unreadable data:`); partly read (one JTWC file missing beside others). Published,
+observed, valid-from and valid-until come from the file itself.
 
 Rules (`services/cycloneIntelligence.ts`, `agents/weatherAgent.ts`):
 
@@ -239,9 +266,14 @@ Rules (`services/cycloneIntelligence.ts`, `agents/weatherAgent.ts`):
   in parallel, with 1.5 s patience and a stored copy; the alert poller refreshes them
   in the background.
 
-"Is there a low in the Arabian Sea?" asked with no place is answered for that sea from
-the outlook and the storm lists alone (`plan.seaBasin`); a sea's name is never read as
-a place ("Bay of Bengal" is not West Bengal).
+"Is there a low in the Arabian Sea?" is answered for that sea from the outlook and the
+storm lists alone (`plan.seaBasin`), whether or not a position or harbour is known; a
+sea's name is never read as a place ("Bay of Bengal" is not West Bengal).
+
+**The outlook's own words.** IMD's NIL is said as "does not show a depression forming
+there up to <the end of its last period>. Conditions can change.", never "no chance". A
+dash is "no chance figure", never NIL; days already past are not used; periods run 03 to
+03 UTC (08:30 IST). An outlook over 36 hours old is named as out of date and not used.
 
 **What this does not replace.** IMD's official cyclone warnings for the coast still need
 IMD access, or the official page. The outlook and the storm bulletin are IMD's own, but

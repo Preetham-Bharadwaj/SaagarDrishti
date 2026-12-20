@@ -181,6 +181,12 @@ async function attempt(
 const REFUSED_MS = 10 * 60_000;
 const FAILED_MS = 45_000;
 const LOCKED = 'no credentials are configured';
+/** A source that cannot be asked: its account is not set up. */
+export const isLockedError = (message: string): boolean => message === LOCKED;
+
+/** The source answered, but not with something its parser could read. */
+const UNREADABLE = 'Unreadable data: ';
+export const isUnreadableError = (message: string): boolean => message.startsWith(UNREADABLE);
 /** Said once per source, not once per question. */
 const lockedSaid = new Set<SourceId>();
 /** Requests on their way, so that agents asking the same thing share one. */
@@ -307,7 +313,18 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
   for (let attemptNumber = 0; !skip && attemptNumber <= retries; attemptNumber += 1) {
     try {
       const { body } = await attempt(url, headers, as, timeoutMs);
-      const value = parse(body);
+      let value: T;
+      try {
+        value = parse(body);
+      } catch (parseError) {
+        // Marked, and not retried: the same text would be read the same way.
+        throw Object.assign(
+          new Error(
+            UNREADABLE + (parseError instanceof Error ? parseError.message : String(parseError)),
+          ),
+          { status: 422 },
+        );
+      }
 
       if (cacheKey) {
         // Not waited for: it is in memory already, and the stored copy is for later.

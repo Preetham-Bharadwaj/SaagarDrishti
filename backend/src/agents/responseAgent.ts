@@ -887,16 +887,25 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
   }
   if (findings.outlook) {
     for (const basin of findings.outlook.basins) {
+      // IMD's own categories, unchanged: NIL is not a guarantee, a dash is no figure at all.
       const chances = basin.genesis
-        .filter((period) => Date.parse(period.to) > Date.now() && period.chance !== null)
-        .map((period) => `${period.from.slice(5, 10)}: ${period.chance}`)
+        .filter((period) => Date.parse(period.to) > Date.now())
+        .map(
+          (period) =>
+            `${period.from.slice(5, 10)}: ${period.chance === null ? 'not given' : period.chance.toUpperCase()}`,
+        )
         .join(', ');
       officialLines.push(
         `IMD tropical outlook (${basin.basin === 'arabian_sea' ? 'Arabian Sea' : 'Bay of Bengal'}, issued ${findings.outlook.issuedAt.slice(0, 16).replace('T', ' ')} UTC): ` +
           `${basin.systems ? quoteExternal(basin.systems) : 'no system named'}` +
-          `${chances ? ` Chance of a depression forming by day: ${chances}.` : ''}`,
+          `${chances ? ` Chance of a depression forming by day: ${chances} (NIL means none shown in the forecast period, not a guarantee).` : ''}`,
       );
     }
+  }
+  if (findings.cycloneSource === 'gdacs-cyclone' && findings.cyclones?.length === 0) {
+    officialLines.push(
+      'GDACS (an international backup list, not an official warning) lists no cyclone; it can be late or miss one.',
+    );
   }
   for (const bulletin of (findings.bulletins ?? []).slice(0, 2)) {
     if (bulletin.warning) {

@@ -1,0 +1,97 @@
+
+======== 1 inland, Arabian Sea
+
+> Is there any low-pressure system in the Arabian Sea?  [0.0s, 86 words, place=none:null, focus=null, region=["arabian_sea"], routeLayer=false, pfz=0, links=cyclones]
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone, but it can be late or miss one. IMD's tropical outlook names no low-pressure system over the Arabian Sea. IMD's outlook does not show a depression forming there up to Sat, 26 Dec, 8:30 am. Conditions can change. IMD issued this outlook on Sat, 19 Dec, 11:30 am. It covers up to Sat, 26 Dec, 8:30 am. This is for the sea as a whole, not a warning for your harbour.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+======== 2 inland, Bay of Bengal
+
+> What is the cyclone outlook for the Bay of Bengal?  [0.0s, 92 words, place=none:null, focus=null, region=["bay_of_bengal"], routeLayer=false, pfz=0, links=cyclones]
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone, but it can be late or miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. For the days after that, the outlook gives no chance figure. IMD issued this outlook on Sat, 19 Dec, 11:30 am. It covers up to Sat, 26 Dec, 8:30 am. This is for the sea as a whole, not a warning for your harbour.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+======== 3 no GPS, Arabian Sea
+
+> Is there any low-pressure system in the Arabian Sea?  [0.0s, 86 words, place=none:null, focus=null, region=["arabian_sea"], routeLayer=false, pfz=0, links=cyclones]
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone, but it can be late or miss one. IMD's tropical outlook names no low-pressure system over the Arabian Sea. IMD's outlook does not show a depression forming there up to Sat, 26 Dec, 8:30 am. Conditions can change. IMD issued this outlook on Sat, 19 Dec, 11:30 am. It covers up to Sat, 26 Dec, 8:30 am. This is for the sea as a whole, not a warning for your harbour.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+======== 4 Chennai -> Bay -> Arabian -> other sea -> tomorrow -> my harbour
+
+> Can I go fishing tomorrow from Chennai Port?  [1.7s, 44 words, place=manual:Chennai Port, focus={"latitude":13.1006,"longitude":80.2956}, region=null, routeLayer=false, pfz=3, links= bulletin:id=6]
+Take extra care tomorrow near Chennai Port.
+
+Winds may become stronger around Mon 2 pm. I found 3 fishing spots. The nearest is 30 km away. I couldn't read the latest official marine bulletin, so I can't recommend this trip. Ask your harbour first.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+> What is the cyclone outlook for the Bay of Bengal?  [0.0s, 92 words, place=none:null, focus=null, region=["bay_of_bengal"], routeLayer=false, pfz=0, links=cyclones]
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone, but it can be late or miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. For the days after that, the outlook gives no chance figure. IMD issued this outlook on Sat, 19 Dec, 11:30 am. It covers up to Sat, 26 Dec, 8:30 am. This is for the sea as a whole, not a warning for your harbour.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+> Is there any low-pressure system in the Arabian Sea?  [0.0s, 86 words, place=none:null, focus=null, region=["arabian_sea"], routeLayer=false, pfz=0, links=cyclones]
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone, but it can be late or miss one. IMD's tropical outlook names no low-pressure system over the Arabian Sea. IMD's outlook does not show a depression forming there up to Sat, 26 Dec, 8:30 am. Conditions can change. IMD issued this outlook on Sat, 19 Dec, 11:30 am. It covers up to Sat, 26 Dec, 8:30 am. This is for the sea as a whole, not a warning for your harbour.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+> What about the other sea?  [0.0s, 92 words, place=none:null, focus=null, region=["bay_of_bengal"], routeLayer=false, pfz=0, links=cyclones]
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone, but it can be late or miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. For the days after that, the outlook gives no chance figure. IMD issued this outlook on Sat, 19 Dec, 11:30 am. It covers up to Sat, 26 Dec, 8:30 am. This is for the sea as a whole, not a warning for your harbour.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+> What about tomorrow?  [0.0s, 92 words, place=none:null, focus=null, region=["bay_of_bengal"], routeLayer=false, pfz=0, links=cyclones]
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone, but it can be late or miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. For the days after that, the outlook gives no chance figure. IMD issued this outlook on Sat, 19 Dec, 11:30 am. It covers up to Sat, 26 Dec, 8:30 am. This is for the sea as a whole, not a warning for your harbour.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+> What about my harbour?  [0.0s, 63 words, place=manual:Chennai Port, focus={"latitude":13.1006,"longitude":80.2956}, region=null, routeLayer=false, pfz=0, links=cyclones bulletin:id=6]
+This is for Chennai Port, tomorrow. I couldn't check IMD's official cyclone warnings. GDACS, a backup list, shows none, but it can miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec.
+
+I couldn't check the latest official sea bulletin, so ask your harbour before leaving.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+======== 5 Mangaluru -> Bay -> affect Mangaluru -> which sea
+
+> What is the cyclone outlook for the Bay of Bengal?  [0.0s, 92 words, place=none:null, focus=null, region=["bay_of_bengal"], routeLayer=false, pfz=0, links=cyclones]
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone, but it can be late or miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. For the days after that, the outlook gives no chance figure. IMD issued this outlook on Sat, 19 Dec, 11:30 am. It covers up to Sat, 26 Dec, 8:30 am. This is for the sea as a whole, not a warning for your harbour.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+> How will that affect Mangaluru?  [1.9s, 93 words, place=manual:New Mangalore Port, focus={"latitude":12.9256,"longitude":74.8107}, region=null, routeLayer=false, pfz=0, links=cyclones bulletin:id=2]
+This is for New Mangalore Port. I couldn't check IMD's official cyclone warnings. GDACS, a backup list, shows none, but it can miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. IMD's tropical outlook names no low-pressure system over the Arabian Sea. IMD's outlook does not show a depression forming there up to Sat, 26 Dec, 8:30 am. Conditions can change.
+
+I couldn't check the latest official sea bulletin, so ask your harbour before leaving.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+> Which sea has a cyclone risk?  [0.0s, 122 words, place=none:null, focus=null, region=["bay_of_bengal","arabian_sea"], routeLayer=false, pfz=0, links=cyclones]
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone, but it can be late or miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. For the days after that, the outlook gives no chance figure. IMD's tropical outlook names no low-pressure system over the Arabian Sea. IMD's outlook does not show a depression forming there up to Sat, 26 Dec, 8:30 am. Conditions can change. IMD issued this outlook on Sat, 19 Dec, 11:30 am. It covers up to Sat, 26 Dec, 8:30 am. This is for the sea as a whole, not a warning for your harbour.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+======== 6 combined Chennai
+
+> Can I go fishing tomorrow from Chennai Port? Are there any cyclone or port warnings?  [0.2s, 105 words, place=manual:Chennai Port, focus={"latitude":13.1006,"longitude":80.2956}, region=null, routeLayer=false, pfz=3, links=cyclones portWarnings bulletin:id=6]
+Take extra care tomorrow near Chennai Port.
+
+Winds may become stronger around Mon 2 pm. I found no official warning for this area in the NDMA list. I found 3 fishing spots. The nearest is 30 km away. I couldn't check IMD's official cyclone warnings. GDACS, a backup list, shows none, but it can miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. I couldn't check official port warnings. I couldn't read the latest official marine bulletin, so I can't recommend this trip. Ask your harbour first.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+======== 7 Kannada/Hindi/Tamil, inland
+
+> ಅರಬ್ಬೀ ಸಮುದ್ರದಲ್ಲಿ ವಾಯುಭಾರ ಕುಸಿತ ಇದೆಯೇ?  [0.0s, 88 words, place=none:null, focus=null, region=["arabian_sea"], routeLayer=false, pfz=0, links=cyclones]
+IMD ಯ ಅಧಿಕೃತ ಚಂಡಮಾರುತ ಎಚ್ಚರಿಕೆಗಳನ್ನು ನೋಡಲು ಆಗಲಿಲ್ಲ. GDACS ಎಂಬ ಅಂತರರಾಷ್ಟ್ರೀಯ ಪರ್ಯಾಯ ಪಟ್ಟಿಯಲ್ಲಿ ಚಂಡಮಾರುತ ಇಲ್ಲ, ಆದರೆ ಅದು ತಡವಾಗಬಹುದು ಅಥವಾ ಒಂದನ್ನು ಬಿಟ್ಟಿರಬಹುದು. ಅರಬ್ಬೀ ಸಮುದ್ರ: IMD ಯ ಉಷ್ಣವಲಯದ ಔಟ್‌ಲುಕ್‌ನಲ್ಲಿ ಯಾವುದೇ ಕಡಿಮೆ ಒತ್ತಡದ ವ್ಯವಸ್ಥೆ ಹೇಳಿಲ್ಲ. IMD ಔಟ್‌ಲುಕ್‌ನಲ್ಲಿ ಶನಿ, 26 ಡಿಸೆಂ, 8:30 AM ವರೆಗೆ ಅಲ್ಲಿ ಡಿಪ್ರೆಶನ್ ಉಂಟಾಗುವಂತೆ ತೋರಿಸಿಲ್ಲ. ಪರಿಸ್ಥಿತಿ ಬದಲಾಗಬಹುದು. IMD ಈ ಔಟ್‌ಲುಕ್ ಅನ್ನು ಶನಿ, 19 ಡಿಸೆಂ, 11:30 AM ರಂದು ನೀಡಿದೆ. ಇದು ಶನಿ, 26 ಡಿಸೆಂ, 8:30 AM ವರೆಗೆ. ಇದು ಇಡೀ ಸಮುದ್ರಕ್ಕೆ, ನಿಮ್ಮ ಬಂದರಿನ ಎಚ್ಚರಿಕೆ ಅಲ್ಲ.
+
+⚠ ಇದು ಸಲಹೆ ಮಾತ್ರ, ನ್ಯಾವಿಗೇಷನ್ ವ್ಯವಸ್ಥೆ ಅಲ್ಲ. ಹೋಗುವ ಮೊದಲು ಅಧಿಕೃತ INCOIS ಮತ್ತು IMD ಬುಲೆಟಿನ್ ನೋಡಿ, ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+> बंगाल की खाड़ी में कम दबाव है क्या?  [0.0s, 122 words, place=none:null, focus=null, region=["bay_of_bengal"], routeLayer=false, pfz=0, links=cyclones]
+IMD की आधिकारिक चक्रवात चेतावनियाँ मैं देख नहीं सका। GDACS नाम की अंतरराष्ट्रीय वैकल्पिक सूची में कोई चक्रवात नहीं है, पर उसमें देर या चूक हो सकती है। IMD के उष्णकटिबंधीय आउटलुक में बंगाल की खाड़ी पर कम दबाव का क्षेत्र दिख रहा है। सोम, 21 दिस॰ के आसपास अवदाब बनने की मध्यम संभावना बताई गई है। उसके बाद के दिनों के लिए आउटलुक कोई संभावना नहीं बताता। IMD ने यह आउटलुक शनि, 19 दिस॰, 11:30 am को जारी किया। यह शनि, 26 दिस॰, 8:30 am तक का है। यह पूरे समुद्र के लिए है, आपके बंदरगाह की चेतावनी नहीं।
+
+⚠ यह केवल सलाह है, नेविगेशन सिस्टम नहीं। जाने से पहले सरकारी INCOIS और IMD बुलेटिन देखें और अपने बंदरगाह से पूछें।
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+> வங்கக் கடலில் காற்றழுத்த தாழ்வு உள்ளதா?  [0.0s, 89 words, place=none:null, focus=null, region=["bay_of_bengal"], routeLayer=false, pfz=0, links=cyclones]
+IMD-இன் அதிகாரப்பூர்வ புயல் எச்சரிக்கைகளைப் பார்க்க முடியவில்லை. GDACS என்ற சர்வதேச மாற்றுப் பட்டியலில் புயல் எதுவும் இல்லை, ஆனால் அது தாமதமாகலாம் அல்லது ஒன்றைத் தவறவிடலாம். வங்கக் கடல்: IMD-இன் வெப்பமண்டல அவுட்லுக்கில் காற்றழுத்த தாழ்வுப் பகுதி உள்ளது. டிச. 21, திங். அளவில் காற்றழுத்த தாழ்வு மண்டலம் உருவாக மிதமான வாய்ப்பு என்று கூறப்பட்டுள்ளது. அதற்குப் பிறகான நாட்களுக்கு அவுட்லுக் எந்த வாய்ப்பையும் சொல்லவில்லை. IMD இந்த அவுட்லுக்கை டிச. 19, சனி, 11:30 AM அன்று வெளியிட்டது. இது டிச. 26, சனி, 8:30 AM வரை. இது முழுக் கடலுக்கானது, உங்கள் துறைமுகத்துக்கான எச்சரிக்கை அல்ல.
+
+⚠ இது ஆலோசனை மட்டுமே, வழிசெலுத்தல் அமைப்பு அல்ல. செல்வதற்கு முன் அதிகாரப்பூர்வ INCOIS, IMD அறிவிப்புகளைப் பார்த்து, உங்கள் துறைமுகத்தில் கேளுங்கள்.
+  freshness: gdacs-cyclone=no_event imd-cyclone=credentials imd-storm-bulletin=expired@2026-12-11T17:00 imd-outlook=current@2026-12-19T06:00 jtwc-warning=not_current@2026-12-10T03:00 nasa-eonet=no_event
+
+======== 8 other sea with nothing before
+
+> What about the other sea?  [1.1s, 13 words, place=none:null, focus=null, region=null, routeLayer=false, pfz=0, links=]
+Which sea do you mean: the Arabian Sea or the Bay of Bengal?

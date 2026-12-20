@@ -25,7 +25,16 @@ import { routeAgent } from '../agents/routeAgent';
 import { windowFor, type Agent, type AgentContext } from '../agents/types';
 import { weatherAgent } from '../agents/weatherAgent';
 import { env } from '../config/env';
-import { asksAboutFishingTrip, namesFishingZone, refersToHome } from '../llm/capabilities';
+import {
+  CAPABILITY_AGENTS,
+  asksAboutFishingTrip,
+  asksEffectOn,
+  asksOtherSea,
+  namesFishingZone,
+  refersToHome,
+  seaBasinIn,
+  talksOfFishingOrGoing,
+} from '../llm/capabilities';
 import { isLlmEnabled } from '../llm/client';
 import { detectLanguage } from '../llm/language';
 import { quoteExternal } from '../llm/grounding';
@@ -165,6 +174,17 @@ async function locateNode(
   state: GraphStateType,
   config: RunnableConfig,
 ): Promise<Partial<GraphStateType>> {
+  if (await isSeaWide(state)) {
+    // The phone's position and the harbour picked stay where they are, in the
+    // client and in the conversation: this answer is only not about them.
+    return {
+      location: null,
+      placeSource: 'none',
+      assumedPlace: null,
+      locationNote: null,
+      seaWide: true,
+    };
+  }
   const found = letGoOfOtherTrips(state, await stage('location', () => resolveLocationNode(state)));
   const { plan, location, assumedPlace, clarification } = { ...state, ...found };
   if (plan && !clarification) {
@@ -408,6 +428,8 @@ async function planNode(state: GraphStateType): Promise<Partial<GraphStateType>>
     ({ plan, inherited } = applyFollowUp(read, state.question, previous, now, timezone));
   }
 
+  plan = withSea(plan, state.question, conversation, inherited);
+
   // "Can I go fishing today?" is answered with where as well, and the place named
   // is where they leave from. The way there is not worked out for it: the sea and
   // the warnings decide, they come seconds sooner without it, and the map checks
@@ -482,6 +504,110 @@ async function planNode(state: GraphStateType): Promise<Partial<GraphStateType>>
       ? { locale: plan.languageHint, detectedLanguage: plan.languageHint }
       : {}),
   };
+}
+
+/**
+ * Which sea a question is about, from its own words or the turn before:
+ * "what about the other sea?" turns to the sea not talked about last, and a
+ * bare "and tomorrow?" after a whole-sea answer stays with that sea. With no
+ * sea talked about before, "the other sea" is asked back, never guessed.
+ */
+function withSea(
+  plan: QueryPlan,
+  question: string,
+  conversation: GraphStateType['conversation'],
+  inherited: readonly string[],
+): QueryPlan {
+  const cyclone = (next: QueryPlan): QueryPlan =>
+    next.capabilities.includes('CHECK_CYCLONE')
+      ? next
+      : {
+          ...next,
+          intent: 'weather',
+          capabilities: ['CHECK_CYCLONE'],
+          agents: [...CAPABILITY_AGENTS.CHECK_CYCLONE],
+        };
+  if (asksOtherSea(question)) {
+    const last = conversation.sea;
+    if (!last) return cyclone({ ...plan, seaBasin: null, seaUnclear: true });
+    const other =
+      last === 'both' ? 'both' : last === 'bay_of_bengal' ? 'arabian_sea' : 'bay_of_bengal';
+    return cyclone({ ...plan, seaBasin: other });
+  }
+  // After a sea answer, "how will that affect Mangaluru?" asks about that sea's
+  // storms for the place named: a cyclone question, never "explain my alert".
+  // The place's own wind and waves are read too: they are what is known there.
+  if (conversation.sea && asksEffectOn(question) && !plan.fishingTrip) {
+    return {
+      ...plan,
+      intent: 'weather',
+      capabilities: ['CHECK_CYCLONE', 'CHECK_WEATHER'],
+      agents: [...CAPABILITY_AGENTS.CHECK_CYCLONE],
+      seaBasin: plan.seaBasin ?? conversation.sea,
+    };
+  }
+  if (plan.seaBasin) return plan;
+  // "And the Arabian Sea?" after a cyclone question: the sea is in the words.
+  const named = seaBasinIn(question);
+  if (named && plan.capabilities.includes('CHECK_CYCLONE')) return { ...plan, seaBasin: named };
+  // "What is happening in the Bay of Bengal?": a sea can only be answered for
+  // from its storms and IMD's outlook, so that is what is asked.
+  if (named && plan.capabilities.every((capability) => SEA_ONLY_ASKS.has(capability))) {
+    return {
+      ...plan,
+      intent: 'weather',
+      capabilities: [
+        'CHECK_CYCLONE',
+        ...plan.capabilities.filter((c) => c !== 'GENERAL_MARINE_QUERY'),
+      ],
+      agents: [...CAPABILITY_AGENTS.CHECK_CYCLONE],
+      seaBasin: named,
+    };
+  }
+  if (conversation.seaWide && conversation.sea && inherited.includes('topic')) {
+    return { ...plan, seaBasin: conversation.sea };
+  }
+  return plan;
+}
+
+/** A question naming a sea and asking only these is about the sea's weather systems. */
+const SEA_ONLY_ASKS = new Set<string>(['GENERAL_MARINE_QUERY', 'CHECK_WEATHER', 'CHECK_WAVES']);
+
+/** What a question about a whole sea may also ask, and still need no harbour. */
+const SEA_WIDE_ASKS = new Set<string>([
+  'CHECK_CYCLONE',
+  'CHECK_OFFICIAL_WARNINGS',
+  'CHECK_WEATHER',
+  'CHECK_WAVES',
+  'CHECK_LIGHTNING',
+  'GENERAL_MARINE_QUERY',
+]);
+/** "My harbour", "our village", "near me": the user's own place, not the sea. */
+const OWN_PLACE =
+  /\b(my|our)\s+(own\s+)?(harbou?r|port|village|coast|place|boat|area|town|jetty)\b|\bnear me\b|\bwhere i am\b/;
+
+/**
+ * Whether the answer is for the sea as a whole: a sea was named or carried,
+ * nothing else in the question needs a place (a trip, a route, zones, boats),
+ * no harbour or coastal town is named, and the user does not mean their own
+ * place. Decided before any harbour is asked for or any position is used.
+ */
+async function isSeaWide(state: GraphStateType): Promise<boolean> {
+  const { plan, question } = state;
+  // "The other sea" with none before: asked back, and no harbour asked for first.
+  if (plan?.seaUnclear) return true;
+  if (!plan?.seaBasin || plan.fishingTrip) return false;
+  // "Which sea has a cyclone risk?": "risk" reads as conditions, but no trip is asked about.
+  const roughOnly = (capability: string): boolean =>
+    capability === 'CHECK_FISHING_CONDITIONS' && !talksOfFishingOrGoing(question);
+  if (
+    plan.capabilities.some((capability) => !SEA_WIDE_ASKS.has(capability) && !roughOnly(capability))
+  ) {
+    return false;
+  }
+  if (refersToHere(question) || OWN_PLACE.test(question.toLowerCase())) return false;
+  const read = await readPlaceInText(question, plan.placeHint ?? null).catch(() => null);
+  return read === null;
 }
 
 /**
@@ -919,6 +1045,7 @@ async function resolveLocationNode(state: GraphStateType): Promise<Partial<Graph
 const SEA_CENTRES = {
   bay_of_bengal: { latitude: 15, longitude: 88 },
   arabian_sea: { latitude: 15, longitude: 65 },
+  both: { latitude: 15, longitude: 78 },
 } as const;
 
 /**
@@ -932,7 +1059,16 @@ function planTasksNode(state: GraphStateType): Partial<GraphStateType> {
   if (state.clarification) {
     return {};
   }
-  if (!state.location && plan.seaBasin) {
+  if (plan.seaUnclear) {
+    return {
+      clarification: {
+        missing: 'sea',
+        question: talk(state.locale, 'askWhichSea'),
+        options: ['Arabian Sea', 'Bay of Bengal'],
+      },
+    };
+  }
+  if (state.seaWide && plan.seaBasin) {
     // "Any low pressure in the Arabian Sea?" is about a sea, not a harbour: only
     // the storm reports and IMD's outlook are read, and no forecast for a point.
     const seaWide = {

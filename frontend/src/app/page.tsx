@@ -620,7 +620,10 @@ export default function HomePage() {
     const asked = readMetadata(lastAssistant)?.map?.layers ?? [];
     wanted.push(...MAP_LAYERS.map((layer) => layer.id).filter((id) => asked.includes(id)));
     const kept: MapLayerId[] = [...pickedLayers.current];
-    if (selectedPfzIdRef.current) kept.push('pfz', 'route');
+    // A whole sea: the storms, and the trip put away (not dropped) until asked again.
+    const wholeSea = readMetadata(lastAssistant)?.region != null;
+    if (wholeSea) wanted.push('cyclones');
+    else if (selectedPfzIdRef.current) kept.push('pfz', 'route');
     setVisibleLayers((previous) => layersForAnswer(previous, wanted, kept));
   }, [messages]);
 
@@ -1245,8 +1248,9 @@ export default function HomePage() {
   };
 
   // The map goes to each answer that has something to show on it.
+  const region = latestMetadata?.region ?? null;
   const answerKey =
-    latestMetadata?.layers?.focus || latestMetadata?.layers?.pfz.length
+    latestMetadata?.layers?.focus || latestMetadata?.layers?.pfz.length || region
       ? (lastAnswer?.id ?? null)
       : null;
 
@@ -1533,6 +1537,7 @@ export default function HomePage() {
             alertStatus={hereStatus}
             zones={zones}
             cyclones={cyclones}
+            region={region}
             oceanField={oceanField}
             fieldState={fieldState}
             windField={windField}

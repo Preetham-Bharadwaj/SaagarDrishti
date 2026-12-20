@@ -4,6 +4,7 @@ import {
   type AgentName,
   type Capability,
   type ConversationTurn,
+  type SeaScope,
   type ZoneReference,
 } from '@saagardrishti/shared';
 import { z } from 'zod';
@@ -15,6 +16,7 @@ import {
   detectZoneReference,
   isPlainRequest,
   refersToShownZones,
+  asksEffectOn,
   seaBasinIn,
 } from './capabilities';
 import { generateJson, isLlmEnabled } from './client';
@@ -68,9 +70,13 @@ export interface QueryPlan {
   surveyRegion: boolean;
   /**
    * The sea a cyclone or outlook question is about as a whole ("low pressure in
-   * the Arabian Sea?"). Such a question needs no harbour. Rule-detected only.
+   * the Arabian Sea?"), or both seas. Such a question needs no harbour, unless it
+   * also asks about a place or a trip. Rule-detected, or carried from the turn
+   * before ("what about the other sea?"); never from a model.
    */
-  seaBasin?: 'bay_of_bengal' | 'arabian_sea' | null;
+  seaBasin?: SeaScope | null;
+  /** "The other sea" with no sea talked about before: asked back, never guessed. */
+  seaUnclear?: boolean;
   planner: 'rules' | 'model';
   /** A window finer than the timeframe ("tomorrow morning"), when one was named. */
   window: TimeWindow | null;
@@ -317,6 +323,13 @@ export function looksLikeFollowUp(text: string): boolean {
     return false;
   }
   if (/^(and|also|what about|how about|instead|or|what if|same|there|ok|okay)\b/.test(trimmed)) {
+    return true;
+  }
+  // "How will that affect Mangaluru?" is about what was just talked of, and when.
+  if (
+    asksEffectOn(trimmed) &&
+    /\b(that|this|it|its|the (storm|system|low|cyclone|depression))\b/.test(trimmed)
+  ) {
     return true;
   }
   return trimmed.length <= 25 || refersToThere(trimmed);
@@ -717,6 +730,9 @@ export async function planQuery(text: string, options: PlanOptions = {}): Promis
     agents: [...agents],
     destinationHint: baseline.destinationHint ?? reading.destination ?? null,
     zoneReference,
+    // The sea is read from the words, never from the model.
+    seaBasin:
+      baseline.seaBasin ?? (capabilities.includes('CHECK_CYCLONE') ? seaBasinIn(text) : null),
     placeHint: reading.place ?? null,
     languageHint: reading.language,
     planner: 'model',

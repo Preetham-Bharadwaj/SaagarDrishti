@@ -178,6 +178,17 @@ export function parseTropicalOutlook(raw: unknown): TropicalOutlook {
 export const outlookInUse = (outlook: TropicalOutlook, now = new Date()): TropicalOutlook | null =>
   Date.parse(outlook.usableUntil) > now.getTime() ? outlook : null;
 
+/**
+ * The end of the last period the outlook gives, whether or not with a figure:
+ * what "covers to" means. Never later than that, and never our 36 hours.
+ */
+export function outlookCoversUntil(outlook: TropicalOutlook): string {
+  const ends = outlook.basins.flatMap(({ genesis }) =>
+    genesis.flatMap(({ to }) => (Number.isFinite(Date.parse(to)) ? [Date.parse(to)] : [])),
+  );
+  return ends.length > 0 ? new Date(Math.max(...ends)).toISOString() : outlook.usableUntil;
+}
+
 /** The days still ahead of `from`: a day that has passed is not an outlook. */
 export const genesisAhead = (basin: OutlookBasin, from = new Date()): GenesisPeriod[] =>
   basin.genesis.filter((period) => Date.parse(period.to) > from.getTime());

@@ -24,6 +24,8 @@ import {
   fetchPortWarnings,
   fetchSeaAreaBulletins,
   fetchWeatherForecast,
+  jtwcCurrent,
+  outlookCoversUntil,
   outlookInUse,
   outlookWarningFor,
   sliceHours,
@@ -32,6 +34,7 @@ import {
   type MoreStorms,
 } from '../datasources';
 import { mergeCyclones } from '../services/cycloneIntelligence';
+import { datedFreshness, jtwcFreshness, listFreshness } from '../services/sourceFreshness';
 import { bulletinsFor, coastalBulletinCovers, highSeasAt } from '../services/bulletinStanding';
 import { findNearestFeature } from '../services/geoService';
 import { compassLabel, roundTo } from '../utils/geo';
@@ -351,8 +354,8 @@ function addCyclones(
   const now = new Date();
   const imdRead = outcome.primary.ok;
   const gdacsRead = !imdRead && outcome.used.ok;
-  if (!imdRead) output.sources.push(outcome.primary.source);
-  if (outcome.used.ok || !imdRead) output.sources.push(outcome.used.source);
+  if (!imdRead) output.sources.push(listFreshness(outcome.primary));
+  if (outcome.used.ok || !imdRead) output.sources.push(listFreshness(outcome.used));
   const bulletin =
     more?.bulletin.ok && stormBulletinInForce(more.bulletin.value, now)
       ? withDistances(more.bulletin.value.tracks, near)
@@ -360,10 +363,21 @@ function addCyclones(
   const jtwc = more?.jtwc.tracks ?? [];
   const eonet = more?.eonet.ok ? more.eonet.value : [];
   if (more) {
+    // Each with its own dates: a file still on a server is not a current one.
+    const jtwcSource = jtwcFreshness(more.jtwc.outcomes, (track) => jtwcCurrent(track, now));
     output.sources.push(
-      more.bulletin.source,
-      ...more.jtwc.outcomes.map((entry) => entry.source),
-      more.eonet.source,
+      datedFreshness(
+        more.bulletin,
+        ({ issuedAt, validFrom, validTo }) => ({
+          publishedAt: issuedAt,
+          validFrom,
+          validUntil: validTo,
+        }),
+        (value) => stormBulletinInForce(value, now),
+        'expired',
+      ),
+      ...(jtwcSource ? [jtwcSource] : []),
+      listFreshness(more.eonet),
     );
   }
   const merged = mergeCyclones([
@@ -419,9 +433,19 @@ function addOutlook(
   at: GeoPoint | null = null,
 ): void {
   if (!more) return;
-  output.sources.push(more.outlook.source);
+  output.sources.push(
+    datedFreshness(
+      more.outlook,
+      (value) => ({ publishedAt: value.issuedAt, validUntil: outlookCoversUntil(value) }),
+      (value) => outlookInUse(value) !== null,
+    ),
+  );
   const outlook = more.outlook.ok ? outlookInUse(more.outlook.value) : null;
-  if (!outlook) return;
+  if (!outlook) {
+    // Still on the server after its time: named as old, never read as current.
+    if (more.outlook.ok) output.findings.outlookStale = { issuedAt: more.outlook.value.issuedAt };
+    return;
+  }
   output.findings.outlook = outlook;
   const warning = outlookWarningFor(outlook, coast, at);
   if (warning) {

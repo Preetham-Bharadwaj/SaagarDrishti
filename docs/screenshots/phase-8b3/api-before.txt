@@ -1,0 +1,99 @@
+
+======== 1 inland, Arabian Sea
+
+> Is there any low-pressure system in the Arabian Sea?  [0.2s, 22 words, place=none:null, focus=null, region=null, pfz=0, links=]
+Which harbour are you planning to leave from? The nearest ones to you are Beypore Landing Centre, Kasimedu Fishing Harbour, Chennai Port.
+
+======== 2 inland, Bay of Bengal
+
+> What is the cyclone outlook for the Bay of Bengal?  [0.0s, 22 words, place=none:null, focus=null, region=null, pfz=0, links=]
+Which harbour are you planning to leave from? The nearest ones to you are Beypore Landing Centre, Kasimedu Fishing Harbour, Chennai Port.
+
+======== 3 no GPS, Arabian Sea
+
+> Is there any low-pressure system in the Arabian Sea?  [1.3s, 62 words, place=none:null, focus=null, region=null, pfz=0, links=undefined:]
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone, but it can be late or miss one. IMD's tropical outlook names no low-pressure system over the Arabian Sea. It gives no chance of a depression forming there in the next 6 days. This is for the sea as a whole, not a warning for your harbour.
+
+======== 4 Chennai -> Bay -> Arabian -> other sea -> tomorrow -> my harbour
+
+> Can I go fishing tomorrow from Chennai Port?  [2.9s, 70 words, place=manual:Chennai Port, focus={"latitude":13.1006,"longitude":80.2956}, region=null, pfz=3, links=]
+Take extra care tomorrow near Chennai Port. Official warnings could not be checked right now. This does NOT mean there are none. Confirm with IMD or your harbour before going out.
+
+Winds may become stronger around Mon 2 pm. I'm not suggesting a fishing spot: none of them passed all my checks. I couldn't read the latest official marine bulletin, so I can't recommend this trip. Ask your harbour first.
+
+> What is the cyclone outlook for the Bay of Bengal?  [0.1s, 103 words, place=manual:Chennai Port, focus={"latitude":13.1006,"longitude":80.2956}, region=null, pfz=0, links=undefined:]
+Official warnings could not be checked right now. This does NOT mean there are none. Confirm with IMD or your harbour before going out.
+
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone near Chennai Port, but it can be late or miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. This is for the sea as a whole, not a warning for your harbour.
+
+I couldn't check the latest official sea bulletin, so ask your harbour before leaving.
+
+> Is there any low-pressure system in the Arabian Sea?  [0.0s, 103 words, place=manual:Chennai Port, focus={"latitude":13.1006,"longitude":80.2956}, region=null, pfz=0, links=undefined:]
+Official warnings could not be checked right now. This does NOT mean there are none. Confirm with IMD or your harbour before going out.
+
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone near Chennai Port, but it can be late or miss one. IMD's tropical outlook names no low-pressure system over the Arabian Sea. It gives no chance of a depression forming there in the next 6 days. This is for the sea as a whole, not a warning for your harbour.
+
+I couldn't check the latest official sea bulletin, so ask your harbour before leaving.
+
+> What about the other sea?  [0.0s, 103 words, place=manual:Chennai Port, focus={"latitude":13.1006,"longitude":80.2956}, region=null, pfz=0, links=undefined:]
+Official warnings could not be checked right now. This does NOT mean there are none. Confirm with IMD or your harbour before going out.
+
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone near Chennai Port, but it can be late or miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. This is for the sea as a whole, not a warning for your harbour.
+
+I couldn't check the latest official sea bulletin, so ask your harbour before leaving.
+
+> What about tomorrow?  [0.0s, 107 words, place=manual:Chennai Port, focus={"latitude":13.1006,"longitude":80.2956}, region=null, pfz=0, links=undefined:]
+Official warnings could not be checked right now. This does NOT mean there are none. Confirm with IMD or your harbour before going out.
+
+This is for tomorrow. I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone near Chennai Port, but it can be late or miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. This is for the sea as a whole, not a warning for your harbour.
+
+I couldn't check the latest official sea bulletin, so ask your harbour before leaving.
+
+> What about my harbour?  [0.0s, 107 words, place=manual:Chennai Port, focus={"latitude":13.1006,"longitude":80.2956}, region=null, pfz=0, links=undefined:]
+Official warnings could not be checked right now. This does NOT mean there are none. Confirm with IMD or your harbour before going out.
+
+This is for tomorrow. I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone near Chennai Port, but it can be late or miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. This is for the sea as a whole, not a warning for your harbour.
+
+I couldn't check the latest official sea bulletin, so ask your harbour before leaving.
+
+======== 5 Mangaluru -> Bay -> affect Mangaluru -> which sea
+
+> What is the cyclone outlook for the Bay of Bengal?  [0.3s, 104 words, place=manual:New Mangalore Port, focus={"latitude":12.9256,"longitude":74.8107}, region=null, pfz=0, links=undefined:]
+Official warnings could not be checked right now. This does NOT mean there are none. Confirm with IMD or your harbour before going out.
+
+I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone near New Mangalore Port, but it can be late or miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. This is for the sea as a whole, not a warning for your harbour.
+
+I couldn't check the latest official sea bulletin, so ask your harbour before leaving.
+
+> How will that affect Mangaluru?  [2.9s, 15 words, place=manual:New Mangalore Port, focus={"latitude":12.9256,"longitude":74.8107}, region=null, pfz=0, links=]
+Your safety watch is not running, so there is no alert of yours to explain.
+
+> Which sea has a cyclone risk?  [0.0s, 101 words, place=manual:New Mangalore Port, focus={"latitude":12.9256,"longitude":74.8107}, region=null, pfz=0, links=undefined:]
+The forecast looks good.
+
+The sea is forecast to be fairly calm near New Mangalore Port in the next 12 hours. I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone near New Mangalore Port, but it can be late or miss one. IMD's tropical outlook names no low-pressure system over the Arabian Sea. It gives no chance of a depression forming there in the next 6 days. This is for the sea as a whole, not a warning for your harbour.
+
+I couldn't check the latest official sea bulletin, so ask your harbour before leaving.
+
+======== 6 combined Chennai
+
+> Can I go fishing tomorrow from Chennai Port? Are there any cyclone or port warnings?  [0.1s, 127 words, place=manual:Chennai Port, focus={"latitude":13.1006,"longitude":80.2956}, region=null, pfz=3, links=undefined: undefined:]
+Take extra care tomorrow near Chennai Port.
+
+Winds may become stronger around Mon 2 pm. I found no official warning for this area in the NDMA list. I found 3 fishing spots. The nearest is 30 km away. I couldn't check IMD's official cyclone warnings. GDACS, an international backup list, shows no cyclone near Chennai Port, but it can be late or miss one. IMD's tropical outlook shows a low-pressure area over the Bay of Bengal. It gives a moderate chance of a depression forming around Mon, 21 Dec. This is for the sea as a whole, not a warning for your harbour. I couldn't check official port warnings. I couldn't read the latest official marine bulletin, so I can't recommend this trip. Ask your harbour first.
+
+======== 7 Kannada/Hindi/Tamil, inland
+
+> ಅರಬ್ಬೀ ಸಮುದ್ರದಲ್ಲಿ ವಾಯುಭಾರ ಕುಸಿತ ಇದೆಯೇ?  [0.0s, 15 words, place=none:null, focus=null, region=null, pfz=0, links=]
+ನೀವು ಯಾವ ಬಂದರಿನಿಂದ ಹೊರಡುತ್ತೀರಿ? ನಿಮಗೆ ಹತ್ತಿರ ಇರುವವು: Beypore Landing Centre, Kasimedu Fishing Harbour, Chennai Port.
+
+> बंगाल की खाड़ी में कम दबाव है क्या?  [0.0s, 20 words, place=none:null, focus=null, region=null, pfz=0, links=]
+आप किस बंदरगाह से निकलने वाले हैं? आपके सबसे पास ये हैं: Beypore Landing Centre, Kasimedu Fishing Harbour, Chennai Port।
+
+> வங்கக் கடலில் காற்றழுத்த தாழ்வு உள்ளதா?  [0.0s, 16 words, place=none:null, focus=null, region=null, pfz=0, links=]
+எந்தத் துறைமுகத்தில் இருந்து கிளம்பப் போகிறீர்கள்? உங்களுக்கு அருகில் உள்ளவை: Beypore Landing Centre, Kasimedu Fishing Harbour, Chennai Port.
+
+======== 8 other sea with nothing before
+
+> What about the other sea?  [2.7s, 22 words, place=none:null, focus=null, region=null, pfz=0, links=]
+Which harbour are you planning to leave from? The nearest ones to you are Beypore Landing Centre, Kasimedu Fishing Harbour, Chennai Port.

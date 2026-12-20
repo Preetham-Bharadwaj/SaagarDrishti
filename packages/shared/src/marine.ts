@@ -126,8 +126,33 @@ export interface GenesisPeriod {
   chance: GenesisChance | null;
 }
 
+/** The two seas IMD's tropical outlook is written for. */
+export type SeaBasin = 'bay_of_bengal' | 'arabian_sea';
+/** What a whole-sea question is about: one sea, or both of them. */
+export type SeaScope = SeaBasin | 'both';
+
+/**
+ * A box to frame each sea on the map, in degrees. Only for where the map looks:
+ * never drawn, and never a boundary (IHO's limits are not straight lines).
+ */
+export const SEA_FRAMES: Readonly<
+  Record<SeaScope, { south: number; west: number; north: number; east: number }>
+> = {
+  bay_of_bengal: { south: 4, west: 78, north: 23, east: 95 },
+  arabian_sea: { south: 4, west: 56, north: 25.5, east: 77.5 },
+  both: { south: 4, west: 56, north: 25.5, east: 95 },
+};
+
+/** The sea a point is over, by the longitude of Kanyakumari. Rough, and only for wording. */
+export const seaOfPoint = (point: { longitude: number }): SeaBasin =>
+  point.longitude < 77.4 ? 'arabian_sea' : 'bay_of_bengal';
+
+/** The seas a scope stands for. */
+export const seasIn = (scope: SeaScope): SeaBasin[] =>
+  scope === 'both' ? ['bay_of_bengal', 'arabian_sea'] : [scope];
+
 export interface OutlookBasin {
-  basin: 'bay_of_bengal' | 'arabian_sea';
+  basin: SeaBasin;
   /** IMD's own sentences about systems there, shortened, or null when it names none. */
   systems: string | null;
   /** The strongest system it names now: "low pressure area", "depression"... */

@@ -170,6 +170,10 @@ const LATIN_WORDS: Readonly<Record<string, readonly string[]>> = {
     'ale',
     'doni',
     'yaake',
+    'alli',
+    'male',
+    'sigodu',
+    'sigutta',
   ],
   ta: [
     'naalai',
@@ -195,6 +199,9 @@ const LATIN_WORDS: Readonly<Record<string, readonly string[]>> = {
     'puyal',
     'enna',
     'padagu',
+    'la',
+    'poga',
+    'pogalam',
   ],
   te: [
     'repu',

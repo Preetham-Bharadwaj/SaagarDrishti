@@ -231,9 +231,10 @@ describe('"can I go fishing today?"', () => {
     ] as never;
     expect(await ask(CAN_I_GO, findings)).toMatch(/^You can plan to go, but be careful\./);
     expect(await ask('Is it safe to go fishing today?', findings)).toMatch(/^Take extra care/);
-    // With the bulletin unread nobody is told that they can go.
+    // With the bulletin unread nobody is told that they can go, and that comes first.
     findings.bulletinsRead = false;
-    expect(await ask(CAN_I_GO, findings)).toMatch(/^Take extra care/);
+    const unread = await ask(CAN_I_GO, findings);
+    expect(unread).toMatch(/^I can't recommend going out yet\.\n\nTake extra care today/);
   });
 
   it('never answers "is it safe" with yes', async () => {
@@ -298,20 +299,32 @@ describe('a warning list asked about by name', () => {
 
   it.each(LOCALES)('gets its own answer when it was not read, in %s', async (locale) => {
     const text = await ask(BOTH, { ...backup(), portWarningsRead: false }, locale);
-    for (const key of ['portUnread', 'cycloneNotOfficial'] as const) {
-      expect(text.split(talk(locale, key)), key).toHaveLength(2);
-      if (locale !== 'en') expect(talk(locale, key)).not.toBe(talk('en', key));
-    }
+    // The bulletin and both official lists are named, in one sentence, once, as
+    // the reason the trip is not recommended.
+    const reason = talk(locale, 'gapAllOfficial');
+    expect(text.split(reason)).toHaveLength(2);
+    expect(text.indexOf(reason)).toBeLessThan(text.indexOf('14 km'));
+    if (locale !== 'en') expect(reason).not.toBe(talk('en', 'gapAllOfficial'));
+    expect(text).not.toContain(talk(locale, 'portUnread'));
+    // Asked alone, each list is still answered by its own name.
+    const port = await ask(
+      'Any port warnings for tomorrow?',
+      { ...backup(), portWarningsRead: false },
+      locale,
+    );
+    expect(port).toContain(talk(locale, 'portUnread'));
+    const cyclone = await ask('Is any cyclone coming?', backup(), locale);
+    expect(cyclone).toContain(talk(locale, 'cycloneNotOfficial'));
     expect(text).toContain('GDACS');
     expect(text).not.toContain(talk(locale, 'cycloneUnread'));
   });
 
   it('keeps every list apart, and turns none of them into an all-clear', async () => {
     const text = said(await ask(BOTH, { ...backup(), portWarningsRead: false }));
-    expect(text).toContain("I couldn't check official port warnings.");
-    expect(text).toContain("I couldn't check IMD's official cyclone warnings.");
+    expect(text).toContain(
+      "I couldn't read the latest official marine bulletin, or check the official cyclone and port warnings.",
+    );
     expect(text).toContain('in the NDMA list');
-    expect(text).toContain("couldn't read the latest official marine bulletin");
     expect(text).not.toMatch(/No cyclone is reported|you can plan|all clear|lightning/i);
   });
 
@@ -421,10 +434,19 @@ describe('whether to go comes before where', () => {
   it.each(LOCALES)('in %s', async (locale) => {
     const findings = calm();
     const text = await ask(MIXED, findings, locale);
+    // The decision, then why: the unread bulletin is said before any zone.
     const gap = talk(locale, 'gapBulletin');
-    const [distance = -1, bulletin = -1] = order(text, '14 km', gap);
-    expect(distance).toBeGreaterThan(0);
-    expect(bulletin).toBeGreaterThan(distance);
+    const [decision = -1, bulletin = -1, distance = -1, act = -1] = order(
+      text,
+      talk(locale, 'notYet'),
+      gap,
+      '14 km',
+      talk(locale, 'askFirst'),
+    );
+    expect(decision).toBe(0);
+    expect(bulletin).toBeGreaterThan(decision);
+    expect(distance).toBeGreaterThan(bulletin);
+    expect(act).toBeGreaterThan(distance);
     // Nothing unread is worded as a go-ahead, and the gap is said once.
     expect(text).not.toContain(talk(locale, 'yes'));
     expect(text).not.toContain(talk(locale, 'bulletin'));
@@ -709,12 +731,14 @@ describe('a trip that could not be verified', () => {
 
   it('is said in a few sentences, with no go-ahead and nothing suggested', async () => {
     const text = said(await ask(CAN_I_GO, chennai()));
-    expect(text).toMatch(/^Take extra care today near Mangalore\./);
-    expect(text).toMatch(/Winds may become stronger around/);
+    // The decision first, then why, then where, then what to do.
+    expect(text).toMatch(/^I can't recommend going out yet\.\n\nWinds may become stronger around/);
     expect(text).toMatch(/3 fishing spots, but the nearest is 102 km away/);
     expect(text).toContain(talk('en', 'gapBoth'));
+    expect(text.indexOf(talk('en', 'gapBoth'))).toBeLessThan(text.indexOf('102 km'));
+    expect(text).toMatch(/Ask your harbour before you go\.$/);
     expect(text).not.toMatch(/you can|I would look at|first\.|on your map/i);
-    expect(text.split(/[.!?](?:\s|$)/).filter(Boolean).length).toBeLessThanOrEqual(4);
+    expect(text.split(/[.!?](?:\s|$)/).filter(Boolean).length).toBeLessThanOrEqual(5);
   });
 
   it('is judged once, and the same for everything that speaks about it', () => {

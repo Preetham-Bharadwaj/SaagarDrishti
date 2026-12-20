@@ -202,7 +202,7 @@ const READ: Readonly<Record<SourceId, Declared>> = {
     integration: 'automatic',
     attribution: 'Joint Typhoon Warning Center; relayed by the US National Weather Service',
     licence:
-      'Served by the US NWS as public-domain information. JTWC’s own site refused to be read automatically, so its terms could not be checked',
+      'Relayed by the US NWS. Search-engine copies of JTWC’s notice call its products public information that may be distributed or copied, with the 17 U.S.C. § 403 notice for third parties; JTWC’s own page refused to be read automatically, so this was not confirmed first-hand. Off in production unless JTWC_ENABLED=true',
     grants: [grant('cyclone_track', 120)],
     standsInFor: ['cyclone_track'],
     limits:

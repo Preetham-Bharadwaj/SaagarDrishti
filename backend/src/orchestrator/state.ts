@@ -92,6 +92,11 @@ export const GraphState = Annotation.Root({
   letGo: Annotation<string[]>({ reducer: (_c, n) => n, default: () => [] }),
   /** They pointed at a zone that was shown for another place. */
   zoneElsewhere: Annotation<boolean>({ reducer: (_c, n) => n, default: () => false }),
+  /**
+   * The question is about a whole sea, not a place: no position is used, the
+   * harbour is not asked for, and the stored place and trip are left alone.
+   */
+  seaWide: Annotation<boolean>({ reducer: (_c, n) => n, default: () => false }),
   shownZone: Annotation<ShownZone | null>({ reducer: (_c, n) => n, default: () => null }),
   clarification: Annotation<Clarification | null>({ reducer: (_c, n) => n, default: () => null }),
 

@@ -17,7 +17,7 @@ import { RiskBadge } from './RiskBadge';
 import { dayText } from '@/lib/tripContext';
 import { uiText, type UiKey } from '@/lib/i18n';
 import { downloadReport } from '@/lib/report';
-import { isVoiceOutputSupported, speakText, stopSpeaking } from '@/lib/speech';
+import { isVoiceOutputSupported, speakText, spokenAnswer, stopSpeaking } from '@/lib/speech';
 
 type Panel = 'details' | 'sources' | 'agents';
 
@@ -122,8 +122,13 @@ export function MessageBubble({
 
   // Which harbour and day an answer is for stays with it, so that an old one
   // cannot be read as being about the place or the day chosen since.
-  const place =
-    metadata?.assumedLocation?.split(',')[0] ?? metadata?.understanding?.place?.label ?? null;
+  // An answer about a whole sea names the sea, never the harbour picked earlier.
+  const region = metadata?.region;
+  const place = region
+    ? region.seas.length > 1
+      ? t('seaBoth')
+      : t(region.seas[0] === 'arabian_sea' ? 'seaArabian' : 'seaBay')
+    : (metadata?.assumedLocation?.split(',')[0] ?? metadata?.understanding?.place?.label ?? null);
   const from = (metadata?.trip?.window ?? metadata?.understanding?.timeWindow)?.fromIso;
   const day = from ? dayText(from, uiLocale) : null;
 
@@ -221,7 +226,9 @@ export function MessageBubble({
                 setSpeaking(true);
                 // Even an answer no model could translate opens with a
                 // summary in this language, and that is the part to hear.
-                speakText(message.content, metadata?.locale ?? 'en', () => setSpeaking(false));
+                speakText(spokenAnswer(message.content), metadata?.locale ?? 'en', () =>
+                  setSpeaking(false),
+                );
               }}
               className={`${iconButton} ${speaking ? 'bg-ocean-soft text-ocean' : ''}`}
             >

@@ -13,6 +13,7 @@ import type {
   OceanComparison,
   OceanSnapshot,
   PfzAdvisory,
+  SeaBasin,
   TideReading,
   TropicalOutlook,
   WeatherForecast,
@@ -103,6 +104,23 @@ export interface AssistantMetadata {
   /** The one judgement of the trip that every part of the screen reads. */
   trip?: TripAssessment | null;
   claims?: AnswerClaim[];
+  /**
+   * Set when the answer is about a whole sea, not a place: the map frames it, and
+   * the trip and zones stay put away. `outlook` is the IMD outlook it was read from.
+   */
+  region?: RegionAnswer | null;
+}
+
+export interface RegionAnswer {
+  seas: SeaBasin[];
+  frame: { south: number; west: number; north: number; east: number };
+  outlook: {
+    issuedAt: string;
+    /** The last hour IMD's table covers. */
+    coversUntil: string | null;
+    /** After this we stop using it (36 h from issue). */
+    usableUntil: string;
+  } | null;
 }
 
 /** One zone's place in SaagarDrishti's own ordering. INCOIS does not rank. */
@@ -149,6 +167,8 @@ export interface AgentFindings {
   outlook?: TropicalOutlook;
   /** The outlook's wind warning, when it names this coast. An IMD warning, not a clearance. */
   outlookWarning?: string;
+  /** The newest outlook that was read, when it was too old to use. Said, never used. */
+  outlookStale?: { issuedAt: string };
   pfz?: PfzAdvisory[];
   /** What could be learned from INCOIS. Set on every PFZ run, zones or none. */
   pfzAvailability?: PfzAvailability;

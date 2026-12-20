@@ -119,6 +119,7 @@ export type ProviderAvailability = 'available' | 'old_copy' | 'unavailable' | 'n
  * - `temporarily_unavailable`: it can be read, but not at the moment.
  * - `not_implemented`: nothing is read and nothing is linked.
  * - `not_checked`: nobody has asked it yet, so nothing is claimed.
+ * - `turned_off`: not asked here, by configuration (JTWC in production).
  */
 export const PROVIDER_STATUS_LABELS = {
   valid: 'Retrieved and valid',
@@ -129,6 +130,7 @@ export const PROVIDER_STATUS_LABELS = {
   temporarily_unavailable: 'Temporarily unavailable',
   not_implemented: 'Not implemented',
   not_checked: 'Not checked yet',
+  turned_off: 'Turned off on this server',
 } as const;
 export type ProviderStatus = keyof typeof PROVIDER_STATUS_LABELS;
 

@@ -1,4 +1,12 @@
-import type { GeoPoint, Position, WindCell, WindField } from '@saagardrishti/shared';
+import {
+  seaOfPoint,
+  type CycloneTrack,
+  type GeoPoint,
+  type Position,
+  type RegionAnswer,
+  type WindCell,
+  type WindField,
+} from '@saagardrishti/shared';
 
 /**
  * How much the map says at each zoom, and where there is room to say it.
@@ -199,6 +207,25 @@ export function windAt(field: WindField, column: number, row: number): WindVecto
     north += vector.north * weight;
   }
   return { east, north, speedKmh: Math.hypot(east, north) };
+}
+
+/**
+ * What a whole-sea answer shows: the sea's frame, and any storm over it that
+ * lies outside the frame. The user's own place is left out: a harbour on the
+ * other coast would pull the map off the sea that was asked about.
+ */
+export function regionPoints(
+  region: RegionAnswer,
+  storms: ReadonlyArray<CycloneTrack>,
+): Position[] {
+  const { south, west, north, east } = region.frame;
+  const centres = storms.flatMap(({ observed, forecast }) => {
+    const latest = observed.at(-1) ?? forecast[0];
+    return latest && region.seas.includes(seaOfPoint(latest.position))
+      ? [[latest.position.longitude, latest.position.latitude] as Position]
+      : [];
+  });
+  return [[west, south], [east, north], ...centres];
 }
 
 /** How many of the first zones a map of the results has to show. */

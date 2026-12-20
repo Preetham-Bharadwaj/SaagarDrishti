@@ -20,6 +20,25 @@ export function isVoiceOutputSupported(): boolean {
  * cost. A browser lacking a voice for that language falls back to whatever it
  * has; that is the browser's own degradation, not something this app hides.
  */
+/**
+ * What "Listen" reads: the answer and its safety lines. A block of English details
+ * (a paragraph that opens with a heading such as "Full details in English:") and
+ * any web address are for reading on screen, not for hearing.
+ */
+export function spokenAnswer(content: string): string {
+  return content
+    .split(/\n{2,}/)
+    .filter((paragraph) => !/:\s*$/.test(paragraph.split('\n')[0] ?? ''))
+    .map((paragraph) =>
+      paragraph
+        .replace(/https?:\/\/\S+/g, '')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 export function speakText(text: string, localeCode: string, onEnd?: () => void): void {
   if (!isVoiceOutputSupported()) {
     onEnd?.();
