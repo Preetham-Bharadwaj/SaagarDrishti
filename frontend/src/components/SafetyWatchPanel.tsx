@@ -26,7 +26,7 @@ import { isVoiceOutputSupported } from '@/lib/speech';
  * teal only while a recent position was checked against every critical source.
  */
 
-const STATE_TEXT: Readonly<Record<MonitoringState, UiKey>> = {
+export const STATE_TEXT: Readonly<Record<MonitoringState, UiKey>> = {
   stopped: 'watchOff',
   starting: 'watchStarting',
   active: 'watchActive',
@@ -262,7 +262,6 @@ export function SafetyWatchDetails({
     );
   }
 
-  const offShore = result !== null && result.location.setting !== 'land' && !manualLabel;
   const problem = state === 'location_unavailable' ? controls.locationProblem : null;
 
   return (
@@ -322,19 +321,6 @@ export function SafetyWatchDetails({
       ) : null}
       {manualLabel ? (
         <p className="mt-2 text-sm text-signal-amber">{t('watchManual', { name: manualLabel })}</p>
-      ) : null}
-
-      {result && result.alerts.length > 0 && offShore ? (
-        <button
-          type="button"
-          onClick={() => {
-            onClose();
-            controls.onReturnToShore();
-          }}
-          className={`${BUTTON} mt-3 min-h-12 w-full bg-signal-teal text-base text-abyss-950`}
-        >
-          ⚓ {t('qaReturnShore')}
-        </button>
       ) : null}
 
       {result && result.alerts.length > 0 ? (

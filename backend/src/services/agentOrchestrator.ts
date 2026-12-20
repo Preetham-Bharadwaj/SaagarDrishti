@@ -18,16 +18,24 @@ import {
   type SourceRef,
 } from '@saagardrishti/shared';
 
+import { officialPagesFor } from '../agents/conversation';
 import { claimsFor, collectEvidence, detailsFor } from '../agents/responseAgent';
 import { windowFor } from '../agents/types';
 import { env } from '../config/env';
 import { mergeSourceRefs } from '../datasources';
+import { asksAboutMissingZones } from '../llm/capabilities';
 import { detectLanguage, requestedLanguage } from '../llm/language';
 import { localText } from '../llm/localText';
 import { talk } from '../llm/talkText';
 import { planWithRules, type QueryPlan } from '../llm/planner';
 import { withResults } from '../orchestrator/executionPlan';
-import { getGraph, MAX_GRAPH_STEPS, type ProgressListener } from '../orchestrator/graph';
+import {
+  getGraph,
+  MAX_GRAPH_STEPS,
+  type ProgressListener,
+  type ReadingListener,
+  type FoundListener,
+} from '../orchestrator/graph';
 import type { GraphStateType } from '../orchestrator/state';
 import { logger } from '../utils/logger';
 import {
@@ -37,7 +45,6 @@ import {
   type ShownZone,
 } from './conversationContext';
 import { compareCrowding } from './zoneComparison';
-import { listZoneGeometries } from './zoneService';
 
 /**
  * The seam the chat layer talks to.
@@ -58,6 +65,10 @@ export interface OrchestratorInput {
   /** The last check of the user's own safety watch, if one is running. */
   monitoring?: MonitoringEvidence;
   onProgress?: ProgressListener;
+  onReading?: ReadingListener;
+  onFound?: FoundListener;
+  /** Aborted when the asker has gone: no further step is begun. */
+  signal?: AbortSignal;
 }
 
 export interface OrchestratorResult {
@@ -72,10 +83,10 @@ export interface Orchestrator {
 }
 
 /** Assembles the map payload from whatever the agents actually found. */
-export async function buildLayers(
+export function buildLayers(
   findings: Awaited<ReturnType<typeof getGraph>> extends never ? never : Record<string, unknown>,
   location: GeoPoint | null,
-): Promise<MapLayerPayload> {
+): MapLayerPayload {
   const typed = findings as {
     pfz?: MapLayerPayload['pfz'];
     alerts?: MapLayerPayload['alerts'];
@@ -86,24 +97,13 @@ export async function buildLayers(
     community?: AgentFindings['community'];
   };
 
-  let zones: MapLayerPayload['zones'] = [];
-  const zoneIds = new Set((typed.geofence?.checks ?? []).map((check) => check.zone.id));
-
-  if (zoneIds.size > 0) {
-    try {
-      const geometries = await listZoneGeometries();
-      zones = geometries
-        .filter((geometry) => zoneIds.has(geometry.id))
-        .map((geometry) => ({
-          id: geometry.id,
-          name: geometry.name,
-          kind: geometry.kind,
-          rings: geometry.rings,
-        }));
-    } catch (error) {
-      logger.debug({ err: error }, 'Could not attach zone outlines to the answer');
-    }
-  }
+  // Which areas are near, not their outlines: the map reads those once, and a
+  // hundred kilobytes of them travelled to and from the database with every answer.
+  const zones = (typed.geofence?.checks ?? []).map(({ zone: { id, name, kind } }) => ({
+    id,
+    name,
+    kind,
+  }));
 
   return {
     focus: location,
@@ -129,10 +129,17 @@ const LAYERS_FOR: Readonly<Partial<Record<Capability, readonly string[]>>> = {
   ANALYZE_SST: ['sst'],
   ANALYZE_CHLOROPHYLL: ['chlorophyll'],
   CHECK_WAVES: ['waves'],
+  CHECK_WEATHER: ['wind'],
   CHECK_BOUNDARY: ['zones'],
   FIND_ZONES_TO_AVOID: ['zones'],
   RETURN_TO_SHORE: ['features'],
 };
+
+const AREAS_TO_SHOW: ReadonlySet<string> = new Set([
+  'restricted_area',
+  'marine_protected_area',
+  'international_boundary',
+]);
 
 /**
  * What the map should do with this answer. Every id is one of this answer's
@@ -169,7 +176,9 @@ export function buildDirectives(
   if (layers.route) wanted.add('route');
   if (layers.cyclones.length > 0) wanted.add('cyclones');
   if (layers.alerts.length > 0) wanted.add('alerts');
-  if (layers.zones.length > 0) wanted.add('zones');
+  // Limit lines lie along the whole coast, so some are near every answer. Only
+  // an area to stay out of puts itself on the map; the rest wait to be asked for.
+  if (layers.zones.some(({ kind }) => AREAS_TO_SHOW.has(kind))) wanted.add('zones');
   if (layers.community) wanted.add('community');
 
   return {
@@ -223,6 +232,8 @@ export function nextContext(
     placeSource: QueryUnderstanding['place']['source'];
     placeLabel: string | null;
     client: ChatClientContext;
+    /** Where the phone said it was, whatever place the answer is for. */
+    device?: GeoPoint | null;
     findings: AgentFindings;
     selectedPfzId: string | null;
     evidenceIds: string[];
@@ -245,6 +256,10 @@ export function nextContext(
       // When the fix was taken, not when the question was asked.
       at: turn.placeSource === 'gps' ? (client.locatedAt ?? now) : now,
       accuracyM: turn.placeSource === 'gps' ? (client.accuracyM ?? null) : null,
+      device:
+        turn.placeSource === 'named' && turn.device
+          ? { point: turn.device, source: client.locationSource === 'manual' ? 'manual' : 'gps' }
+          : null,
     };
   }
 
@@ -256,6 +271,7 @@ export function nextContext(
   });
 
   const { route } = findings;
+  const from = turn.location && { point: turn.location, moving: turn.placeSource === 'gps' };
   const toZone = route !== undefined && route !== null && !plan.destinationHint && zones.length > 0;
   return {
     location,
@@ -269,11 +285,13 @@ export function nextContext(
     // "the first one" still means something after a question about waves.
     zones: zones.length > 0 ? zones.slice(0, 6) : previous.zones,
     selectedZoneId: zones.length > 0 ? turn.selectedPfzId : previous.selectedZoneId,
+    zonesFrom: zones.length > 0 ? from : previous.zonesFrom,
     route: route
       ? {
           // "fishing zone 2" is a number in this answer, not a place to look up.
           destinationName: toZone ? null : route.destinationName,
           zoneId: toZone ? turn.selectedPfzId : null,
+          from,
         }
       : previous.route,
     warningIds: (findings.alerts ?? []).slice(0, 10).map((alert) => alert.id),
@@ -327,10 +345,27 @@ function emergencyAnswer(input: OrchestratorInput): OrchestratorResult {
   };
 }
 
+/** How the app behaves is a fact about the app: nothing is fetched to say it. */
+function missingZonesAnswer(input: OrchestratorInput): OrchestratorResult {
+  const { locale } = detectLanguage(input.content, input.locale, input.client?.languageChosen);
+  const failed = failedAnswer(locale);
+  return {
+    content: localText(locale, 'ifZonesUnread'),
+    metadata: {
+      ...failed.metadata,
+      llm: { provider: 'rule-based', model: null },
+      partial: false,
+    },
+  };
+}
+
 export const graphOrchestrator: Orchestrator = {
   async handle(input: OrchestratorInput): Promise<OrchestratorResult> {
     if (soundsLikeEmergency(input.content)) {
       return emergencyAnswer(input);
+    }
+    if (asksAboutMissingZones(input.content)) {
+      return missingZonesAnswer(input);
     }
     const startedAt = Date.now();
     const conversation = input.conversation ?? emptyContext();
@@ -356,9 +391,18 @@ export const graphOrchestrator: Orchestrator = {
           ...(input.monitoring ? { findings: { monitoring: input.monitoring } } : {}),
           deadlineAt: startedAt + env.chat.deadlineMs,
         },
-        { recursionLimit: MAX_GRAPH_STEPS, configurable: { onProgress: input.onProgress } },
+        {
+          recursionLimit: MAX_GRAPH_STEPS,
+          configurable: {
+            onProgress: input.onProgress,
+            onReading: input.onReading,
+            onFound: input.onFound,
+          },
+          ...(input.signal ? { signal: input.signal } : {}),
+        },
       );
     } catch (error) {
+      if (input.signal?.aborted) throw error;
       // Nothing inside the graph should throw. If it does, say nothing was
       // found rather than lose the fisherman's question to a 500.
       logger.error({ err: error }, 'The agent graph failed');
@@ -376,7 +420,7 @@ export const graphOrchestrator: Orchestrator = {
     // position would read as the answer for the place they named.
     const effectiveLocation =
       result.clarification?.missing === 'location' ? null : (result.location ?? input.location);
-    const layers = await buildLayers(findings as Record<string, unknown>, effectiveLocation);
+    const layers = buildLayers(findings as Record<string, unknown>, effectiveLocation);
     const directives = buildDirectives(plan, findings, layers, result.shownZone);
     const sources = mergeSourceRefs(result.sources ?? []);
     const evidence = attachProvenance(
@@ -386,6 +430,8 @@ export const graphOrchestrator: Orchestrator = {
       effectiveLocation,
     );
     const [primary = 'GENERAL_MARINE_QUERY', ...secondary] = plan.capabilities;
+
+    const officialPages = officialPagesFor({ plan, question: input.content }, findings);
 
     const metadata: AssistantMetadata = {
       phase: 6,
@@ -416,7 +462,7 @@ export const graphOrchestrator: Orchestrator = {
           label: result.assumedPlace ?? client.harbourName ?? null,
         },
         zoneReference: plan.zoneReference,
-        inherited: [...new Set(result.inherited)],
+        inherited: [...new Set(result.inherited)].filter((item) => !result.letGo.includes(item)),
         understoodBy: plan.planner,
       },
       ...(result.clarification ? { clarification: result.clarification } : {}),
@@ -426,8 +472,10 @@ export const graphOrchestrator: Orchestrator = {
         modelCalls: result.modelCalls,
       },
       ...(result.safety ? { safety: result.safety } : {}),
+      ...(findings.officialBulletin ? { officialBulletin: findings.officialBulletin } : {}),
+      ...(result.clarification || officialPages.length === 0 ? {} : { officialPages }),
       // A clarifying question is no reason to move the map.
-      ...(result.clarification ? {} : { map: directives }),
+      ...(result.clarification ? {} : { map: directives, trip: findings.trip ?? null }),
       claims: result.brief ? claimsFor(result.brief, evidence) : [],
     };
 
@@ -460,6 +508,7 @@ export const graphOrchestrator: Orchestrator = {
               placeSource: result.placeSource,
               placeLabel: result.assumedPlace,
               client,
+              device: input.location,
               findings,
               selectedPfzId: directives.selectedPfzId,
               evidenceIds: evidence.map((item) => item.id),

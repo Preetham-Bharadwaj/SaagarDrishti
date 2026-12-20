@@ -76,6 +76,13 @@ A signed-out conversation belongs to the browser that started it, and a signed-i
 one to its account. Knowing a conversation's id gives no access to it. The two
 are never merged by guessing: signing in starts with the account's own chats.
 
+Zones and a route are remembered with the place they were worked out for. Once
+the place of a new question is known, whatever belongs to another harbour or
+coast is let go (`letGoOfOtherTrips`), the route open on the phone included. The
+messages stay as they are. Which zones are in question is then settled before any
+ranking: `seaReach.ts` asks PostGIS whether land lies in the straight line and,
+only where it does, whether there is a way around it within reach.
+
 ### Accounts
 
 Sign-in is by Google or by email and password; the API issues its own session
@@ -99,6 +106,49 @@ token either way. Supabase is the database only — its Auth is not used.
   "forgot password" answer the same either way; the email differs. "Not
   confirmed yet" is told only to someone who gave that sign-up's password.
 - Passwords: bcrypt, cost 12, at most 72 bytes.
+
+### The place talked about, and the place left from
+
+Four places are kept apart: the GPS fix, the harbour picked to leave from, the
+place a question names, and the place the conversation is about. A named place
+becomes the last of these and stays so for follow-ups ("there", "tomorrow", "what
+about the wind") in all ten languages. It never replaces the first two. It ends
+when another place is named, when the user's own is named or meant, when they pick
+another harbour or move, or with "Back to my place" on the screen.
+
+### Changing the language
+
+The language selector changes words only (`handleLocaleChange`, `page.tsx`): the same
+chat, trip, route, map and any question on its way are kept. It once made a new chat,
+and with it the place looked at, its zones and its bulletin link were lost. Each
+question carries its language (`SendMessageRequest.locale`), stored with the turn after
+the ownership check.
+
+### A question about a whole sea
+
+"What is the cyclone outlook for the Bay of Bengal?" with no position is not asked
+where the user is: the planner sets `plan.seaBasin`, the graph gives it to the weather
+agent alone, which reads only the storm lists and IMD's outlook, and `buildTalk` answers
+for that sea (`seaWideTalk`) with storms over the other sea left out. No harbour verdict.
+
+### What an answer waits for
+
+Each answer logs its queries, source calls, cache hits and model calls under
+"Question timing". Agents that do not need each other run together; the zones'
+own weather waits for the zones, and the route for both. On a cold cache the time
+left is mostly the forecast service; with a hosted database it is also the number
+of round trips, which is why reference tables are kept in memory for ten minutes,
+stored forecasts are read in one query and a finished turn is written in one.
+
+The number of bytes matters as much: the hosted database was measured sending
+about 10 KB a second. So a stored turn is not read back, provider copies are
+stored compressed, an alert's text and outline are sent once per version, and the
+route mask is sent as stretches of cells. The log (development only) gives the KB
+of each query and when each stage began.
+
+While the rest is read, the stream carries what is settled (`reading` and `found`
+events): place and day, waves and wind, zones, warnings. They are facts, shown as
+"not the full answer yet"; the decision comes only with the `result`.
 
 ## Places
 
@@ -244,6 +294,24 @@ layers to switch on, and where to look. Its ids are always this answer's own
 advisories. `POST /chat/messages` with `Accept: application/x-ndjson` streams
 each step as it starts, then the result.
 
+The map is drawn in three steps. `MapPanel` decides which layers are on, `lib/mapDetail.ts`
+decides from the zoom what is grouped and which labels have room (pure, tested without a
+map), and `components/map/*` draws. Drawing never changes the geometry used for distances,
+routes or safety checks. Sea conditions and wind (`GET /marine/field`, `GET /marine/wind`)
+are fetched only while their layer is on.
+
+### One trip, one judgement, one time
+
+`assessTrip` judges the trip once on the server and puts the result in
+`metadata.trip`. The phone adds only what it alone knows, the chosen zone and
+how its route was judged, and every badge, card, route and Details view reads
+that one object. If the official bulletin could not be read, no part of the
+screen may call a zone or a trip recommended.
+
+The same object carries the window. From it come the hour the sea layers are
+asked for (`at`) and the departure a route is planned for (`departAt`), so the
+map cannot show today while the answer is about tomorrow.
+
 ## Schema
 
 | Table                            | Purpose                                                                                                                                      |
@@ -299,6 +367,31 @@ it, has moved on 10 km, a new or worse warning arrives, or an hour passes. While
 the safety watch runs it fetches a new assessment (at most every 3 minutes) and
 offers it beside the old one. The last assessment is kept for 24 hours on the
 phone only, marked as saved. There is no offline routing.
+
+## Providers: who may answer for what
+
+`datasources/providers.ts` declares each provider's authority, terms, coverage and the
+capabilities it offers (types in shared `providers.ts`). `providerService.ts` combines
+that with how each source last did and reports, for a place and a time, who answers for
+each capability: a working provider that offers it, an official page to open, or nobody.
+
+Three rules keep a fallback honest:
+
+- A fallback counts only for what it lists in `standsInFor`. GDACS, JTWC and NASA
+  EONET list a cyclone's position, and nothing else.
+- Cyclone reports from all of them are merged into one list by `cycloneIntelligence.ts`
+  (pure): IMD first, each storm keeping who reported it and how far apart the reports
+  are. `findings.cycloneSource` says which list the answer stands on; `supplementary`
+  (JTWC or NASA only) can add a storm but never says there is none.
+- IMD's tropical outlook (`findings.outlook`) is about each sea, never a harbour. Its
+  coast warning (`outlookWarning`) raises the hazard reading for that coast.
+- `ProviderStatus` and `ProviderVerification` say how each provider stands. IMD's
+  account feeds are `samples_only` until one has answered.
+- `bulletinStanding.ts` decides whether IMD's coastal bulletin was read _for this coast
+  and this time_. Everything that can let a trip be put forward reads that one answer
+  (`findings.bulletinsRead`).
+- IMD's high-seas bulletin has its own type and finding (`highSeas`). It can raise the
+  hazard reading and nothing else.
 
 ## Fisherman UI: contracts the backend does not yet provide
 

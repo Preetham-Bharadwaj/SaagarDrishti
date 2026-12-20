@@ -10,8 +10,10 @@ vi.mock('../src/llm/client', async (importOriginal) => ({
 }));
 
 const { composeAnswer, detailsFor } = await import('../src/agents/responseAgent');
-const { asksAboutFishingTrip } = await import('../src/llm/capabilities');
+const { officialPagesFor } = await import('../src/agents/conversation');
+const { asksAboutFishingTrip, asksAboutPortWarnings } = await import('../src/llm/capabilities');
 const { planWithRules } = await import('../src/llm/planner');
+const { tripFrom } = await import('../src/services/tripAssessment');
 const { plainVerdict, talk } = await import('../src/llm/talkText');
 
 const today = new Date().toISOString().slice(0, 10);
@@ -57,8 +59,8 @@ const calm = (): AgentFindings =>
     pfz: [zone('z1', 13), zone('z2', 21)],
     pfzAvailability: { state: 'current', newestDate: today },
     zoneRanking: [
-      { id: 'z1', rank: 1, recommended: true },
-      { id: 'z2', rank: 2, recommended: false },
+      { id: 'z1', rank: 1, recommended: true, nearest: true, check: 'full' },
+      { id: 'z2', rank: 2, recommended: false, check: 'full' },
     ],
     community: {
       evidence: {
@@ -79,9 +81,14 @@ const calm = (): AgentFindings =>
       options: [
         {
           id: 'r1',
-          destination: { type: 'fishing_zone', name: 'fishing zone 1', straightLineKm: 13 },
+          destination: {
+            type: 'fishing_zone',
+            id: 'z1',
+            name: 'fishing zone 1',
+            straightLineKm: 13,
+          },
           strategy: 'shortest',
-          status: 'no_route_alerts',
+          status: 'candidate_for_comparison',
           reasons: [],
           limitations: [],
           warnings: [],
@@ -165,24 +172,34 @@ describe('"can I go fishing today?"', () => {
     const text = await ask(CAN_I_GO, findings);
     expect(text).toMatch(/^Yes, you can plan to go\.\n/);
     expect(text).toMatch(/fairly calm near Mangalore today/);
-    expect(text).toMatch(/No cyclone is reported/);
-    expect(text).toMatch(/zone 1 first\. It is the nearest, about 13 km to the west/);
-    expect(text).toMatch(/about 14 km by sea/);
+    expect(text).toMatch(
+      /closest fishing spot is zone 1, about 14 km by sea, around 1 hour 12 minutes each way/,
+    );
+    // Where, how far and how long are one sentence, said once.
+    expect(text.match(/by sea/g)).toHaveLength(1);
   });
 
   it('says once that the bulletin could not be read', async () => {
     const text = said(await ask(CAN_I_GO));
-    expect(text).toMatch(/^You can plan to go, but check with your harbour first\./);
+    expect(text).not.toMatch(/you can plan to go/i);
+    expect(text).toContain(talk('en', 'gapBulletin'));
     expect(text.match(/bulletin/g)).toHaveLength(1);
   });
 
-  it.each(LOCALES)('gives the yes from fixed text in %s', async (locale) => {
-    expect((await ask(CAN_I_GO, calm(), locale)).startsWith(talk(locale, 'yesAsk'))).toBe(true);
+  it.each(LOCALES)('gives the yes, and withholds it, from fixed text in %s', async (locale) => {
+    const read = calm();
+    read.bulletinsRead = true;
+    expect((await ask(CAN_I_GO, read, locale)).startsWith(talk(locale, 'yes'))).toBe(true);
+    const unread = await ask(CAN_I_GO, calm(), locale);
+    expect(unread).not.toContain(talk(locale, 'yes'));
+    expect(unread).toContain(talk(locale, 'gapBulletin'));
   });
 
   it('says yes only when everything was read and nothing is in force', async () => {
     const without: Array<(findings: AgentFindings) => void> = [
+      (f) => (f.bulletinsRead = false),
       (f) => delete f.cyclones,
+      (f) => (f.routeAssessment!.options[0]!.status = 'insufficient_evidence'),
       (f) => (f.alertFeed = { status: 'stale', checkedAt: null } as never),
       (f) => delete f.marine,
       (f) => (f.risk!.incomplete = true),
@@ -199,6 +216,7 @@ describe('"can I go fishing today?"', () => {
     ];
     for (const change of without) {
       const findings = calm();
+      findings.bulletinsRead = true;
       change(findings);
       expect(await ask(CAN_I_GO, findings)).not.toMatch(/Yes|You can plan|looks good/);
     }
@@ -206,12 +224,16 @@ describe('"can I go fishing today?"', () => {
 
   it('says "but be careful" when only wind or waves speak against it', async () => {
     const findings = calm();
+    findings.bulletinsRead = true;
     findings.risk!.level = 'moderate';
     findings.risk!.factors = [
       { id: 'wind_speed', level: 'moderate', label: 'Wind speed', observed: '36 km/h peak' },
     ] as never;
     expect(await ask(CAN_I_GO, findings)).toMatch(/^You can plan to go, but be careful\./);
-    expect(await ask('Is it safe to go fishing today?', findings)).toMatch(/^Be careful\./);
+    expect(await ask('Is it safe to go fishing today?', findings)).toMatch(/^Take extra care/);
+    // With the bulletin unread nobody is told that they can go.
+    findings.bulletinsRead = false;
+    expect(await ask(CAN_I_GO, findings)).toMatch(/^Take extra care/);
   });
 
   it('never answers "is it safe" with yes', async () => {
@@ -270,6 +292,103 @@ describe('what was not read', () => {
   });
 });
 
+describe('a warning list asked about by name', () => {
+  const BOTH = 'Can I go fishing tomorrow? Are there any cyclone or port warnings?';
+  const backup = (): AgentFindings => ({ ...calm(), cycloneSource: 'gdacs-cyclone' });
+
+  it.each(LOCALES)('gets its own answer when it was not read, in %s', async (locale) => {
+    const text = await ask(BOTH, { ...backup(), portWarningsRead: false }, locale);
+    for (const key of ['portUnread', 'cycloneNotOfficial'] as const) {
+      expect(text.split(talk(locale, key)), key).toHaveLength(2);
+      if (locale !== 'en') expect(talk(locale, key)).not.toBe(talk('en', key));
+    }
+    expect(text).toContain('GDACS');
+    expect(text).not.toContain(talk(locale, 'cycloneUnread'));
+  });
+
+  it('keeps every list apart, and turns none of them into an all-clear', async () => {
+    const text = said(await ask(BOTH, { ...backup(), portWarningsRead: false }));
+    expect(text).toContain("I couldn't check official port warnings.");
+    expect(text).toContain("I couldn't check IMD's official cyclone warnings.");
+    expect(text).toContain('in the NDMA list');
+    expect(text).toContain("couldn't read the latest official marine bulletin");
+    expect(text).not.toMatch(/No cyclone is reported|you can plan|all clear|lightning/i);
+  });
+
+  it('says that the position of a storm comes from a backup', async () => {
+    const findings = backup();
+    findings.cyclones = [
+      { id: 'c', name: 'TEST', nearestDistanceKm: 400, observed: [], forecast: [] },
+    ] as never;
+    const text = await ask('Is there a cyclone near here?', findings);
+    expect(text).toContain('A cyclone is active');
+    expect(text).toContain(talk('en', 'cycloneBackupFrom'));
+    expect(text).not.toContain('shows no cyclone');
+  });
+
+  it('speaks of IMD’s own lists only when they were read', async () => {
+    const findings = { ...calm(), bulletinsRead: true, cycloneSource: 'imd-cyclone' as const };
+    const read = await ask(BOTH, { ...findings, portWarningsRead: true });
+    expect(read).toContain(talk('en', 'portNone'));
+    expect(read).toContain(talk('en', 'coastalNone'));
+    expect(read).not.toMatch(/GDACS|couldn't/);
+    const port = { kind: 'port', warning: 'Signal No. 3', area: 'Mangalore', issuedBy: 'IMD' };
+    const warned = await ask(BOTH, {
+      ...findings,
+      portWarningsRead: true,
+      bulletins: [port] as never,
+    });
+    expect(warned).toContain('Signal No. 3');
+    expect(warned).not.toContain(talk('en', 'portNone'));
+  });
+
+  it('never lets an open-sea bulletin answer for the coast', async () => {
+    const findings = calm();
+    findings.highSeas = { stormWarning: null, area: null } as never;
+    findings.portWarningsRead = false;
+    const text = await ask('Any high seas or port warnings?', findings);
+    expect(text).toContain(talk('en', 'openSeaNone'));
+    expect(text).toContain('does not cover the coast');
+    expect(text).toContain(talk('en', 'portUnread'));
+    expect(text).toContain(talk('en', 'bulletin'));
+    delete findings.highSeas;
+    expect(await ask('Any high seas warnings?', findings)).toContain(talk('en', 'openSeaUnread'));
+  });
+
+  it('does not bring up ports or the open sea unasked', async () => {
+    const findings = backup();
+    for (const question of [
+      'Can I go fishing tomorrow from Chennai Port? Any cyclone?',
+      'How are the waves near Cochin Port?',
+      'Any official warnings here?',
+    ]) {
+      expect(await ask(question, findings)).not.toMatch(/port warnings|open-sea/);
+    }
+  });
+
+  it.each([
+    ['hi', 'बंदरगाह की कोई चेतावनी है?'],
+    ['kn', 'ಬಂದರು ಎಚ್ಚರಿಕೆ ಇದೆಯೇ?'],
+    ['ta', 'துறைமுக எச்சரிக்கை உள்ளதா?'],
+    ['ml', 'തുറമുഖ മുന്നറിയിപ്പ് ഉണ്ടോ?'],
+    ['te', 'ఓడరేవు హెచ్చరిక ఉందా?'],
+    ['bn', 'বন্দরে কোনো সতর্কতা আছে?'],
+  ])('understands it in %s', async (locale, question) => {
+    expect(asksAboutPortWarnings(question)).toBe(true);
+    expect(await ask(question, calm(), locale)).toContain(talk(locale, 'portUnread'));
+  });
+
+  it('gives the official page for each, and only for what was not read', () => {
+    const pages = (question: string, findings: AgentFindings) =>
+      officialPagesFor({ plan: planWithRules(question), question }, findings);
+    expect(pages(BOTH, backup())).toEqual(['cyclones', 'portWarnings']);
+    expect(
+      pages(BOTH, { ...calm(), cycloneSource: 'imd-cyclone', portWarningsRead: true }),
+    ).toEqual([]);
+    expect(pages('Where can I find fish?', backup())).toEqual([]);
+  });
+});
+
 describe('fishing zones', () => {
   it('names no zone whose date has passed, and marks nothing', async () => {
     const findings = calm();
@@ -287,9 +406,62 @@ describe('fishing zones', () => {
       const findings = calm();
       for (const entry of findings.pfz!) Object.assign(entry, change);
       const text = await ask(CAN_I_GO, findings);
-      expect(text).toContain(talk('en', 'zonesNoPick'));
+      expect(text).toContain(talk('en', 'spotsNoPick'));
       expect(text).not.toContain('13 km');
     }
+  });
+});
+
+describe('whether to go comes before where', () => {
+  const MIXED =
+    'Can I go fishing today from Mangalore? Show me the closest fishing zone and route.';
+  /** The sentences of `keys`, in the order they were said. */
+  const order = (text: string, ...parts: string[]) => parts.map((part) => text.indexOf(part));
+
+  it.each(LOCALES)('in %s', async (locale) => {
+    const findings = calm();
+    const text = await ask(MIXED, findings, locale);
+    const gap = talk(locale, 'gapBulletin');
+    const [distance = -1, bulletin = -1] = order(text, '14 km', gap);
+    expect(distance).toBeGreaterThan(0);
+    expect(bulletin).toBeGreaterThan(distance);
+    // Nothing unread is worded as a go-ahead, and the gap is said once.
+    expect(text).not.toContain(talk(locale, 'yes'));
+    expect(text).not.toContain(talk(locale, 'bulletin'));
+    expect(text.split(gap)).toHaveLength(2);
+    // Short: the standing safety note aside.
+    if (locale === 'en') expect(text.split('⚠')[0]?.split(/\s+/).length).toBeLessThan(80);
+  });
+
+  it('sends nobody out who is told to stay ashore', async () => {
+    const findings = calm();
+    findings.risk = { ...findings.risk!, level: 'severe' };
+    const text = await ask(MIXED, findings, 'en');
+    expect(text).toMatch(/^Do not go/);
+    expect(text).not.toMatch(/by sea|fishing spot/);
+  });
+});
+
+describe('with no forecast at all', () => {
+  it.each(LOCALES)('says so once and suggests nothing, in %s', async (locale) => {
+    const findings = calm();
+    findings.risk = { ...findings.risk!, level: 'unknown', incomplete: true };
+    delete findings.marine;
+    delete findings.weather;
+    for (const entry of findings.pfz!) Object.assign(entry, { conditions: undefined });
+    const text = await ask(CAN_I_GO, findings, locale);
+    expect(text).toContain(talk(locale, 'unknown'));
+    expect(text).toContain(talk(locale, 'spotsNoPick'));
+    expect(text).not.toContain(talk(locale, 'yes'));
+    expect(text).not.toContain('13 km');
+    if (locale === 'en') expect(text.match(/couldn't read the (sea )?forecast/g)).toHaveLength(1);
+  });
+});
+
+describe('lightning', () => {
+  it.each(LOCALES)('is a forecast, never a sighting, in %s', async (locale) => {
+    const text = await ask('Is there any lightning near me?', calm(), locale);
+    expect(text).toContain(talk(locale, 'lightningNotLive'));
   });
 });
 
@@ -425,40 +597,14 @@ describe('a far trip with the harbour forecast unread', () => {
     expect(text.match(/couldn't read the sea forecast/g)).toHaveLength(1);
   });
 
-  it('names the nearest zone as the nearest, and gives the whole trip time', async () => {
+  it('says how far the nearest is, and leaves the hours to the card', async () => {
     const text = said(await ask(CAN_I_GO, far()));
-    expect(text).toMatch(/zone 1 first\. It is the nearest, about 102 km/);
-    expect(text).toMatch(
-      /about 6\.8 hours each way at 15 km\/h, so around 14 hours there and back/,
-    );
-    expect(text).toMatch(/boat's usual speed/);
+    expect(text).toMatch(/3 fishing spots, but the nearest is 102 km away\./);
     expect(text).not.toMatch(/quiet|busy|crowd/i);
   });
 
-  it('uses the boat speed it was given, and stops asking for it', async () => {
-    const findings = far();
-    const context = {
-      question: CAN_I_GO,
-      locale: 'en',
-      location: here,
-      assumedPlace: 'Mangalore, Karnataka',
-      placeIsNamed: true,
-      history: [],
-      client: { speedKmh: 20 },
-      plan: {
-        ...planWithRules(CAN_I_GO),
-        fishingTrip: 'go',
-        agents: ['pfz_agent', 'gis_risk_agent'],
-      },
-      findings,
-    } as unknown as AgentContext;
-    const { text } = await composeAnswer(context, findings);
-    expect(text).toMatch(/at 20 km\/h, so around 10 hours/);
-    expect(text).not.toMatch(/usual speed/);
-  });
-
-  it('says the hours once when a route to the zone is drawn, from the sea distance', async () => {
-    const findings = {
+  const routed = (): AgentFindings =>
+    ({
       ...far(),
       routeAssessment: {
         selectedId: 'r1',
@@ -469,9 +615,14 @@ describe('a far trip with the harbour forecast unread', () => {
         options: [
           {
             id: 'r1',
-            destination: { type: 'fishing_zone', name: 'fishing zone 1', straightLineKm: 102 },
+            destination: {
+              type: 'fishing_zone',
+              id: 'z1',
+              name: 'fishing zone 1',
+              straightLineKm: 102,
+            },
             strategy: 'shortest',
-            status: 'no_route_alerts',
+            status: 'candidate_for_comparison',
             reasons: [],
             limitations: [],
             warnings: [],
@@ -480,14 +631,46 @@ describe('a far trip with the harbour forecast unread', () => {
           },
         ],
       },
-    } as unknown as AgentFindings;
+    }) as unknown as AgentFindings;
+
+  it('gives no hours and no fuel from a distance in a straight line', async () => {
+    const text = said(await ask('Show me the fishing zones near Mangalore', far()));
+    expect(text).toMatch(/zone 1, about 102 km/);
+    expect(text).not.toMatch(/each way|there and back|fuel|hours?\b/);
+  });
+
+  const ZONES_AND_ROUTE = 'Compare the fishing zones near Mangalore and show me the route';
+  it('gives the whole trip and the fuel once there is a checked way by sea', async () => {
+    const text = said(await ask(ZONES_AND_ROUTE, routed()));
+    expect(text).toMatch(/8 hours each way at 15 km\/h, so around 16 hours there and back.*fuel/);
+  });
+
+  it('uses the boat speed it was given', async () => {
+    const findings = routed();
+    const context = {
+      question: ZONES_AND_ROUTE,
+      locale: 'en',
+      location: here,
+      assumedPlace: 'Mangalore, Karnataka',
+      placeIsNamed: true,
+      history: [],
+      client: { speedKmh: 20 },
+      plan: {
+        ...planWithRules(ZONES_AND_ROUTE),
+        agents: ['pfz_agent', 'gis_risk_agent', 'route_agent'],
+      },
+      findings,
+    } as unknown as AgentContext;
+    const { text } = await composeAnswer(context, findings);
+    expect(text).toMatch(/6 hours each way/);
+  });
+
+  it('says the hours once when a route to the zone is drawn, from the sea distance', async () => {
+    const findings = routed();
     const text = said(await ask(CAN_I_GO, findings));
-    expect(text).not.toMatch(/The way there is about/);
-    expect(text.match(/hours each way/g)).toHaveLength(1);
-    // 120 km by sea at 15 km/h: 8 hours out, 16 there and back.
-    expect(text).toMatch(
-      /about 8\.0 hours each way at 15 km\/h, so around 16 hours there and back/,
-    );
+    // 120 km by sea at 15 km/h, not the 102 of a straight line.
+    expect(text).toMatch(/zone 1, about 120 km by sea, around 8 hours each way\./);
+    expect(text.match(/hours?/g)).toHaveLength(1);
   });
 
   it('says a partly checked zone had its waves read, not that it is unknown', async () => {
@@ -497,5 +680,62 @@ describe('a far trip with the harbour forecast unread', () => {
       expect(talk(locale, 'zonePartial', { n: 3 })).toMatch(/3/);
       expect(talk(locale, 'roundTrip', { h: 7.5, r: 15, s: 15 })).toMatch(/15/);
     }
+  });
+});
+
+describe('a trip that could not be verified', () => {
+  /** The Chennai case of the review: a far zone, the bulletin unread, the route not covered. */
+  const chennai = (): AgentFindings => {
+    const findings = calm();
+    findings.risk!.level = 'moderate';
+    findings.risk!.factors = [
+      { id: 'wind_speed', level: 'moderate', label: 'Wind speed', observed: '41 km/h peak' },
+    ] as never;
+    findings.weather = {
+      hours: [{ time: new Date(Date.now() + 3_600_000).toISOString(), windSpeedKmh: 16 }],
+      summary: { maxWindSpeedKmh: 16, maxWindGustKmh: 41, minVisibilityM: 20_000 },
+    } as never;
+    findings.pfz = [zone('z1', 102), zone('z2', 137), zone('z3', 157)] as never;
+    findings.zoneRanking = [
+      { id: 'z1', rank: 1, recommended: true, nearest: true, check: 'full' },
+      { id: 'z2', rank: 2, recommended: false, check: 'full' },
+      { id: 'z3', rank: 3, recommended: false, check: 'full' },
+    ];
+    const [option] = findings.routeAssessment!.options;
+    Object.assign(option!, { status: 'insufficient_evidence', plan: null });
+    findings.routeAssessment!.selectedId = null;
+    return findings;
+  };
+
+  it('is said in a few sentences, with no go-ahead and nothing suggested', async () => {
+    const text = said(await ask(CAN_I_GO, chennai()));
+    expect(text).toMatch(/^Take extra care today near Mangalore\./);
+    expect(text).toMatch(/Winds may become stronger around/);
+    expect(text).toMatch(/3 fishing spots, but the nearest is 102 km away/);
+    expect(text).toContain(talk('en', 'gapBoth'));
+    expect(text).not.toMatch(/you can|I would look at|first\.|on your map/i);
+    expect(text.split(/[.!?](?:\s|$)/).filter(Boolean).length).toBeLessThanOrEqual(4);
+  });
+
+  it('is judged once, and the same for everything that speaks about it', () => {
+    const plan = { ...planWithRules(CAN_I_GO), fishingTrip: 'go' as const };
+    expect(tripFrom(plan, chennai())).toMatchObject({
+      verdict: 'not_verified',
+      gaps: ['bulletin', 'route'],
+      zone: { id: 'z1', rank: 1, nearest: true },
+      advisory: 'current',
+      route: 'insufficient_evidence',
+      sea: 'moderate',
+    });
+  });
+
+  it('does not mistake a route nobody has looked at for a checked one', () => {
+    const findings = calm();
+    findings.bulletinsRead = true;
+    delete findings.routeAssessment;
+    const plan = { ...planWithRules(CAN_I_GO), fishingTrip: 'go' as const };
+    const trip = tripFrom(plan, findings);
+    expect(trip?.route).toBe('not_checked');
+    expect(trip?.verdict).toBe('not_verified');
   });
 });

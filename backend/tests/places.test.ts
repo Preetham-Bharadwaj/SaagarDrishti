@@ -156,6 +156,9 @@ describe('a question that names no place', () => {
     'What is the weather in the morning at sea?',
     'Any boats around zone 2?',
     'Is there a cyclone in the Arabian Sea?',
+    // "Bengal" here is a sea, not West Bengal.
+    'What is the cyclone outlook for the Bay of Bengal?',
+    'बंगाल की खाड़ी में कम दबाव है क्या?',
     'Find the nearest Potential Fishing Zones from my location.',
     'Show official warnings from INCOIS for Friday',
     'Why is zone 1 recommended?',

@@ -1,6 +1,7 @@
 import type { ConversationTurn } from '@saagardrishti/shared';
 
 import { logger } from '../utils/logger';
+import { noteTiming } from '../utils/turnTiming';
 import { providerChain, resetProviders, type LlmProviderName } from './providers';
 
 /** How many prior turns to show the model — enough for "what about tomorrow?"
@@ -161,6 +162,7 @@ export async function generateText(
     const timeoutMs = options.timeoutMs ?? provider.timeoutMs;
 
     const attempt = async (): Promise<LlmResult<GeneratedText>> => {
+      const askedAt = Date.now();
       try {
         const response = await withTimeout(
           provider.client.invoke(messages),
@@ -182,6 +184,8 @@ export async function generateText(
         };
       } catch (error) {
         return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+      } finally {
+        noteTiming('model', provider.name, 'ok', askedAt);
       }
     };
 

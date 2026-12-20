@@ -9,7 +9,7 @@ import type {
 } from '@saagardrishti/shared';
 import { ZONE_PROXIMITY_WARNING_KM } from '@saagardrishti/shared';
 
-import { query } from '../db/pool';
+import { referenceQuery } from '../db/referenceQuery';
 import { roundTo } from '../utils/geo';
 
 export interface ZoneRow {
@@ -95,7 +95,7 @@ export function warningFor(row: ZoneRow, inTerritorialWaters = false): string | 
  * radius of it, so a boat is warned before it crosses rather than after.
  */
 export async function checkGeofence(location: GeoPoint, radiusKm = 60): Promise<GeofenceReport> {
-  const { rows } = await query<ZoneRow>(
+  const { rows } = await referenceQuery<ZoneRow>(
     `WITH origin AS (
        SELECT ST_SetSRID(ST_MakePoint($1::double precision, $2::double precision), 4326)::geography AS g
      )
@@ -151,7 +151,7 @@ const derivedFrom = (kind: ZoneKind): string =>
 
 /** Whether the data holds any real international boundary to be near to. */
 export async function hasInternationalBoundary(): Promise<boolean> {
-  const { rows } = await query<{ loaded: boolean }>(
+  const { rows } = await referenceQuery<{ loaded: boolean }>(
     `SELECT EXISTS (
        SELECT 1 FROM maritime_zones WHERE kind = 'international_boundary' AND official
      ) AS loaded`,
@@ -183,7 +183,7 @@ export interface ZoneSurvey {
  * watch has to compare one check with the next, so it needs the measurements.
  */
 export async function surveyZones(location: GeoPoint, radiusKm = 60): Promise<ZoneSurvey> {
-  const { rows } = await query<{
+  const { rows } = await referenceQuery<{
     id: string;
     name: string;
     kind: ZoneKind;
@@ -220,7 +220,7 @@ export async function surveyZones(location: GeoPoint, radiusKm = 60): Promise<Zo
       LIMIT 25`,
     [location.longitude, location.latitude, radiusKm * 1000],
   );
-  const { rows: facts } = await query<{ on_land: boolean; boundary_loaded: boolean }>(
+  const { rows: facts } = await referenceQuery<{ on_land: boolean; boundary_loaded: boolean }>(
     `SELECT EXISTS (
               SELECT 1 FROM land_areas
                WHERE ST_Covers(geom, ST_SetSRID(ST_MakePoint($1::double precision, $2::double precision), 4326)::geography)
@@ -272,7 +272,7 @@ export async function restrictedAreasCrossed(
   if (path.length < 2) {
     return [];
   }
-  const { rows } = await query<{ name: string }>(
+  const { rows } = await referenceQuery<{ name: string }>(
     `SELECT DISTINCT z.name
        FROM maritime_zones z
       WHERE z.kind IN ('restricted_area', 'marine_protected_area')
@@ -307,7 +307,7 @@ export async function listZoneGeometries(
     filter = `WHERE kind = ANY($${params.length}::text[])`;
   }
 
-  const { rows } = await query<{
+  const { rows } = await referenceQuery<{
     id: string;
     name: string;
     kind: string;
@@ -318,7 +318,7 @@ export async function listZoneGeometries(
             name,
             kind,
             official,
-            ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom::geometry, $1::double precision)) AS geojson
+            ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom::geometry, $1::double precision), 5) AS geojson
        FROM maritime_zones
        ${filter}
       ORDER BY kind, name`,
@@ -345,7 +345,7 @@ export async function listZoneGeometries(
 }
 
 export async function countZones(): Promise<number> {
-  const { rows } = await query<{ count: string }>(
+  const { rows } = await referenceQuery<{ count: string }>(
     'SELECT count(*)::text AS count FROM maritime_zones',
   );
   return Number(rows[0]?.count ?? 0);

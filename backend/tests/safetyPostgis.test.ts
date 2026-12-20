@@ -1,3 +1,4 @@
+import type { PfzAdvisory } from '@saagardrishti/shared';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -17,6 +18,8 @@ vi.mock('../src/db/pool', async (importOriginal) => ({
 const { hasInternationalBoundary, restrictedAreasCrossed, surveyZones } =
   await import('../src/services/zoneService');
 const { tracePath, placeFacts } = await import('../src/services/routeNetwork');
+
+const { withSeaDistance } = await import('../src/services/seaReach');
 
 const url = process.env.TEST_DATABASE_URL;
 // Asked for but unreachable is a failure, not a skip.
@@ -97,6 +100,40 @@ describe.skipIf(client === null)('on PostGIS', () => {
     ];
     expect(await restrictedAreasCrossed(through)).toContain('TEST restricted square');
     expect(await restrictedAreasCrossed(past)).not.toContain('TEST restricted square');
+  });
+
+  it('tells a zone in open water from one behind land, on the real coastline', async () => {
+    const zoneAt = (id: string, latitude: number, longitude: number): PfzAdvisory => ({
+      id,
+      advisoryDate: new Date().toISOString().slice(0, 10),
+      lines: [],
+      nearestPoint: { latitude, longitude },
+      distanceKm: 100,
+      bearingDeg: null,
+      description: null,
+      geofenceWarning: null,
+    });
+    const from = async (latitude: number, longitude: number, zones: PfzAdvisory[]) =>
+      new Map(
+        (await withSeaDistance({ latitude, longitude }, zones, { from: new Date() }, 200)).map(
+          ({ id, seaDistanceKm }) => [id, seaDistanceKm],
+        ),
+      );
+    const chennai = await from(13.1, 80.3, [
+      zoneAt('off Chennai', 13.3, 80.6),
+      zoneAt('off Mangaluru', 12.9, 74.4),
+    ]);
+    expect(chennai.get('off Chennai')).toBeUndefined();
+    expect(chennai.get('off Mangaluru')).toBeNull();
+    // Around the end of an island, further than it looks.
+    const andaman = await from(11.67, 92.78, [
+      zoneAt('east', 11.7, 93.1),
+      zoneAt('west', 11.7, 92.4),
+    ]);
+    expect(andaman.get('east')).toBeUndefined();
+    expect(andaman.get('west')).not.toBeUndefined();
+    const west = andaman.get('west');
+    if (west !== null) expect(west).toBeGreaterThan(50);
   });
 
   it('plans around the area, and still lets a boat inside it leave', async () => {

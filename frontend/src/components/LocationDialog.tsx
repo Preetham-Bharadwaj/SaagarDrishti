@@ -1,7 +1,7 @@
 'use client';
 
 import type { CoastalFeature } from '@saagardrishti/shared';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Dialog } from './CommunityControls';
 import {
@@ -50,7 +50,7 @@ export function placeLabel(
     .sort((a, b) => (a.properties.distanceKm ?? 0) - (b.properties.distanceKm ?? 0))[0];
   return near
     ? { long: t('locNearHarbour', { name: near.properties.name }), short: near.properties.name }
-    : both(t('locYourLocation'));
+    : { long: t('locYourLocation'), short: t('myLocation') };
 }
 
 interface LocationDialogProps {
@@ -92,6 +92,14 @@ export function LocationDialog({
 }: LocationDialogProps) {
   const t = uiText(locale);
   const [query, setQuery] = useState('');
+  // Closes once the position is there. While it is looked for, or when it was
+  // refused, it stays: the reason and the list of harbours are in it.
+  const asked = useRef(false);
+  const before = useRef(status);
+  useEffect(() => {
+    if (asked.current && before.current === 'locating' && status === 'granted') onClose();
+    before.current = status;
+  }, [status, onClose]);
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
     return harbours
@@ -117,8 +125,8 @@ export function LocationDialog({
           <button
             type="button"
             onClick={() => {
+              asked.current = true;
               onUseGps();
-              onClose();
             }}
             disabled={status === 'locating'}
             className="flex min-h-12 w-full items-center gap-3 rounded-xl bg-ocean px-4 text-left text-base font-semibold text-white hover:bg-ocean-dark disabled:opacity-70"
@@ -127,9 +135,16 @@ export function LocationDialog({
             {status === 'locating' ? t('locating') : t('locUseGps')}
           </button>
         ) : null}
-        <p className="text-sm text-muted">
-          {problem ? t(LOCATION_PROBLEM_TEXT[problem]) : t('locGpsNote')}
-        </p>
+        {problem ? (
+          <p
+            role="alert"
+            className="rounded-xl bg-caution-soft px-3 py-2.5 text-sm font-medium text-caution-ink"
+          >
+            {t(LOCATION_PROBLEM_TEXT[problem])}
+          </p>
+        ) : (
+          <p className="text-sm text-muted">{t('locGpsNote')}</p>
+        )}
 
         {located ? (
           <fieldset className="space-y-2">

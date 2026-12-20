@@ -45,7 +45,9 @@ function officialWarningStatus(input: SafetyInput): SafetyReport['officialWarnin
   const read = (id: string): boolean =>
     input.sources.some((source) => source.id === id && source.status === 'live');
   const alerts = input.findings.alertFeed?.status === 'checked';
-  const bulletins = read('imd-marine-bulletin');
+  // The coast's own bulletin, in force for the trip: not a sea-area one, not the
+  // open-sea forecast, and not one that was read for another coast.
+  const bulletins = read('imd-marine-bulletin') && input.findings.bulletinsRead === true;
   if (alerts && bulletins) return 'checked';
   const some = input.findings.alertFeed?.status === 'partial';
   return alerts || bulletins || some ? 'partial' : 'unavailable';
@@ -85,7 +87,7 @@ export function validateSafety(input: SafetyInput): SafetyReport {
         findings.alertFeed?.status === 'partial'
           ? 'Only part of the official warnings could be read. One that is not shown here may be in force.'
           : findings.alertFeed?.status === 'checked'
-            ? 'IMD sea bulletins could not be read. Only the NDMA SACHET alert feed was checked for warnings.'
+            ? 'The IMD coastal bulletin for this coast and time could not be read. Only the NDMA SACHET alert feed was checked for warnings.'
             : 'The NDMA SACHET alert feed could not be read. Only IMD sea bulletins were checked for warnings.',
       );
     }
@@ -100,7 +102,8 @@ export function validateSafety(input: SafetyInput): SafetyReport {
 
   const inForce =
     (findings.alerts ?? []).length +
-    (findings.bulletins ?? []).filter((bulletin) => bulletin.warning?.trim()).length;
+    (findings.bulletins ?? []).filter((bulletin) => bulletin.warning?.trim()).length +
+    (findings.highSeas?.stormWarning ? 1 : 0);
   if (inForce > 0) {
     add(
       'official_warning_in_force',

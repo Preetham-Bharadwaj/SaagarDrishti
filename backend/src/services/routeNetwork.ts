@@ -11,7 +11,7 @@ import {
   type Grid,
   type Link,
 } from './routeGraph';
-import { query } from '../db/pool';
+import { referenceQuery } from '../db/referenceQuery';
 import { haversineKm, roundTo } from '../utils/geo';
 
 /**
@@ -79,7 +79,14 @@ export function clearRouteMasks(): void {
 
 async function loadMask(grid: Grid): Promise<Mask> {
   const [{ rows: cells }, { rows: zones }] = await Promise.all([
-    query<{ r: number; c: number; land: boolean; zones: string[]; outside: boolean }>(
+    referenceQuery<{
+      r: number;
+      from: number;
+      to: number;
+      land: boolean;
+      zones: string[];
+      outside: boolean;
+    }>(
       `WITH g AS (
          SELECT r, c, ${POINT('$1::double precision + c * $3::double precision', '$2::double precision + r * $4::double precision')} AS pt
            FROM generate_series(0, $5::int - 1) AS r, generate_series(0, $6::int - 1) AS c
@@ -110,7 +117,12 @@ async function loadMask(grid: Grid): Promise<Mask> {
                 NOT EXISTS (SELECT 1 FROM waters WHERE ST_Intersects(waters.piece, g.pt)) AS outside
            FROM g
        )
-       SELECT * FROM marked WHERE land OR outside OR cardinality(zones) > 0`,
+       -- Sent as stretches of alike cells: thousands of single ones are over a
+       -- hundred kilobytes, ten seconds of a slow line.
+       SELECT r, min(c) AS "from", max(c) AS "to", land, outside, zones
+         FROM (SELECT *, c - row_number() OVER (PARTITION BY r, land, outside, zones ORDER BY c) AS run
+                 FROM marked WHERE land OR outside OR cardinality(zones) > 0) AS alike
+        GROUP BY r, land, outside, zones, run`,
       [
         grid.minLon,
         grid.minLat,
@@ -125,7 +137,7 @@ async function loadMask(grid: Grid): Promise<Mask> {
         LAND_BOX_MARGIN_DEG,
       ],
     ),
-    query<Omit<RouteZone, 'prohibited'>>(
+    referenceQuery<Omit<RouteZone, 'prohibited'>>(
       `SELECT id::text AS id, name, kind, official FROM maritime_zones
         WHERE kind IN ('restricted_area', 'marine_protected_area')`,
     ),
@@ -141,11 +153,13 @@ async function loadMask(grid: Grid): Promise<Mask> {
       ]),
     ),
   };
-  for (const { r, c, land, zones: ids, outside } of cells) {
+  for (const { r, from, to, land, zones: ids, outside } of cells) {
     const line = mask.land[r];
-    if (land && line) line[c] = true;
-    else if (outside) mask.outside.push({ row: r, col: c });
-    if (ids.length > 0) mask.inZone.push({ row: r, col: c, zones: ids });
+    for (let c = Number(from); c <= Number(to); c += 1) {
+      if (land && line) line[c] = true;
+      else if (outside) mask.outside.push({ row: r, col: c });
+      if (ids.length > 0) mask.inZone.push({ row: r, col: c, zones: ids });
+    }
   }
   return mask;
 }
@@ -180,7 +194,7 @@ export interface PlaceFacts {
  */
 export async function placeFacts(point: GeoPoint): Promise<PlaceFacts> {
   try {
-    const { rows } = await query<{ on_land: boolean; coast_km: number; zones: string[] }>(
+    const { rows } = await referenceQuery<{ on_land: boolean; coast_km: number; zones: string[] }>(
       `SELECT bool_or(ST_Covers(l.geom, ${POINT('$1', '$2')}::geography)) AS on_land,
               min(ST_Distance(ST_Boundary(l.geom::geometry)::geography, ${POINT('$1', '$2')}::geography)) / 1000.0 AS coast_km,
               ARRAY(SELECT z.id::text FROM maritime_zones z
@@ -202,7 +216,7 @@ export async function placeFacts(point: GeoPoint): Promise<PlaceFacts> {
 /** Kilometres of land under each straight line. */
 async function landUnder(lines: ReadonlyArray<readonly [GeoPoint, GeoPoint]>): Promise<number[]> {
   if (lines.length === 0) return [];
-  const { rows } = await query<{ i: number; km: number }>(
+  const { rows } = await referenceQuery<{ i: number; km: number }>(
     `WITH seg AS (
        SELECT i, ST_MakeLine(${POINT('x1', 'y1')}, ${POINT('x2', 'y2')}) AS line
          FROM unnest($1::double precision[], $2::double precision[], $3::double precision[], $4::double precision[])
@@ -227,9 +241,30 @@ async function landUnder(lines: ReadonlyArray<readonly [GeoPoint, GeoPoint]>): P
   return rows.map((row) => row.km);
 }
 
+/**
+ * Kilometres of land under each straight line out, past the first stretch from
+ * the harbour, where this coastline is too coarse to mean anything.
+ */
+export function landPastHarbour(origin: GeoPoint, ends: readonly GeoPoint[]): Promise<number[]> {
+  return landUnder(
+    ends.map((end) => {
+      const share = Math.min(1, LINK_LAND_MAX_KM / Math.max(0.001, haversineKm(origin, end)));
+      const from = {
+        latitude: origin.latitude + (end.latitude - origin.latitude) * share,
+        longitude: origin.longitude + (end.longitude - origin.longitude) * share,
+      };
+      return [from, end] as const;
+    }),
+  );
+}
+
+/** A harbour further than this from the water on our coastline has no way out on it. */
+export const offOurMap = ({ onLand, coastKm }: PlaceFacts): boolean =>
+  onLand && coastKm > LINK_LAND_MAX_KM;
+
 /** The listed areas and real boundaries a finished path passes through. */
 async function zonesUnder(path: readonly GeoPoint[]): Promise<RouteZone[]> {
-  const { rows } = await query<Omit<RouteZone, 'prohibited'>>(
+  const { rows } = await referenceQuery<Omit<RouteZone, 'prohibited'>>(
     `SELECT id::text AS id, name, kind, official FROM maritime_zones
       WHERE ST_Intersects(geom::geometry, ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))
         AND (kind IN ('restricted_area', 'marine_protected_area')

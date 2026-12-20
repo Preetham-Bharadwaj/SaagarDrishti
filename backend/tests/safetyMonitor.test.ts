@@ -124,6 +124,19 @@ vi.mock('../src/services/geoService', async (importOriginal) => ({
 }));
 vi.mock('../src/datasources', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/datasources')>()),
+  // Never the network. Its own tests are in providers.test.ts.
+  fetchHighSeasForecast: async () => ({
+    ok: false,
+    error: 'not asked in this test',
+    source: {
+      id: 'imd-high-seas',
+      name: 'IMD',
+      url: '',
+      status: 'unavailable',
+      retrievedAt: null,
+      ageSeconds: null,
+    },
+  }),
   fetchMarineForecast: (...args: unknown[]) => world.marine(...args),
   fetchWeatherForecast: (...args: unknown[]) => world.weather(...args),
   fetchSeaAreaBulletins: () => world.bulletins(),
@@ -579,7 +592,7 @@ describe('questions about the watch', () => {
         ],
       },
     );
-    expect(said(result)).toContain('No sea route could be worked out');
+    expect(said(result)).toContain('A suitable sea route could not be verified');
     expect(result.caveats.join(' ')).toContain('chosen by distance only');
   });
 });

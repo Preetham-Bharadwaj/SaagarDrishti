@@ -88,6 +88,10 @@ export const GraphState = Annotation.Root({
   locationNote: Annotation<string | null>({ reducer: (_c, n) => n, default: () => null }),
   /** Context reused from earlier turns. */
   inherited: Annotation<string[]>({ reducer: concat<string>, default: () => [] }),
+  /** Of those, what turned out to belong to a trip from another place. */
+  letGo: Annotation<string[]>({ reducer: (_c, n) => n, default: () => [] }),
+  /** They pointed at a zone that was shown for another place. */
+  zoneElsewhere: Annotation<boolean>({ reducer: (_c, n) => n, default: () => false }),
   shownZone: Annotation<ShownZone | null>({ reducer: (_c, n) => n, default: () => null }),
   clarification: Annotation<Clarification | null>({ reducer: (_c, n) => n, default: () => null }),
 

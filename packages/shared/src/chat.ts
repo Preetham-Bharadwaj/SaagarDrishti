@@ -35,6 +35,8 @@ export interface SendMessageRequest {
   sessionId: string;
   content: string;
   location?: GeoPoint;
+  /** The language the app is shown in now. A conversation keeps going when it changes. */
+  locale?: string;
   context?: ChatClientContext;
 }
 

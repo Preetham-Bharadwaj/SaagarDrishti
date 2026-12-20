@@ -51,6 +51,13 @@ light/dark, connection status.
 
 ## 3. The interactive map (primary feature)
 
+> **As built (December 2026).** The white "chips" described below were replaced: they were
+> wide pills on one point of each zone and covered one another and the harbours. Zones are
+> now the INCOIS lines themselves with a small number, grouped with a count when zoomed out.
+> A chosen zone is highlighted, the others fade, and a card (a low sheet on a phone) gives
+> distance, waves, wind and "View trip plan". Layers, legends and map styles are behind one
+> button. Pictures: `docs/screenshots/map/`. Rules: CLAUDE.md section 6.
+
 Goal: a Leaflet map that behaves like a familiar maps app — you can **see the
 fishing zones, tap one, and get a routed, weather-analysed path to it** — while
 staying honest and safe.
@@ -161,8 +168,8 @@ one-line "why": e.g. _"PFZ-2 — calmer route and less crowded than PFZ-1."_ A
 | UI piece                                  | File                                                             |
 | ----------------------------------------- | ---------------------------------------------------------------- |
 | Home (chat + map, mobile tabs)            | `frontend/src/app/page.tsx`                                      |
-| Map render (Leaflet) + PFZ chips + route  | `frontend/src/components/MarineMap.tsx`                          |
-| Map panel + layer toggles                 | `frontend/src/components/MapPanel.tsx`, `LayerToggles.tsx`       |
+| Map render (Leaflet)                      | `frontend/src/components/MarineMap.tsx`, `components/map/*`      |
+| Map panel + layers panel                  | `frontend/src/components/MapPanel.tsx`, `map/LayerPanel.tsx`     |
 | Zone list, pressure meters, route summary | `frontend/src/components/RoutePanel.tsx`                         |
 | PFZ ranking + Zone Pressure Index         | `frontend/src/lib/pfzRanking.ts`                                 |
 | Ocean overlay sampling (SST/current/wave) | `backend/src/services/oceanFieldService.ts`, `GET /marine/field` |

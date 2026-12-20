@@ -41,7 +41,7 @@ healthRouter.get(
         chain: configuredLlms(),
         note: isLlmEnabled()
           ? "Replies are composed deterministically and rendered in the user's language by the model; if the first provider fails the next one is tried."
-          : 'No GEMINI_API_KEY or GROQ_API_KEY set: replies are composed deterministically in English.',
+          : 'No language model is in use: every answer is written by the platform itself.',
       },
       alertPollIntervalSeconds: env.alerts.pollIntervalSeconds,
     };

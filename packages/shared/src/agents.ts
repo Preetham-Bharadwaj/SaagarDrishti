@@ -6,6 +6,7 @@ import type { CoastalFeature } from './geo';
 import type { GeoPoint } from './geo';
 import type {
   CycloneTrack,
+  HighSeasReading,
   MarineBulletin,
   MarineForecast,
   OceanField,
@@ -13,6 +14,7 @@ import type {
   OceanSnapshot,
   PfzAdvisory,
   TideReading,
+  TropicalOutlook,
   WeatherForecast,
 } from './marine';
 import type {
@@ -23,10 +25,12 @@ import type {
   QueryUnderstanding,
   SafetyReport,
 } from './planning';
+import type { OfficialBulletinLink, OfficialPage } from './officialLinks';
 import type { GeofenceReport, RiskAssessment, RoutePlan } from './risk';
 import type { DepartureChoice, RouteAssessment } from './routing';
 import type { MonitoringEvidence } from './safety';
 import type { AgentName, AgentTrace, Evidence, SourceRef } from './sources';
+import type { TripAssessment } from './tripAssessment';
 
 /** Everything the frontend needs to draw the answer on the map. */
 export interface MapLayerPayload {
@@ -39,8 +43,8 @@ export interface MapLayerPayload {
   route: RoutePlan | null;
   /** Every option compared for `route`. Absent in answers stored before it existed. */
   routeAssessment?: RouteAssessment | null;
-  /** Zone boundaries relevant to the answer, as GeoJSON-ready rings. */
-  zones: Array<{ id: string; name: string; kind: string; rings: number[][][] }>;
+  /** The marked areas near the place. Their outlines come from `/geo/zones`. */
+  zones: Array<{ id: string; name: string; kind: string }>;
   /**
    * User-reported observations and approximate shared activity. Optional so
    * answers stored before Community Insights still read correctly.
@@ -92,6 +96,12 @@ export interface AssistantMetadata {
   execution?: ExecutionReport;
   safety?: SafetyReport;
   map?: MapDirectives;
+  /** The official bulletin page for the answer's own coast, when it was not read for it. */
+  officialBulletin?: OfficialBulletinLink;
+  /** Official pages for what was asked about and could not be read. */
+  officialPages?: OfficialPage[];
+  /** The one judgement of the trip that every part of the screen reads. */
+  trip?: TripAssessment | null;
   claims?: AnswerClaim[];
 }
 
@@ -113,9 +123,32 @@ export interface AgentFindings {
   marine?: MarineForecast;
   weather?: WeatherForecast;
   bulletins?: MarineBulletin[];
-  /** False when no IMD marine bulletin could be read, so none says nothing. */
+  /**
+   * True only when IMD's coastal bulletin for this very coast was read and is
+   * in force when the trip starts. A sea-area, port or high-seas bulletin, or
+   * one for another coast, does not make it true.
+   */
   bulletinsRead?: boolean;
+  /** Where to read it, when `bulletinsRead` is not true. */
+  officialBulletin?: OfficialBulletinLink;
+  /** IMD's open-sea forecast here. May warn; never stands for the coastal bulletin. */
+  highSeas?: HighSeasReading;
+  /** True only when IMD's own list of port warnings was read for this answer. */
+  portWarningsRead?: boolean;
+  /**
+   * Storms from every report that was read, merged. `[]` only when IMD or GDACS
+   * was read: JTWC, NASA or the outlook having none never means "none".
+   */
   cyclones?: CycloneTrack[];
+  /**
+   * Who `cyclones` is from: IMD's track, else IMD's storm bulletin in force, else
+   * GDACS, else only supplementary reports (JTWC, NASA). Only IMD is official.
+   */
+  cycloneSource?: 'imd-cyclone' | 'imd-storm-bulletin' | 'gdacs-cyclone' | 'supplementary';
+  /** IMD's tropical outlook, when one still in use was read. Never a coastal bulletin. */
+  outlook?: TropicalOutlook;
+  /** The outlook's wind warning, when it names this coast. An IMD warning, not a clearance. */
+  outlookWarning?: string;
   pfz?: PfzAdvisory[];
   /** What could be learned from INCOIS. Set on every PFZ run, zones or none. */
   pfzAvailability?: PfzAvailability;
@@ -137,6 +170,8 @@ export interface AgentFindings {
   routeAssessment?: RouteAssessment;
   /** Why no route was planned, when the destination could not be settled. */
   routeProblem?: string;
+  /** The trip as a whole: see `assessTrip`. Null when none was asked about. */
+  trip?: TripAssessment | null;
   /** Set instead of a route when the user is inland and must pick a harbour. */
   departureChoices?: DepartureChoice[];
   /** Whether the official alert feed had actually been read recently. */

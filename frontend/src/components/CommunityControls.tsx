@@ -274,6 +274,9 @@ function ConsentDialog({
   );
 }
 
+const bringIntoView = (element: HTMLElement | null): void =>
+  element?.scrollIntoView?.({ block: 'center' });
+
 /**
  * Share an observation, and opt in to (or out of) approximate location
  * sharing. Everything here needs an account; reading reports does not.
@@ -290,7 +293,13 @@ export function CommunityControls({
   const t = uiText(locale);
   const sharing = useLocationSharing(signedIn);
   const [dialog, setDialog] = useState<'report' | 'consent' | null>(null);
-  const [notice, setNotice] = useState<UiKey | null>(null);
+  const [notice, setNoticeKey] = useState<UiKey | null>(null);
+  // Counts taps, so that the same notice is brought back into view again.
+  const [noticeCount, setNoticeCount] = useState(0);
+  const setNotice = (next: UiKey | null): void => {
+    setNoticeKey(next);
+    setNoticeCount((n) => n + 1);
+  };
   const [preset, setPreset] = useState<CommunityReportCategory | null>(null);
 
   const timeFormat = new Intl.DateTimeFormat(locale === 'en' ? 'en-IN' : `${locale}-IN`, {
@@ -350,6 +359,23 @@ export function CommunityControls({
 
   return (
     <div className={variant === 'panel' ? 'space-y-3' : 'space-y-2 border-b border-line px-3 py-2'}>
+      {/* Above the buttons and brought into view: under them it is off a
+          phone's screen, and the tap would seem to do nothing. */}
+      {notice ? (
+        <p
+          key={noticeCount}
+          ref={bringIntoView}
+          role="status"
+          className="rounded-xl bg-caution-soft px-3 py-2.5 text-sm font-medium text-caution-ink"
+        >
+          {t(notice)}{' '}
+          {notice === 'communityNeedsSignIn' ? (
+            <Link href="/login" className="font-semibold underline">
+              {t('communitySignIn')}
+            </Link>
+          ) : null}
+        </p>
+      ) : null}
       {buttons}
       <div className="flex flex-wrap gap-2" hidden={variant === 'panel'}>
         <button
@@ -397,16 +423,6 @@ export function CommunityControls({
         </div>
       ) : null}
 
-      {notice ? (
-        <p role="status" className="text-sm text-signal-amber">
-          {t(notice)}{' '}
-          {notice === 'communityNeedsSignIn' ? (
-            <Link href="/login" className="font-semibold underline">
-              {t('communitySignIn')}
-            </Link>
-          ) : null}
-        </p>
-      ) : null}
       {sharing.error ? (
         <p role="alert" className="text-sm text-signal-coral">
           {t(sharing.error)}

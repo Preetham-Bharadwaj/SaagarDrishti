@@ -3,12 +3,17 @@
 import {
   MAX_MESSAGE_LENGTH,
   SUPPORTED_LOCALES,
+  type AssistantMetadata,
+  type Capability,
   type ChatMessage,
   type Clarification,
   type CoastalFeature,
   type GeoPoint,
   type ProgressStep,
   type RiskLevel,
+  type SeaReading,
+  type TurnFinding,
+  type TripAssessment,
 } from '@saagardrishti/shared';
 import {
   useEffect,
@@ -19,11 +24,12 @@ import {
   type ReactNode,
 } from 'react';
 
+import { FoundSoFar } from './FoundSoFar';
 import { MessageBubble } from './MessageBubble';
 import { TripCards } from './TripCards';
 import type { GeolocationStatus, LocationProblem } from '@/hooks/useGeolocation';
 import type { TripMode } from '@/hooks/useTripMode';
-import { uiText, type UiKey } from '@/lib/i18n';
+import { uiText, type Translate, type UiKey } from '@/lib/i18n';
 import { PROGRESS_TEXT } from '@/lib/i18nAssistant';
 import type { RankedPfz } from '@/lib/pfzRanking';
 import { isVoiceInputSupported, useVoiceInput } from '@/hooks/useVoiceInput';
@@ -50,7 +56,7 @@ const QUICK_ACTIONS: Record<QuickActionId, { label: UiKey; query: string }> = {
     label: 'qaFindZones',
     query: 'Where are the nearest fishing zones today, and which one should I go to?',
   },
-  goToday: { label: 'qaGoToday', query: 'Is it safe to go fishing today?' },
+  goToday: { label: 'qaGoToday', query: 'Can I go fishing today?' },
   returnShore: { label: 'qaReturnShore', query: 'Route me back to the nearest harbour.' },
   nearbyFishers: {
     label: 'qaNearbyFishers',
@@ -64,6 +70,26 @@ const QUICK_ACTIONS: Record<QuickActionId, { label: UiKey; query: string }> = {
     label: 'qaRestricted',
     query: 'Am I near any restricted waters or maritime boundary?',
   },
+};
+
+/** A tapped button is shown as it was labelled, not as the English it sends. */
+const LABEL_OF = new Map<string, UiKey>([
+  ...Object.values(QUICK_ACTIONS).map(({ label, query }) => [query, label] as const),
+  ['Why did I receive this warning?', 'watchWhy'],
+]);
+function asAsked(message: ChatMessage, t: Translate): ChatMessage {
+  const label = message.role === 'user' ? LABEL_OF.get(message.content) : undefined;
+  return label ? { ...message, content: t(label) } : message;
+}
+
+/** What each button asks for, so that "Ask next" never offers what was just answered. */
+const ACTION_CAPABILITY: Record<QuickActionId, Capability> = {
+  findZones: 'FIND_PFZ',
+  goToday: 'CHECK_FISHING_CONDITIONS',
+  returnShore: 'RETURN_TO_SHORE',
+  nearbyFishers: 'FIND_NEARBY_FISHERMEN',
+  warnings: 'CHECK_OFFICIAL_WARNINGS',
+  restricted: 'CHECK_BOUNDARY',
 };
 
 /** At sea, getting back and staying clear of hazards come first. */
@@ -84,6 +110,11 @@ const ACTION_ICON: Record<QuickActionId, string> = {
 
 export interface LatestTrip {
   zones: RankedPfz[];
+  trip?: TripAssessment | null;
+  /** The route has been looked at since the answer was written. */
+  news?: boolean;
+  /** The day the answer is for, when that is not today. */
+  day?: string | null;
   seaState: RiskLevel | null;
   canRoute: boolean;
   selectedPfzId: string | null;
@@ -91,6 +122,8 @@ export interface LatestTrip {
   onCompare: () => void;
   /** The boat speed set in the route planner, for the trip-time line. */
   speedKmh?: number | null;
+  /** The checked way by sea that is drawn, and the zone it goes to. */
+  way?: { zoneId: string; km: number } | null;
 }
 
 /** The four welcome cards: what most fishermen come to ask. */
@@ -105,38 +138,40 @@ const WELCOME_SHORE = ['findZones', 'goToday', 'nearbyFishers', 'returnShore'] a
 /** At sea the way home comes first, full width. */
 const WELCOME_SEA = ['returnShore', 'goToday', 'findZones', 'nearbyFishers'] as const;
 
-/**
- * A friendly line while an answer is being made, chosen from the words of
- * the question only. It claims nothing about progress: the server's own
- * progress report, when it sends one, is shown under it.
- */
-function loadingKey(question: string | undefined): UiKey {
-  const q = (question ?? '').toLowerCase();
-  if (
-    q === QUICK_ACTIONS.returnShore.query.toLowerCase() ||
-    /back to (shore|harbour|port)|return/.test(q)
-  ) {
-    return 'loadReturn';
-  }
-  if (
-    q === QUICK_ACTIONS.nearbyFishers.query.toLowerCase() ||
-    /fishermen|boats near|community/.test(q)
-  ) {
-    return 'loadNearby';
-  }
-  if (/zone|spot|pfz|fish(ing)? (zone|area)/.test(q)) return 'loadSpots';
-  if (/safe|weather|wind|wave|sea|go fishing|warning/.test(q)) return 'loadChecking';
-  return 'loadGeneral';
+function understoodAs(messages: ChatMessage[]): Capability | null {
+  const answer = [...messages].reverse().find((message) => message.role === 'assistant');
+  const metadata = answer?.metadata as Partial<AssistantMetadata> | undefined;
+  return metadata?.understanding?.primary ?? null;
 }
+
+const NO_CHANGES: HarbourChange[] = [];
+const NOTHING_FOUND: TurnFinding[] = [];
+
+/** Below this height a thread shows an answer, or the question above it, not both. */
+const ROOM_FOR_BOTH_PX = 480;
 
 /** After this long, say plainly that a source is slow, rather than spin. */
 const SLOW_MS = 20_000;
+
+/** A change of harbour in the thread. What stands above it is for the old one. */
+export interface HarbourChange {
+  after: string;
+  name: string;
+}
 
 interface ChatPanelProps {
   messages: ChatMessage[];
   isSending: boolean;
   /** What the backend is doing for the question in flight. */
   progress?: ProgressStep | null;
+  /** The forecast, already read while the rest is being checked. */
+  reading?: SeaReading | null;
+  /** What else is settled so far: place and day, zones, warnings. */
+  found?: TurnFinding[];
+  /** The user's own place in words, for a finding that is about it. */
+  ownPlace?: string | null;
+  /** Where the departure harbour was changed, after which message. */
+  harbourChanges?: HarbourChange[];
   isReady: boolean;
   error: string | null;
   onSend: (content: string) => void;
@@ -178,6 +213,10 @@ export function ChatPanel({
   messages,
   isSending,
   progress = null,
+  reading = null,
+  found = NOTHING_FOUND,
+  ownPlace = null,
+  harbourChanges = NO_CHANGES,
   isReady,
   error,
   onSend,
@@ -247,27 +286,52 @@ export function ChatPanel({
     }
   }, [restoreDraft, onDraftRestored]);
 
-  // Scroll so the fisherman's own question sits at the top of the thread,
-  // with the answer below it.
+  // A new question stands at the top of the thread, with what is being read
+  // below it. Its answer, on a phone, then starts at the top itself: half a
+  // screen has no room for both. It is kept there while the sheet changes size
+  // and the cards below arrive, until a hand scrolls; after that nothing moves.
+  const scrolledByHand = useRef(false);
+  const newest = messages.at(-1);
   useEffect(() => {
     const container = scrollRef.current;
     // The welcome screen starts at its top, with its greeting in view.
-    if (!container || (messages.length === 0 && !isSending)) {
-      return;
-    }
-    // Not `:last-of-type`: each message sits in its own wrapper, so every one
-    // matches, and the first question came back to the top after each answer.
-    const lastQuestion = [...container.querySelectorAll<HTMLElement>('[data-role="user"]')].at(-1);
-    container.scrollTop = lastQuestion
-      ? Math.min(lastQuestion.offsetTop - container.offsetTop - 8, container.scrollHeight)
-      : container.scrollHeight;
-  }, [messages, isSending]);
+    if (!container || !newest) return;
+    if (newest.role === 'user') scrolledByHand.current = false;
+    const place = (): void => {
+      if (scrolledByHand.current || container.clientHeight === 0) return;
+      const last = (role: 'user' | 'assistant') =>
+        [...container.querySelectorAll<HTMLElement>(`[data-role="${role}"]`)].at(-1);
+      const question = last('user');
+      const answer = newest.role === 'assistant' ? last('assistant') : undefined;
+      const answerFirst =
+        answer !== undefined &&
+        (container.clientHeight < ROOM_FOR_BOTH_PX ||
+          (question?.offsetHeight ?? 0) > container.clientHeight / 3);
+      const top = answerFirst ? answer : (question ?? answer);
+      if (!top) return;
+      container.scrollTop +=
+        top.getBoundingClientRect().top - container.getBoundingClientRect().top - 8;
+    };
+    place();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watcher = new ResizeObserver(place);
+    watcher.observe(container);
+    for (const child of container.children) watcher.observe(child);
+    return () => watcher.disconnect();
+  }, [newest, isSending]);
+  const byHand = (): void => {
+    scrolledByHand.current = true;
+  };
 
   const canSend = isReady && !isSending && draft.trim().length > 0;
   const order = ORDER[mode ?? 'unknown'];
   const lastQuestion = [...messages].reverse().find((message) => message.role === 'user');
+  const answered = understoodAs(messages);
   const followUps = order
-    .filter((id) => QUICK_ACTIONS[id].query !== lastQuestion?.content)
+    .filter(
+      (id) =>
+        QUICK_ACTIONS[id].query !== lastQuestion?.content && ACTION_CAPABILITY[id] !== answered,
+    )
     .slice(0, 3);
 
   function submit(content: string): void {
@@ -323,22 +387,24 @@ export function ChatPanel({
         type="button"
         disabled={!isReady}
         onClick={() => runQuickAction(id)}
-        className={`flex min-h-24 flex-col items-start gap-1.5 rounded-2xl border p-3.5 text-left shadow-soft transition disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`flex min-w-0 gap-1.5 rounded-2xl border p-2.5 max-sm:min-h-16 max-sm:items-center sm:min-h-24 sm:flex-col sm:items-start sm:p-3.5 text-left shadow-soft transition disabled:cursor-not-allowed disabled:opacity-50 ${
           urgent
-            ? 'border-caution bg-caution-soft hover:border-caution-ink sm:col-span-2'
+            ? 'border-caution bg-caution-soft hover:border-caution-ink col-span-2'
             : 'border-line bg-surface hover:border-ocean'
         }`}
       >
         <span
           aria-hidden
-          className={`flex h-10 w-10 items-center justify-center rounded-xl text-xl ${
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xl max-sm:h-8 max-sm:w-8 max-sm:text-lg ${
             urgent ? 'bg-white' : 'bg-ocean-soft'
           }`}
         >
           {ACTION_ICON[id]}
         </span>
-        <span className="text-base font-semibold text-ink">{t(card.title)}</span>
-        <span className="text-sm text-muted">{t(card.desc)}</span>
+        <span className="max-w-full min-w-0 text-base leading-snug font-semibold break-words text-ink max-sm:text-sm">
+          {t(card.title)}
+        </span>
+        <span className="text-sm text-muted max-sm:hidden">{t(card.desc)}</span>
       </button>
     );
   };
@@ -347,30 +413,42 @@ export function ChatPanel({
 
   return (
     <section className="flex h-full min-h-0 flex-col">
-      {collapsed ? (
-        <div className="flex shrink-0 gap-2 overflow-x-auto px-3 pt-1 pb-2 [scrollbar-width:none] lg:hidden">
+      {/* Once there is an answer, its map matters more than what else to ask. */}
+      {collapsed && messages.length === 0 ? (
+        <div className="flex shrink-0 gap-2 no-scrollbar overflow-x-auto px-3 pt-1 pb-2 lg:hidden">
           {order.slice(0, 4).map((id) => quickActionButton(id))}
         </div>
       ) : null}
 
       <div
         ref={scrollRef}
-        className={`min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4 ${
+        onWheel={byHand}
+        onTouchMove={byHand}
+        onKeyDown={(event) => {
+          if (/^(Arrow|Page|Home|End)/.test(event.key)) byHand();
+        }}
+        // The scrollbar itself, not something in the thread.
+        onPointerDown={(event) => {
+          if (event.target === event.currentTarget) byHand();
+        }}
+        className={`min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4 [overflow-anchor:none] max-lg:pt-1 ${
           collapsed ? 'max-lg:hidden' : ''
         }`}
       >
         {messages.length === 0 && !isSending ? (
-          <div className="mx-auto max-w-xl space-y-4 py-2">
+          <div className="mx-auto max-w-xl space-y-4 py-2 max-lg:space-y-3 max-lg:py-0">
             <div>
-              <h2 className="text-2xl leading-snug font-bold text-ink">{t('welcomeHello')}</h2>
-              <p className="mt-1.5 text-base text-muted">{t('welcomeSub')}</p>
+              <h2 className="text-2xl leading-snug font-bold text-ink max-sm:text-lg">
+                {t('welcomeHello')}
+              </h2>
+              <p className="mt-1.5 text-base text-muted max-sm:hidden">{t('welcomeSub')}</p>
             </div>
             {mode === 'sea' ? (
               <p className="rounded-xl bg-caution-soft px-3 py-2 text-sm font-medium text-caution-ink">
                 {t('wAtSeaNote')}
               </p>
             ) : null}
-            <div className="grid gap-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2.5">
               {(mode === 'sea' ? WELCOME_SEA : WELCOME_SHORE).map(welcomeCard)}
             </div>
             <details className="group">
@@ -389,9 +467,10 @@ export function ChatPanel({
           messages.map((message, index) => (
             <div key={message.id} className="space-y-3">
               <MessageBubble
-                message={message}
+                message={asAsked(message, t)}
                 question={message.role === 'assistant' ? (messages[index - 1]?.content ?? '') : ''}
                 uiLocale={locale}
+                trip={message === lastMessage ? (latestTrip?.trip ?? null) : null}
               />
               {message === lastMessage && message.role === 'assistant' ? (
                 <div className="flex flex-wrap gap-2">
@@ -412,15 +491,33 @@ export function ChatPanel({
               {message === lastMessage && message.role === 'assistant' && latestTrip ? (
                 <TripCards
                   zones={latestTrip.zones}
+                  trip={latestTrip.trip ?? null}
+                  news={latestTrip.news ?? false}
+                  day={latestTrip.day ?? null}
                   seaState={latestTrip.seaState}
                   canRoute={latestTrip.canRoute}
                   selectedPfzId={latestTrip.selectedPfzId}
                   onShowOnMap={latestTrip.onShowOnMap}
                   onCompare={latestTrip.onCompare}
                   speedKmh={latestTrip.speedKmh ?? null}
+                  way={latestTrip.way ?? null}
                   locale={locale}
                 />
               ) : null}
+              {harbourChanges
+                .filter(({ after }) => after === message.id)
+                .map(({ name }) => (
+                  <p
+                    key={name}
+                    role="status"
+                    className="flex items-center gap-3 text-center text-sm font-medium text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"
+                  >
+                    <span>
+                      <span aria-hidden>⚓ </span>
+                      {t('harbourChanged', { name })}
+                    </span>
+                  </p>
+                ))}
             </div>
           ))
         )}
@@ -434,14 +531,31 @@ export function ChatPanel({
               <span className="h-3 w-3 animate-ping rounded-full bg-ocean/70" />
             </span>
             <div className="space-y-0.5">
+              {/* One line: what the server says it is doing now, and nothing it did not report. */}
               <p className="text-base font-medium text-ink">
-                {t(loadingKey(lastQuestion?.content))}
+                {t(progress ? PROGRESS_TEXT[progress] : 'loadGeneral')}
               </p>
-              {/* What the server says it is doing now; nothing is shown that it did not report. */}
-              {progress ? <p className="text-sm text-muted">{t(PROGRESS_TEXT[progress])}</p> : null}
+              <FoundSoFar
+                found={found}
+                reading={reading}
+                ownPlace={ownPlace}
+                locale={locale}
+                t={t}
+              />
               {slow ? <p className="text-sm text-muted">{t('loadSlow')}</p> : null}
             </div>
           </div>
+        ) : null}
+
+        {error && !isSending ? (
+          <FoundSoFar
+            found={found}
+            reading={reading}
+            ownPlace={ownPlace}
+            stopped
+            locale={locale}
+            t={t}
+          />
         ) : null}
 
         {messages.length > 0 && !isSending && lastMessage?.role === 'assistant' ? (
@@ -506,7 +620,7 @@ export function ChatPanel({
             placeholder={isReady ? t('placeholderSea') : t('connecting')}
             disabled={!isReady}
             aria-label={t('ask')}
-            className="max-h-36 min-h-11 flex-1 resize-none bg-transparent px-3 py-2.5 text-base text-ink placeholder:text-muted/80 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+            className="max-h-36 min-h-11 flex-1 resize-none bg-transparent px-3 py-2.5 text-base text-ink placeholder:text-muted/80 placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap max-sm:placeholder:text-[0.9rem] focus-visible:outline-none! disabled:cursor-not-allowed disabled:opacity-60"
           />
           {micSupported ? (
             <button

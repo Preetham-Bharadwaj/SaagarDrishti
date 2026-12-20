@@ -1,27 +1,33 @@
 'use client';
 
-import type {
-  CoastalFeature,
-  CommunityLayer,
-  CycloneTrack,
-  GeoPoint,
-  MarineAlert,
-  OceanField,
-  PfzAdvisory,
-  RouteOption,
-  SafetyAlert,
-  SafetyMapFeature,
+import {
+  PFZ_REACH_KM,
+  type CoastalFeature,
+  type CommunityLayer,
+  type CycloneTrack,
+  type GeoPoint,
+  type MarineAlert,
+  type OceanField,
+  type RouteOption,
+  type SafetyAlert,
+  type SafetyMapFeature,
+  type TripAssessment,
+  type WindField,
 } from '@saagardrishti/shared';
 import dynamic from 'next/dynamic';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { LayerToggles } from './LayerToggles';
-import type { MapLayerId } from './mapLayers';
-import { RoutePanel } from './RoutePanel';
+import type { BasemapId } from './map/basemaps';
+import { LayerPanel, layerReadings, READING_TEXT, SeaKey, type FetchState } from './map/LayerPanel';
+import { ZoneCard } from './map/ZoneCard';
+import { MAP_LAYERS, SEA_LAYERS, type MapLayerId } from './mapLayers';
+import { RoutePanel, type RouteView } from './RoutePanel';
+import type { AlertFeedStatus } from './SafetyAlerts';
 import type { RoutePlanner } from '@/hooks/useRoutePlanner';
 import type { ZoneGeometry } from '@/lib/api';
 import { uiText } from '@/lib/i18n';
 import type { RankedPfz } from '@/lib/pfzRanking';
+import { dayText } from '@/lib/tripContext';
 
 interface MapPanelProps {
   features: CoastalFeature[];
@@ -34,16 +40,28 @@ interface MapPanelProps {
   viewPoint?: GeoPoint | null;
   locationIsAssumed: boolean;
   assumedLocationLabel: string | null;
-  searchRadiusKm: number;
-  pfz: PfzAdvisory[];
   rankedPfz: RankedPfz[];
   pfzUnread: boolean;
   selectedPfzId: string | null;
+  /** The one judgement of the trip, read by the cards, the marks and the panel. */
+  trip?: TripAssessment | null;
+  /** The hour that was asked about. Null is now. */
+  hour?: string | null;
+  /** A harbour just picked, with no answer for it yet. */
+  atHarbour?: string | null;
   onSelectPfz: (advisoryId: string, point: GeoPoint) => void;
+  /** Puts the zone's card away, and the route to it. */
+  onClearSelection: () => void;
   alerts: MarineAlert[];
+  alertStatus: AlertFeedStatus;
   zones: ZoneGeometry[];
   cyclones: CycloneTrack[];
   oceanField: OceanField | null;
+  fieldState: FetchState;
+  windField: WindField | null;
+  windState: FetchState;
+  /** Changes with each answer that has something to show on the map. */
+  answerKey: string | null;
   planner: RoutePlanner;
   onNextBest: () => void;
   /** The safety watch runs, so changes on the route are noticed. */
@@ -55,6 +73,12 @@ interface MapPanelProps {
   error: string | null;
   /** Interface language, for the chart's own labels. */
   locale?: string;
+  /** On a phone: the sheet is open and covers much of the map. */
+  covered?: boolean;
+  /** On a phone: hardly a strip of the map is left, with no room for cards. */
+  hidden?: boolean;
+  /** Something on the map was opened: on a phone the sheet makes room for it. */
+  onExpand?: () => void;
   onRequestLocation?: () => void;
   community?: CommunityLayer | null;
   communityFailed?: boolean;
@@ -62,41 +86,48 @@ interface MapPanelProps {
 }
 
 const NO_OPTIONS: RouteOption[] = [];
+const NO_FINDINGS: SafetyAlert[] = [];
+const NO_MAP_FEATURES: SafetyMapFeature[] = [];
 
 /** Leaflet touches `window` on import, so the map loads only in the browser. */
 const MarineMap = dynamic(() => import('./MarineMap'), {
   ssr: false,
-  loading: () => <MapPlaceholder message="Loading chart…" />,
+  loading: () => <div className="h-full w-full animate-pulse bg-[#a9d3e4]" aria-hidden />,
 });
 
-function MapPlaceholder({ message }: { message: string }) {
-  return (
-    <div className="flex h-full w-full items-center justify-center bg-surface-2">
-      <p className="text-sm text-muted">{message}</p>
-    </div>
-  );
-}
+/** The ordinary map, with its town names. The others are there to be picked. */
+const FIRST_VIEW: BasemapId = 'standard';
+
+/** Where the conversation is a sheet over the map, and not a column beside it. */
+const isPhone = (): boolean => window.matchMedia?.('(max-width: 1023px)').matches ?? false;
 
 export function MapPanel(props: MapPanelProps) {
   const {
     features,
     userLocation,
     accuracyM = null,
-    safetyAlerts = [],
-    safetyFeatures = [],
+    safetyAlerts = NO_FINDINGS,
+    safetyFeatures = NO_MAP_FEATURES,
     viewPoint = null,
     locationIsAssumed,
     assumedLocationLabel,
-    searchRadiusKm,
-    pfz,
     rankedPfz,
     pfzUnread,
     selectedPfzId,
+    trip = null,
+    hour = null,
+    atHarbour = null,
     onSelectPfz,
+    onClearSelection,
     alerts,
+    alertStatus,
     zones,
     cyclones,
     oceanField,
+    fieldState,
+    windField,
+    windState,
+    answerKey,
     planner,
     onNextBest,
     watching,
@@ -106,42 +137,117 @@ export function MapPanel(props: MapPanelProps) {
     isLoading,
     error,
     locale = 'en',
+    covered = false,
+    hidden = false,
+    onExpand,
     onRequestLocation,
-    community,
-    communityFailed,
+    community = null,
+    communityFailed = false,
     onWithdrawReport,
   } = props;
   const t = uiText(locale);
   // Layers switch on by themselves when an answer needs them (see page.tsx),
-  // so the toggles stay folded away until someone wants them.
-  const [layersOpen, setLayersOpen] = useState(false);
-  // The sea read along a route, segment by segment: off unless asked for, so
-  // the line stays readable. Rough or unread stretches are always marked.
-  const [routeDetails, setRouteDetails] = useState(false);
+  // so the list stays folded away until someone wants it. One state for all of
+  // them: two panels open at once left hardly any map between them.
+  const [open, setOpen] = useState<'layers' | RouteView | null>(null);
+  const layersOpen = open === 'layers';
+  const planOpen = open === 'route' || open === 'zones';
+  const show = useCallback(
+    (next: 'layers' | RouteView | null) => {
+      setOpen(next);
+      if (next) onExpand?.();
+    },
+    [onExpand],
+  );
+  // The sheet and a panel never share a phone's screen: the one opened last stays.
+  useEffect(() => {
+    if (covered && isPhone()) setOpen(null);
+  }, [covered]);
+  const [basemap, setBasemap] = useState<BasemapId>(FIRST_VIEW);
+  const [chlorophyllRead, setChlorophyllRead] = useState(true);
+  const [unreachable, setUnreachable] = useState<BasemapId[]>([]);
+  const [windMoving, setWindMoving] = useState(true);
 
-  const counts: Partial<Record<MapLayerId, number>> = {
-    features: features.length,
-    pfz: pfz.length,
+  const pickBasemap = useCallback((view: BasemapId) => {
+    setUnreachable((views) => views.filter((other) => other !== view));
+    setBasemap(view);
+  }, []);
+  // An empty sea helps nobody: fall back to the other provider, and say so.
+  const handleUnreachable = useCallback((view: BasemapId) => {
+    setUnreachable((views) => [...new Set([...views, view])]);
+    setBasemap((current) =>
+      current !== view ? current : view === 'standard' ? 'marine' : 'standard',
+    );
+  }, []);
+
+  const selected = visibleLayers.includes('pfz')
+    ? rankedPfz.find((zone) => zone.usable && zone.advisory.id === selectedPfzId)
+    : undefined;
+  // A newly picked zone shows its card, not the plan of the one before.
+  const selectedId = selected?.advisory.id ?? null;
+  const before = useRef(selectedId);
+  useEffect(() => {
+    if (before.current !== selectedId && selectedId !== null) setOpen(null);
+    before.current = selectedId;
+  }, [selectedId]);
+  const cardOpen = selected !== undefined && open === null;
+  const { open: openSaved, onMap } = planner;
+  const openPlan = useCallback(() => {
+    openSaved();
+    show('route');
+  }, [openSaved, show]);
+  const changePlan = useCallback(
+    (view: RouteView | null, byItself = false) => {
+      // The conversation is being read: the folded title is notice enough.
+      if (byItself && covered && isPhone()) return;
+      if (view === 'route') openSaved();
+      show(view);
+    },
+    [covered, openSaved, show],
+  );
+  const pick = useCallback(
+    (id: string, point: GeoPoint) => {
+      setOpen(null);
+      onSelectPfz(id, point);
+    },
+    [onSelectPfz],
+  );
+
+  const options = (onMap ? planner.assessment?.options : null) ?? NO_OPTIONS;
+  const readings = layerReadings({
+    harbours: features.length,
+    zones: rankedPfz.filter((zone) => zone.usable).length,
+    pfzUnread,
     alerts: alerts.length,
-    zones: zones.length,
+    alertStatus,
+    limits: zones.length,
     cyclones: cyclones.length,
-    route: planner.assessment?.options.filter((option) => option.plan).length ?? 0,
-    // Only once read: before then the count is unknown, not zero.
-    ...(community
-      ? {
-          community:
-            community.reports.length +
-            community.activity.reduce((sum, cell) => sum + cell.participatingVessels, 0),
-        }
-      : {}),
-  };
+    routes: options.filter((option) => option.plan).length,
+    community: community
+      ? community.reports.length +
+        community.activity.reduce((sum, cell) => sum + cell.participatingVessels, 0)
+      : null,
+    communityFailed,
+    hasPlace: (viewPoint ?? userLocation) !== null,
+    fieldState,
+    field: oceanField,
+    windState,
+    wind: windField,
+    chlorophyllRead,
+  });
+  const seaLayer = MAP_LAYERS.find(
+    ({ id }) => SEA_LAYERS.includes(id) && visibleLayers.includes(id),
+  );
+  const seaReading = seaLayer ? readings[seaLayer.id].reading : null;
 
   return (
-    <section className="relative flex h-full min-h-0 flex-col">
+    <section
+      className={`relative flex h-full min-h-0 flex-col ${hidden ? 'map-section--strip' : ''}`}
+    >
       {/* Loading says itself with a moving line, needing no translation. */}
       {isLoading ? (
         <span className="absolute inset-x-0 top-0 z-[1001] block h-0.5 overflow-hidden" aria-hidden>
-          <span className="block h-full w-1/3 animate-map-loading bg-signal-teal/80" />
+          <span className="block h-full w-1/3 animate-map-loading bg-ocean/80" />
         </span>
       ) : null}
 
@@ -151,8 +257,11 @@ export function MapPanel(props: MapPanelProps) {
         </div>
       ) : null}
 
-      <div className="relative min-h-0 flex-1 overflow-hidden">
+      <div className="map-frame relative min-h-0 flex-1 overflow-hidden">
         <MarineMap
+          basemap={basemap}
+          onChlorophyll={setChlorophyllRead}
+          onBasemapUnreachable={handleUnreachable}
           features={features}
           userLocation={userLocation}
           accuracyM={accuracyM}
@@ -161,79 +270,139 @@ export function MapPanel(props: MapPanelProps) {
           viewPoint={viewPoint}
           locationIsAssumed={locationIsAssumed}
           assumedLocationLabel={assumedLocationLabel}
-          searchRadiusKm={searchRadiusKm}
-          pfz={pfz}
           rankedPfz={rankedPfz}
           selectedPfzId={selectedPfzId}
-          onSelectPfz={onSelectPfz}
+          onSelectPfz={pick}
           alerts={alerts}
           zones={zones}
           cyclones={cyclones}
           oceanField={oceanField}
-          routeOptions={planner.assessment?.options ?? NO_OPTIONS}
-          chosenRoute={planner.chosen}
+          windField={windField}
+          windMoving={windMoving}
+          routeOptions={options}
+          chosenRoute={onMap ? planner.chosen : null}
           routeDoubtful={planner.saved || planner.trigger !== null}
+          routeUpdating={planner.loading && planner.chosen !== null}
           onChooseRoute={planner.choose}
+          onOpenRoute={openPlan}
+          // Reading the plan is when the sea along the way is wanted.
+          routeDetails={open === 'route' && planner.chosen !== null}
           visibleLayers={visibleLayers}
-          routeDetails={routeDetails}
           locale={locale}
+          answerKey={answerKey}
+          cover={planOpen ? 'plan' : cardOpen ? 'card' : null}
+          atHarbour={atHarbour}
+          pickedPfzId={trip?.verdict === 'recommended' ? (trip.zone?.id ?? null) : null}
           {...(onRequestLocation ? { onRequestLocation } : {})}
-          community={community ?? null}
-          communityFailed={communityFailed ?? false}
+          community={community}
           {...(onWithdrawReport ? { onWithdrawReport } : {})}
         />
         <button
           type="button"
-          onClick={() => setLayersOpen((open) => !open)}
+          onClick={() => show('layers')}
           aria-expanded={layersOpen}
           aria-label={t('mapLayers')}
           title={t('mapLayers')}
-          className="map-control-button absolute top-[172px] right-[10px] z-[1000]"
+          className="map-control absolute top-3 right-3 z-[1000]"
         >
-          <svg
-            viewBox="0 0 24 24"
-            className="h-6 w-6"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden
-          >
-            <path d="m12 3 9 5-9 5-9-5 9-5Z" strokeLinejoin="round" />
-            <path d="m3 13 9 5 9-5" strokeLinejoin="round" />
+          <svg viewBox="0 0 24 24" aria-hidden>
+            <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+            <path d="m3 13 9 5 9-5" />
           </svg>
         </button>
-        {layersOpen ? (
-          <div className="absolute inset-x-0 bottom-0 z-[1001] border-t border-line bg-surface/97 px-3 py-2 shadow-float">
-            <LayerToggles
-              visible={visibleLayers}
-              counts={counts}
-              onToggle={onToggleLayer}
-              locale={locale}
-            />
-            {planner.chosen?.plan ? (
-              <label className="mt-1 flex min-h-11 items-center gap-2 text-sm font-medium text-ink">
-                <input
-                  type="checkbox"
-                  checked={routeDetails}
-                  onChange={(event) => setRouteDetails(event.target.checked)}
-                  className="h-5 w-5 accent-[#087f98]"
-                />
-                {t('mapRouteDetails')}
-              </label>
-            ) : null}
+
+        {communityFailed && visibleLayers.includes('community') ? (
+          <p
+            role="status"
+            className="absolute top-16 left-3 z-[1000] max-w-[60%] rounded-full bg-white px-3 py-1.5 text-xs font-medium text-caution-ink shadow-float"
+          >
+            {t('communityLoadFailed')}
+          </p>
+        ) : null}
+
+        {cardOpen && selected ? (
+          <ZoneCard
+            zone={selected}
+            trip={trip}
+            planner={planner}
+            onPlan={openPlan}
+            onClose={onClearSelection}
+            locale={locale}
+            compact={covered}
+          />
+        ) : null}
+
+        {/* The key to the picture of the sea that is on. With a zone's card
+            open it moves to the top, where nothing else is then. */}
+        {seaLayer && open === null ? (
+          <div
+            className={`absolute left-3 z-[1000] w-[14rem] max-w-[calc(100%-5.5rem)] rounded-2xl bg-white/95 p-3 shadow-float ${
+              cardOpen ? 'top-3' : 'bottom-7 max-lg:bottom-11'
+            }`}
+          >
+            <p className="text-sm font-semibold text-ink">{t(seaLayer.textKey)}</p>
+            {seaReading === 'ready' ? (
+              <SeaKey
+                layer={seaLayer.id}
+                field={oceanField}
+                wind={windField}
+                locale={locale}
+                t={t}
+                hour={hour}
+                brief
+              />
+            ) : seaReading === 'failed' && hour ? (
+              <p role="status" className="text-xs font-medium text-caution-ink">
+                {t('layerNotAsked', { d: dayText(hour, locale, true) })}
+              </p>
+            ) : (
+              <p role="status" className="text-xs font-medium text-caution-ink">
+                {t((seaReading && READING_TEXT[seaReading]) ?? 'layerLoading')}
+              </p>
+            )}
           </div>
         ) : null}
-        <RoutePanel
-          locale={locale}
-          rankedPfz={rankedPfz}
-          pfzUnread={pfzUnread}
-          selectedPfzId={selectedPfzId}
-          onSelectPfz={onSelectPfz}
-          planner={planner}
-          onNextBest={onNextBest}
-          watching={watching}
-          onOpenWatch={onOpenWatch}
-        />
+
+        {cardOpen || layersOpen ? null : (
+          <RoutePanel
+            locale={locale}
+            rankedPfz={rankedPfz}
+            pfzUnread={pfzUnread}
+            hasPlace={(viewPoint ?? userLocation) !== null}
+            trip={trip}
+            selectedPfzId={selectedPfzId}
+            onSelectPfz={pick}
+            planner={planner}
+            onNextBest={onNextBest}
+            watching={watching}
+            onOpenWatch={onOpenWatch}
+            view={open === 'route' || open === 'zones' ? open : null}
+            onViewChange={changePlan}
+          />
+        )}
+
+        {layersOpen ? (
+          <LayerPanel
+            basemap={basemap}
+            onBasemap={pickBasemap}
+            unreachable={unreachable}
+            visible={visibleLayers}
+            readings={readings}
+            onToggle={onToggleLayer}
+            field={oceanField}
+            wind={windField}
+            hour={hour}
+            zonesNear={
+              rankedPfz.filter(
+                ({ usable, wayKm }) => usable && wayKm !== null && wayKm <= PFZ_REACH_KM,
+              ).length
+            }
+            windMoving={windMoving}
+            onWindMoving={setWindMoving}
+            onClose={() => setOpen(null)}
+            locale={locale}
+          />
+        ) : null}
       </div>
     </section>
   );

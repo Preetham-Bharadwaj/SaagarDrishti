@@ -36,6 +36,8 @@ export interface AgentContext {
    * what this conversation was shown. Null when it points at none.
    */
   shownZone?: ShownZone | null;
+  /** They pointed at a zone that was shown for another harbour or coast. */
+  zoneElsewhere?: boolean;
   /** Set when the position is not a fresh fix of the user's own. */
   locationNote?: string | null;
   /** True when the answer is for a place named over the user's real position. */

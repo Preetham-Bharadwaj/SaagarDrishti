@@ -103,7 +103,7 @@ export function buildReportMarkdown(question: string, answer: ChatMessage): stri
           source.ageSeconds !== null
             ? ` (retrieved ${Math.round(source.ageSeconds / 60)} min ago)`
             : '';
-        return `- [${source.name}](${source.url}) — ${source.status}${age}${source.note ? `: ${source.note}` : ''}`;
+        return `- [${source.name}](${source.url}) — ${source.status}${age}${source.note && source.status !== 'unavailable' ? `: ${source.note}` : ''}`;
       }),
       '',
     );

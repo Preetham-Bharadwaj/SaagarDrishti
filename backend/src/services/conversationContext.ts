@@ -1,6 +1,9 @@
 import {
   CAPABILITIES,
+  PFZ_REACH_KM,
   SUPPORTED_LOCALES,
+  type ChatClientContext,
+  type GeoPoint,
   type PfzAdvisory,
   type ZoneReference,
 } from '@saagardrishti/shared';
@@ -8,7 +11,7 @@ import { z } from 'zod';
 
 import { query } from '../db/pool';
 import { logger } from '../utils/logger';
-import { nearestPointOnLines } from '../utils/geo';
+import { haversineKm, nearestPointOnLines } from '../utils/geo';
 
 /**
  * What a conversation remembers between turns.
@@ -36,6 +39,10 @@ const ShownZone = z.object({
 });
 export type ShownZone = z.infer<typeof ShownZone>;
 
+/** `moving` is a measured position: a boat that may have gone on since. */
+const TripPlace = z.object({ point: Point, moving: z.boolean() });
+export type TripPlace = z.infer<typeof TripPlace>;
+
 const ContextSchema = z.object({
   location: z
     .object({
@@ -44,6 +51,14 @@ const ContextSchema = z.object({
       label: z.string().max(120).nullable(),
       at: z.string(),
       accuracyM: z.number().nullable(),
+      /**
+       * Where the user themself was, or the harbour they had picked, when a
+       * place was named. Once that changes, the named place is let go.
+       */
+      device: z
+        .object({ point: Point, source: z.enum(['gps', 'manual']) })
+        .nullable()
+        .default(null),
     })
     .nullable()
     .default(null),
@@ -60,9 +75,15 @@ const ContextSchema = z.object({
   window: Window.nullable().default(null),
   zones: z.array(ShownZone).max(6).default([]),
   selectedZoneId: z.string().max(200).nullable().default(null),
+  /** Where the boat was to leave from when those zones were shown. */
+  zonesFrom: TripPlace.nullable().default(null),
   /** Where the last planned route went, by name or zone id. */
   route: z
-    .object({ destinationName: z.string().max(200).nullable(), zoneId: z.string().nullable() })
+    .object({
+      destinationName: z.string().max(200).nullable(),
+      zoneId: z.string().nullable(),
+      from: TripPlace.nullable().default(null),
+    })
     .nullable()
     .default(null),
   /** Official alert ids in force at the last answer. */
@@ -100,17 +121,6 @@ export async function loadContext(sessionId: string): Promise<ConversationContex
   }
 }
 
-export async function saveContext(sessionId: string, context: ConversationContext): Promise<void> {
-  try {
-    await query('UPDATE chat_sessions SET context = $2::jsonb WHERE id = $1', [
-      sessionId,
-      JSON.stringify(ContextSchema.parse(context)),
-    ]);
-  } catch (error) {
-    logger.warn({ err: error }, 'Conversation memory could not be saved');
-  }
-}
-
 export function minutesSince(iso: string, now = new Date()): number {
   const at = Date.parse(iso);
   return Number.isNaN(at) ? Number.POSITIVE_INFINITY : Math.max(0, (now.getTime() - at) / 60_000);
@@ -131,6 +141,70 @@ export function reusableLocation(
   return location.source !== 'gps' || minutesSince(location.at, now) <= POSITION_FRESH_MINUTES
     ? location
     : null;
+}
+
+/** Two harbours are further apart than this; two readings of one are not. */
+const SAME_HARBOUR_KM = 1;
+/** A boat under way is still off the same coast. */
+const SAME_COAST_KM = 50;
+
+/**
+ * Whether the user has gone somewhere else, or picked another harbour, since a
+ * place was named. "And tomorrow?" is then about where they are now.
+ */
+export function hasMoved(
+  location: NonNullable<ConversationContext['location']>,
+  device: GeoPoint,
+  client: Pick<ChatClientContext, 'locationSource' | 'ownPlace'>,
+): boolean {
+  if (client.ownPlace) return true;
+  const source = client.locationSource === 'manual' ? 'manual' : 'gps';
+  // A first fix says where they are, not that they went anywhere. A harbour
+  // picked after the place was named is a choice.
+  if (!location.device) return source === 'manual';
+  return (
+    location.device.source !== source ||
+    haversineKm(location.device.point, device) >
+      (source === 'manual' ? SAME_HARBOUR_KM : SAME_COAST_KM)
+  );
+}
+
+/** Two names this close together leave from the same water. */
+export const SAME_PLACE_KM = 30;
+
+/**
+ * Whether what was worked out for one place still holds for a trip from
+ * another. A boat under way stays with the zones it set out for while they are
+ * in reach; another harbour, or another coast, is another trip.
+ */
+export function sameDeparture(
+  from: TripPlace | null,
+  now: TripPlace,
+  to: readonly GeoPoint[],
+): boolean {
+  const km = from ? haversineKm(from.point, now.point) : null;
+  if (km !== null && km <= SAME_PLACE_KM) return true;
+  if (km !== null && !(from?.moving && now.moving)) return false;
+  if (to.length === 0) return km !== null && km <= PFZ_REACH_KM;
+  return to.some((point) => haversineKm(point, now.point) <= PFZ_REACH_KM);
+}
+
+/** What a conversation remembers, without the zones and the route of another place. */
+export function forDeparture(context: ConversationContext, now: TripPlace): ConversationContext {
+  const { location, zones, route } = context;
+  // Conversations from before the place was kept: the one last answered for.
+  const last = location && { point: location.point, moving: location.source === 'gps' };
+  const points = zones.map(({ point }) => point);
+  const keepZones = zones.length === 0 || sameDeparture(context.zonesFrom ?? last, now, points);
+  const keepRoute =
+    !route || (route.zoneId !== null ? keepZones : sameDeparture(route.from ?? last, now, []));
+  return keepZones && keepRoute
+    ? context
+    : {
+        ...context,
+        ...(keepZones ? {} : { zones: [], selectedZoneId: null, zonesFrom: null }),
+        ...(keepRoute ? {} : { route: null }),
+      };
 }
 
 /** Which previously shown zone the user means, or null when none fits. */

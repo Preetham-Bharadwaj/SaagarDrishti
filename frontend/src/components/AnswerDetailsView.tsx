@@ -1,9 +1,10 @@
 'use client';
 
-import type { AssistantMetadata } from '@saagardrishti/shared';
+import type { AssistantMetadata, TripAssessment } from '@saagardrishti/shared';
 
 import { ForecastChart } from './ForecastChart';
 import { SourceChip } from './SourceChip';
+import { TripNote } from './TripNote';
 import { uiText } from '@/lib/i18n';
 
 const HEADING = 'text-xs font-semibold tracking-wide text-foam-300 uppercase';
@@ -14,9 +15,12 @@ const HEADING = 'text-xs font-semibold tracking-wide text-foam-300 uppercase';
  */
 export function AnswerDetailsView({
   metadata,
+  trip = metadata.trip ?? null,
   uiLocale,
 }: {
   metadata: AssistantMetadata;
+  /** The trip as it stands now; the answer's own when it is an older one. */
+  trip?: TripAssessment | null;
   uiLocale: string;
 }) {
   const t = uiText(uiLocale);
@@ -25,10 +29,15 @@ export function AnswerDetailsView({
     <div className="space-y-3 text-sm text-foam-100">
       {uiLocale !== 'en' ? <p className="text-xs text-foam-300">{t('detailsEnglish')}</p> : null}
 
+      <TripNote trip={trip} t={t} />
+
       {metadata.layers?.focus ? (
         <section>
           <h4 className={HEADING}>Forecast chart</h4>
-          <ForecastChart point={metadata.layers.focus} />
+          <ForecastChart
+            point={metadata.layers.focus}
+            window={metadata.trip?.window ?? metadata.understanding?.timeWindow ?? null}
+          />
         </section>
       ) : null}
 
@@ -95,16 +104,42 @@ export function AnswerDetailsView({
   );
 }
 
-export function AnswerSourcesView({ metadata }: { metadata: AssistantMetadata }) {
+/** India's official sea warnings come from these. One of them unread is one gap, not four. */
+const isOfficial = (id: string): boolean => id.startsWith('imd-') || id === 'ndma-sachet';
+
+/**
+ * Who each reading came from and when. A source that could not be read keeps
+ * its own chip, and why it matters is said once, in words for a fisherman:
+ * what is wrong on our side belongs in the server's log.
+ */
+export function AnswerSourcesView({
+  metadata,
+  uiLocale = 'en',
+}: {
+  metadata: AssistantMetadata;
+  uiLocale?: string;
+}) {
+  const t = uiText(uiLocale);
+  const unread = metadata.sources.filter((source) => source.status === 'unavailable');
   return (
     <div className="space-y-2">
+      {unread.some((source) => isOfficial(source.id)) ? (
+        <p className="text-sm font-medium text-ink">{t('sourcesOfficialUnread')}</p>
+      ) : null}
+      {unread
+        .filter((source) => !isOfficial(source.id))
+        .map((source) => (
+          <p key={`${source.id}-unread`} className="text-sm text-ink">
+            {t('sourceUnread', { name: source.name })}
+          </p>
+        ))}
       <div className="flex flex-wrap gap-1.5">
         {metadata.sources.map((source) => (
-          <SourceChip key={source.id} source={source} />
+          <SourceChip key={source.id} source={source} locale={uiLocale} />
         ))}
       </div>
       {metadata.sources
-        .filter((source) => source.note)
+        .filter((source) => source.note && source.status !== 'unavailable')
         .map((source) => (
           <p key={`${source.id}-note`} className="text-xs text-foam-300/80">
             {source.name}: {source.note}

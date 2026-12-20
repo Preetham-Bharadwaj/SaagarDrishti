@@ -11,6 +11,7 @@ import {
   type CycloneTrack,
   type GeoPoint,
   type MarineAlert,
+  type HighSeasReading,
   type MarineBulletin,
   type MarineForecast,
   type RiskLevel,
@@ -19,12 +20,12 @@ import {
   type WeatherForecast,
 } from '@saagardrishti/shared';
 
-import { alertConcernsState } from './alertService';
+import { bulletinConcerns, bulletinEnded, bulletinSpan } from './bulletinStanding';
 import { levelFrom } from './riskService';
 import { hazardSource, worded, type Hazard, type HazardFamily } from './safetyHazard';
 import type { ZoneEvaluation } from './zoneProximity';
 import { THUNDERSTORM_CODE } from '../agents/weatherAgent';
-import { parseImdDateTime, sliceHours } from '../datasources';
+import { sliceHours } from '../datasources';
 import { roundTo } from '../utils/geo';
 
 /**
@@ -131,14 +132,8 @@ function officialHazards(alerts: readonly MarineAlert[], now: Date): Hazard[] {
 /** IMD writes "Nil" into a bulletin that carries no warning. */
 const NO_WARNING = /^(nil|none|no warnings?|n\/?a|-+)\.?$/i;
 
-/** "24 hours" counted from the issue time, or a date IMD wrote out. */
-function bulletinEnd(bulletin: MarineBulletin): string | null {
-  const from = parseImdDateTime(bulletin.validFrom);
-  const hours = /(\d{1,3})\s*(h|hr|hrs|hour|hours)\b/i.exec(bulletin.validity ?? '');
-  return from && hours
-    ? new Date(Date.parse(from) + Number(hours[1]) * 3_600_000).toISOString()
-    : parseImdDateTime(bulletin.validity);
-}
+const isoOf = (at: number | undefined): string | null =>
+  at === undefined ? null : new Date(at).toISOString();
 
 function bulletinHazards(
   bulletins: readonly MarineBulletin[],
@@ -148,17 +143,17 @@ function bulletinHazards(
   return bulletins
     .flatMap((bulletin): Hazard[] => {
       const text = bulletin.warning?.trim();
-      const validFrom = parseImdDateTime(bulletin.validFrom);
-      const validTo = bulletinEnd(bulletin);
+      const span = bulletinSpan(bulletin);
+      const validFrom = isoOf(span.from?.earliest);
+      const validTo = isoOf(span.to?.latest);
       if (
         !text ||
         NO_WARNING.test(text) ||
-        warningValidity({ from: validFrom, to: validTo }, now) === 'expired'
+        bulletinEnded(bulletin, now) ||
+        !bulletinConcerns(bulletin, coast)
       ) {
         return [];
       }
-      const areas = bulletin.area ? [bulletin.area] : [];
-      if (coast && !alertConcernsState({ areas, issuedBy: bulletin.issuedBy }, coast)) return [];
       const sourceId = bulletin.kind === 'port' ? 'imd-port-warning' : 'imd-marine-bulletin';
       return [
         {
@@ -196,6 +191,40 @@ function bulletinHazards(
       ];
     })
     .slice(0, 6);
+}
+
+/** IMD's storm warning for ships. It can warn; nothing it says resolves a warning. */
+function openSeaHazards(reading: HighSeasReading | null): Hazard[] {
+  const text = reading?.stormWarning;
+  if (!reading || !text) return [];
+  return [
+    {
+      id: 'bulletin.high-seas',
+      family: 'bulletins',
+      code: 'official_warning',
+      hazardClass: 'official_warning',
+      severity: 'severe',
+      title: 'IMD storm warning for the open sea',
+      description: text.slice(0, 400),
+      params: { kind: 'other', issuer: 'India Meteorological Department' },
+      location: { label: null, point: null, coverage: 'unknown' },
+      distanceKm: null,
+      source: hazardSource('imd-high-seas', true),
+      publishedAt: reading.issuedAt,
+      validFrom: reading.issuedAt,
+      validTo: reading.validTo,
+      evidence: [
+        {
+          label: 'Bulletin',
+          value: reading.bulletinId,
+          sourceId: 'imd-high-seas',
+          retrievedAt: null,
+        },
+      ],
+      action: 'follow_issuer',
+      materialKey: text.slice(0, 200),
+    },
+  ];
 }
 
 function cycloneHazards(tracks: readonly CycloneTrack[]): Hazard[] {
@@ -543,6 +572,10 @@ export interface GatheredEvidence {
   /** The feed behind `alerts` was read recently, so one missing from it has ended. */
   alertsCurrent: boolean;
   bulletins: MarineBulletin[] | null;
+  /** Every IMD bulletin feed was read just now, so a warning missing from them has ended. */
+  bulletinsCurrent: boolean;
+  /** IMD's open-sea forecast here, when it was read and is in force. */
+  highSeas: HighSeasReading | null;
   /** State the boat is off, to leave out bulletins about another one. */
   coast: string | null;
   cyclones: CycloneTrack[] | null;
@@ -575,7 +608,9 @@ export function evaluateEvidence(evidence: GatheredEvidence, now: Date): Evaluat
   }
   if (evidence.bulletins) {
     add('bulletins', bulletinHazards(evidence.bulletins, evidence.coast, now));
+    if (!evidence.bulletinsCurrent) evaluated.delete('bulletins');
   }
+  hazards.push(...openSeaHazards(evidence.highSeas));
   if (evidence.cyclones) add('cyclones', cycloneHazards(evidence.cyclones));
 
   const { here, destination } = evidence;

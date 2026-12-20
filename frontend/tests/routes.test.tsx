@@ -76,8 +76,13 @@ describe('route cards', () => {
   const closed = option('b', 'excluded', false);
 
   it('say what is missing in words, and keep the disclaimer in view', () => {
-    const text = cards([doubtful, closed]).textContent ?? '';
-    expect(text).toContain(routeStatusLabel('insufficient_evidence', 'en'));
+    const card = cards([doubtful, closed]);
+    // Folded: the verdict and the disclaimer. The figures are one tap away.
+    expect(card.textContent).toContain(routeStatusLabel('insufficient_evidence', 'en'));
+    expect(card.textContent).toContain(t('safetyDisclaimer'));
+    expect(card.textContent).not.toContain(t('routeSpeed'));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(t('viewDetails')) }));
+    const text = card.textContent ?? '';
     expect(text).toContain(t('routeNoForecast'));
     expect(text).toContain(t('safetyDisclaimer'));
     expect(text).not.toContain(t('routeWhy'));
@@ -85,6 +90,7 @@ describe('route cards', () => {
 
   it('list an excluded option with its status and no way to draw it', () => {
     cards([doubtful, closed]);
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(t('viewDetails')) }));
     fireEvent.click(screen.getByRole('button', { name: /options|compare/i }));
     expect(document.body.textContent).toContain(routeStatusLabel('excluded', 'en'));
     expect(screen.queryByRole('button', { name: t('routeShow') })).toBeNull();

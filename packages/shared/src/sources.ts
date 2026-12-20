@@ -8,6 +8,12 @@ import type { EvidenceProvenance } from './planning';
 
 export type SourceStatus = 'live' | 'cached' | 'unavailable';
 
+/**
+ * Why a source was not read, as a code the app can word in every language.
+ * Details such as a status line or a missing setting stay in the server's log.
+ */
+export type SourceReason = 'access' | 'busy' | 'slow' | 'unreachable';
+
 export interface SourceRef {
   /** Stable machine id, e.g. `open-meteo-marine`. */
   id: string;
@@ -21,6 +27,7 @@ export interface SourceRef {
   ageSeconds: number | null;
   /** Why a source is cached or unavailable — shown to the user verbatim. */
   note?: string;
+  reason?: SourceReason;
 }
 
 /** A single fact the answer rests on, tied back to the source that produced it. */

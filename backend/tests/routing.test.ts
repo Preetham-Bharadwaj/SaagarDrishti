@@ -102,6 +102,19 @@ vi.mock('../src/services/geoService', async (importOriginal) => ({
 }));
 vi.mock('../src/datasources', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/datasources')>()),
+  // Never the network. Its own tests are in providers.test.ts.
+  fetchHighSeasForecast: async () => ({
+    ok: false,
+    error: 'not asked in this test',
+    source: {
+      id: 'imd-high-seas',
+      name: 'IMD',
+      url: '',
+      status: 'unavailable',
+      retrievedAt: null,
+      ageSeconds: null,
+    },
+  }),
   fetchMarineForecasts: (...args: unknown[]) => world.marine(...args),
   fetchWeatherForecasts: (...args: unknown[]) => world.weather(...args),
   fetchSeaAreaBulletins: () => world.bulletins(),

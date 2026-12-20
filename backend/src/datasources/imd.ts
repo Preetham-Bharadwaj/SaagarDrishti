@@ -5,6 +5,13 @@ import { env } from '../config/env';
 import { haversineKm, roundTo } from '../utils/geo';
 
 /**
+ * Two tries here and two at GDACS must fit in the 30 s an agent is given:
+ * when they did not, a slow IMD cost the wave and wind forecast read beside it.
+ * A feed that misses this is reported as not read, never as "no warnings".
+ */
+const FEED_LIMITS = { timeoutMs: 7_000, retries: 1 } as const;
+
+/**
  * Adapter for the India Meteorological Department public API
  * (https://api.imd.gov.in/public/api_reference.html).
  *
@@ -17,17 +24,16 @@ import { haversineKm, roundTo } from '../utils/geo';
 type Row = Record<string, unknown>;
 
 /**
- * IMD's API requires both an `x-api-key` and an `Authorization: Bearer <JWT>`
- * header. Returns them only when both are configured; otherwise an empty object,
- * so the request still goes out and fails with a clear 401 the dashboard reports.
+ * IMD's API wants an `x-api-key` and an `Authorization: Bearer <JWT>` header.
+ * Without both it refuses every request, so it is not asked: its five endpoints
+ * used to be waited for by every question only to be told so. Pointed at
+ * another address (`IMD_API_BASE`), it is asked as it stands.
  */
-function imdAuthHeaders(): Record<string, string> {
-  const key = env.sources.imdApiKey;
-  const token = env.sources.imdAuthToken;
-  if (!key || !token) {
-    return {};
-  }
-  return { 'x-api-key': key, Authorization: `Bearer ${token}` };
+function imdAccess(): { headers: Record<string, string>; locked: boolean } {
+  const { imdApiKey: key, imdAuthToken: token, imdApiBase } = env.sources;
+  return key && token
+    ? { headers: { 'x-api-key': key, Authorization: `Bearer ${token}` }, locked: false }
+    : { headers: {}, locked: /(^|\.)imd\.gov\.in$/.test(new URL(imdApiBase).hostname) };
 }
 
 function asString(row: Row, ...keys: string[]): string | null {
@@ -123,25 +129,30 @@ export async function fetchCycloneTracks(
   // one caller's distance; distances are added per request afterwards.
   const outcome = await fetchJson<CycloneTrack[]>({
     sourceId: 'imd-cyclone',
-    url: `${env.sources.imdApiBase}/cyclone_track`,
-    cacheKey: 'imd:cyclone_track',
+    url: `${env.sources.imdApiBase}/cyclonetrack`,
+    cacheKey: 'imd:cyclonetrack',
     ttlSeconds: 1800,
-    headers: imdAuthHeaders(),
+    ...imdAccess(),
+    ...FEED_LIMITS,
     parse: (raw) => {
       if (typeof raw !== 'object' || raw === null) {
         throw new Error('Unexpected IMD cyclone response');
       }
-      const data = (raw as { data?: unknown }).data;
+      const { data, status } = raw as { data?: unknown; status?: unknown };
       if (data === undefined || data === null) {
-        return [];
+        // "None" only from an answer that says it is one, never from an error body.
+        if (status === true) return [];
+        throw new Error('Unexpected IMD cyclone response');
       }
 
       const container = typeof data === 'object' ? (data as Row) : {};
       const observed = parseFixes(container.observed);
       const forecast = parseFixes(container.forecast);
 
+      const listed = toArray(container.observed).length + toArray(container.forecast).length;
       const all = [...observed, ...forecast];
       if (all.length === 0) {
+        if (listed > 0) throw new Error('No position in the IMD cyclone track could be read');
         return [];
       }
 
@@ -158,13 +169,15 @@ export async function fetchCycloneTracks(
         byName.set(fix.name, entry);
       }
 
-      return [...byName.entries()].map(([name, entry]) => ({
-        name,
-        observed: entry.observed,
-        forecast: entry.forecast,
-        nearestDistanceKm: null,
-        sourceId: 'imd-cyclone',
-      }));
+      return [...byName.entries()]
+        .filter(([, entry]) => isRecent(entry))
+        .map(([name, entry]) => ({
+          name,
+          observed: entry.observed,
+          forecast: entry.forecast,
+          nearestDistanceKm: null,
+          sourceId: 'imd-cyclone',
+        }));
     },
   });
   return outcome.ok ? { ...outcome, value: withDistances(outcome.value, near) } : outcome;
@@ -184,12 +197,49 @@ export function withDistances(tracks: CycloneTrack[], near: GeoPoint | null): Cy
   });
 }
 
-function parseBulletins(raw: unknown, kind: MarineBulletin['kind']): MarineBulletin[] {
-  const rows = Array.isArray(raw) ? toArray(raw) : toArray((raw as { data?: unknown })?.data);
+/** The track may still hold a storm that is over. Two days is our own limit, not IMD's. */
+const STORM_OVER_MS = 48 * 3_600_000;
 
-  return rows.flatMap((row, index) => {
+function isRecent({ observed, forecast }: { observed: CycloneFix[]; forecast: CycloneFix[] }) {
+  const times = [...observed, ...forecast].map((fix) => Date.parse(fix.observedAt ?? ''));
+  // One that cannot be dated is kept: a storm too many is better than one missed.
+  return times.some((at) => Number.isNaN(at) || Date.now() - at < STORM_OVER_MS);
+}
+
+/** IMD writes "NIL", "NIL at all Ports" and the like where it has no warning. */
+const NIL = /^(nil|none|no warnings?|n\/?a|-+)(\s+(at|for|over)\s+all\s+(the\s+)?ports?)?\s*\.?$/i;
+
+const orNone = (text: string | null): string | null => (text && !NIL.test(text) ? text : null);
+
+/** The rows, or an error: an error body or a login page is not an empty bulletin. */
+function rowsOf(raw: unknown): Row[] {
+  const list = Array.isArray(raw) ? raw : (raw as { data?: unknown } | null)?.data;
+  if (!Array.isArray(list)) throw new Error('Unexpected IMD bulletin response');
+  return toArray(list);
+}
+
+/** IMD may list one bulletin twice, before and after a change. The newer is kept. */
+function newestOfEach(bulletins: MarineBulletin[]): MarineBulletin[] {
+  const byId = new Map<string, MarineBulletin>();
+  for (const bulletin of bulletins) {
+    const held = byId.get(bulletin.id);
+    const stamp = (item: MarineBulletin) => item.updatedAt ?? item.validFrom ?? '';
+    // "YYYY-MM-DD HH:MM:SS" sorts by time as text.
+    if (!held || stamp(bulletin) >= stamp(held)) byId.set(bulletin.id, bulletin);
+  }
+  return [...byId.values()];
+}
+
+/** Exported for tests. */
+export function parseBulletins(raw: unknown, kind: MarineBulletin['kind']): MarineBulletin[] {
+  const rows = rowsOf(raw);
+
+  const read = rows.flatMap((row, index) => {
     const id = asString(row, 'Id', 'ID', 'id') ?? `${kind}-${index}`;
-    const warning = asString(row, 'TTT Warning', 'Warning', 'warning');
+    const storm = orNone(asString(row, 'TTT Warning', 'Warning', 'warning'));
+    // A signal hoisted at a port is a warning in its own right.
+    const signal = orNone(asString(row, 'Port Signal', 'PortSignal'));
+    const warning = [storm, signal && `Port signal: ${signal}`].filter(Boolean).join('. ') || null;
     const wind = asString(row, 'Wind', 'wind');
     const sea = asString(row, 'Sea Condition', 'SeaCondition');
 
@@ -212,9 +262,14 @@ function parseBulletins(raw: unknown, kind: MarineBulletin['kind']): MarineBulle
         seaCondition: sea,
         weather: asString(row, 'Weather', 'weather'),
         visibility: asString(row, 'Visibility', 'visibility'),
+        updatedAt: asString(row, 'Update Time', 'UpdateTime'),
       },
     ];
   });
+  if (rows.length > 0 && read.length === 0) {
+    throw new Error('No IMD bulletin in the response could be read');
+  }
+  return newestOfEach(read);
 }
 
 /** Sea-area bulletin: offshore conditions for the Indian Ocean sea areas. */
@@ -224,7 +279,8 @@ export async function fetchSeaAreaBulletins(): Promise<FetchOutcome<MarineBullet
     url: `${env.sources.imdApiBase}/seabulletin`,
     cacheKey: 'imd:seabulletin',
     ttlSeconds: 3600,
-    headers: imdAuthHeaders(),
+    ...imdAccess(),
+    ...FEED_LIMITS,
     parse: (raw) => parseBulletins(raw, 'sea_area'),
   });
 }
@@ -236,7 +292,8 @@ export async function fetchCoastalBulletins(): Promise<FetchOutcome<MarineBullet
     url: `${env.sources.imdApiBase}/coastalbulletin`,
     cacheKey: 'imd:coastalbulletin',
     ttlSeconds: 3600,
-    headers: imdAuthHeaders(),
+    ...imdAccess(),
+    ...FEED_LIMITS,
     parse: (raw) => parseBulletins(raw, 'coastal'),
   });
 }
@@ -248,30 +305,36 @@ export async function fetchPortWarnings(): Promise<FetchOutcome<MarineBulletin[]
     url: `${env.sources.imdApiBase}/portwarning`,
     cacheKey: 'imd:portwarning',
     ttlSeconds: 3600,
-    headers: imdAuthHeaders(),
-    parse: (raw) => {
-      const rows = Array.isArray(raw) ? toArray(raw) : toArray((raw as { data?: unknown })?.data);
-      return rows.flatMap((row, index) => {
-        const warning = asString(row, 'Warning', 'warning');
-        if (warning === null) {
-          return [];
-        }
-        return [
-          {
-            id: `port:${asString(row, 'Port Id', 'PortId', 'Id') ?? index}`,
-            kind: 'port' as const,
-            issuedBy: asString(row, 'Issued By', 'Issued by') ?? 'India Meteorological Department',
-            validFrom: asString(row, 'Date of Issue', 'DateOfIssue'),
-            validity: null,
-            area: asString(row, 'Port Name', 'PortName'),
-            warning,
-            wind: null,
-            seaCondition: null,
-            weather: null,
-            visibility: null,
-          },
-        ];
-      });
-    },
+    ...imdAccess(),
+    ...FEED_LIMITS,
+    parse: parsePortWarnings,
   });
+}
+
+/** Only the ports that have a warning. Exported for tests. */
+export function parsePortWarnings(raw: unknown): MarineBulletin[] {
+  const rows = rowsOf(raw);
+  const known = rows.filter((row) => asString(row, 'Port Id', 'PortId', 'Id', 'Port Name'));
+  if (rows.length > 0 && known.length === 0) {
+    throw new Error('No IMD port warning in the response could be read');
+  }
+  const ports = known.map((row): MarineBulletin => {
+    const name = asString(row, 'Port Name', 'PortName');
+    return {
+      id: `port:${asString(row, 'Port Id', 'PortId', 'Id') ?? name}`,
+      kind: 'port',
+      issuedBy: asString(row, 'Issued By', 'Issued by') ?? 'India Meteorological Department',
+      validFrom: asString(row, 'Date of Issue', 'DateOfIssue'),
+      validity: null,
+      area: name,
+      warning: orNone(asString(row, 'Warning', 'warning')),
+      wind: null,
+      seaCondition: null,
+      weather: null,
+      visibility: null,
+    };
+  });
+  // The newest word on each port first, and only then whether it is a warning:
+  // a later "NIL" ends the one before it.
+  return newestOfEach(ports).filter(({ warning }) => warning !== null);
 }

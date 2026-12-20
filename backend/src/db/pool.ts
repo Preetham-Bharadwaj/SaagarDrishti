@@ -2,6 +2,7 @@ import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg
 
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
+import { MEASURING, noteTiming } from '../utils/turnTiming';
 
 export const pool = new Pool({
   connectionString: env.database.url,
@@ -15,7 +16,10 @@ export const pool = new Pool({
     : undefined,
   // Fail fast when the database is down instead of hanging the request.
   connectionTimeoutMillis: 5_000,
-  idleTimeoutMillis: 30_000,
+  // Opening a connection to a hosted database takes seconds, so one that is
+  // idle between two questions is kept.
+  idleTimeoutMillis: 5 * 60_000,
+  keepAlive: true,
 });
 
 /**
@@ -27,12 +31,29 @@ pool.on('error', (error) => {
   logger.error({ err: error }, 'Unexpected error on idle PostgreSQL client');
 });
 
+/**
+ * A hosted pooler takes a fixed number of connections from all servers together
+ * (15 on Supabase's free plan). While one restarts, its old ones still count.
+ */
+const FULL_WAIT_MS = 400;
+
+/** Names a statement in the timings: its first table, never its values. */
+const tableOf = (text: string): string =>
+  /\b(?:from|into|update)\s+([a-z_]+)/i.exec(text)?.[1]?.toLowerCase() ?? 'other';
+
 export async function query<T extends QueryResultRow>(
   text: string,
   params: ReadonlyArray<unknown> = [],
 ): Promise<QueryResult<T>> {
   const startedAt = Date.now();
-  const result = await pool.query<T>(text, params as unknown[]);
+  const result = await pool.query<T>(text, params as unknown[]).catch(async (error: unknown) => {
+    // No connection was given, so nothing was run: asking again is safe.
+    if (!/max clients reached/i.test(describeDbError(error))) throw error;
+    await new Promise((resolve) => setTimeout(resolve, FULL_WAIT_MS));
+    return pool.query<T>(text, params as unknown[]);
+  });
+  const sent = MEASURING ? JSON.stringify(result.rows).length : 0;
+  noteTiming('sql', tableOf(text), 'ok', startedAt, sent);
   logger.debug(
     { durationMs: Date.now() - startedAt, rows: result.rowCount },
     'Executed SQL statement',
@@ -82,6 +103,17 @@ export function describeDbError(error: unknown): string {
       : error.message;
   }
   return String(error);
+}
+
+/**
+ * Opens a few connections before anybody asks. Each takes over a second to a
+ * hosted database, and the first question needs several at the same moment.
+ */
+export async function warmPool(connections = 5): Promise<void> {
+  const wanted = Math.min(connections, env.database.poolMax);
+  await Promise.allSettled(
+    Array.from({ length: wanted }, () => pool.query('SELECT pg_sleep(0.2)')),
+  );
 }
 
 export interface DatabaseHealth {

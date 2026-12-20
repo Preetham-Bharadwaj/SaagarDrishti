@@ -7,16 +7,16 @@ import type {
   GeoPoint,
   SendMessageResponse,
 } from '@saagardrishti/shared';
-import type { PoolClient } from 'pg';
 
-import { query, withTransaction } from '../db/pool';
+import { query } from '../db/pool';
 import { NOBODY, type Requester } from '../middleware/requester';
 import { logger } from '../utils/logger';
 import { graphOrchestrator, type Orchestrator } from './agentOrchestrator';
-import { loadContext, saveContext } from './conversationContext';
+import { loadContext, parseContext, type ConversationContext } from './conversationContext';
 import { monitoringEvidence } from './safetyMonitor';
-import type { ProgressListener } from '../orchestrator/graph';
+import type { ProgressListener, ReadingListener, FoundListener } from '../orchestrator/graph';
 import { HttpError } from '../utils/httpError';
+import { MEASURING, stage, timingSummary, withTiming } from '../utils/turnTiming';
 
 interface SessionRow {
   id: string;
@@ -176,47 +176,86 @@ export async function listMessages(
   return rows.map(toMessage);
 }
 
-async function insertMessage(
-  client: PoolClient,
-  input: {
-    sessionId: string;
-    role: ChatRole;
-    content: string;
-    location: GeoPoint | null;
-    metadata: Record<string, unknown>;
-    at: Date;
-  },
-): Promise<ChatMessage> {
-  const { rows } = await client.query<MessageRow>(
-    `INSERT INTO chat_messages (session_id, role, content, location, metadata, created_at)
-     VALUES (
-       $1,
-       $2,
-       $3,
-       CASE
-         WHEN $4::double precision IS NULL OR $5::double precision IS NULL THEN NULL
-         ELSE ST_SetSRID(ST_MakePoint($4::double precision, $5::double precision), 4326)::geography
-       END,
-       $6::jsonb,
-       $7::timestamptz
+/**
+ * Stores the question, the answer, the chat's title and what it remembers in
+ * one statement: all of it or none, and one short round trip instead of eight.
+ */
+async function storeTurn(input: {
+  sessionId: string;
+  question: string;
+  location: GeoPoint | null;
+  locale: string;
+  askedAt: Date;
+  answer: string;
+  metadata: AssistantMetadata;
+  context: ConversationContext | null;
+}): Promise<{ userMessage: ChatMessage; assistantMessage: ChatMessage }> {
+  const { rows } = await query<Pick<MessageRow, 'id' | 'role' | 'created_at'>>(
+    `WITH said AS (
+       INSERT INTO chat_messages (session_id, role, content, location, metadata, created_at)
+       SELECT $1::uuid, turn.role, turn.content,
+              CASE WHEN turn.lon IS NULL OR turn.lat IS NULL THEN NULL
+                   ELSE ST_SetSRID(ST_MakePoint(turn.lon, turn.lat), 4326)::geography END,
+              turn.metadata, turn.at
+         FROM (VALUES
+                (1, 'user', $2::text, $3::double precision, $4::double precision, '{}'::jsonb, $5::timestamptz),
+                (2, 'assistant', $6::text, NULL, NULL, $7::jsonb, $8::timestamptz)
+              ) AS turn (n, role, content, lon, lat, metadata, at)
+        ORDER BY turn.n
+       RETURNING *
+     ), named AS (
+       UPDATE chat_sessions
+          SET title = CASE WHEN title = $9 THEN $10 ELSE title END,
+              context = COALESCE($11::jsonb, context),
+              locale = $12,
+              updated_at = now()
+        WHERE id = $1::uuid
      )
-     RETURNING ${MESSAGE_COLUMNS}`,
+     SELECT id, role, created_at FROM said ORDER BY seq`,
     [
       input.sessionId,
-      input.role,
-      input.content,
+      input.question,
       input.location?.longitude ?? null,
       input.location?.latitude ?? null,
-      JSON.stringify(input.metadata),
-      input.at.toISOString(),
+      input.askedAt.toISOString(),
+      input.answer,
+      // AssistantMetadata is a closed shape; the column stores arbitrary jsonb.
+      JSON.stringify(withoutCommunityRecords(input.metadata)),
+      new Date().toISOString(),
+      DEFAULT_SESSION_TITLE,
+      // The first question names the conversation.
+      deriveTitle(input.question),
+      input.context ? JSON.stringify(input.context) : null,
+      input.locale,
     ],
   );
-
-  const row = rows[0];
-  if (!row) {
+  const [asked, answered] = rows;
+  if (!asked || !answered) {
     throw HttpError.internal('Failed to store chat message');
   }
-  return toMessage(row);
+  // Only what the database decided is read back. Reading the whole answer again
+  // took half a minute on a slow line, with the answer ready all along.
+  const common = { sessionId: input.sessionId };
+  return {
+    userMessage: {
+      ...common,
+      id: asked.id,
+      role: 'user',
+      content: input.question,
+      location: input.location,
+      metadata: {},
+      createdAt: asked.created_at.toISOString(),
+    },
+    assistantMessage: {
+      ...common,
+      id: answered.id,
+      role: 'assistant',
+      content: input.answer,
+      location: null,
+      metadata: { ...input.metadata },
+      createdAt: answered.created_at.toISOString(),
+    },
+  };
 }
 
 /**
@@ -241,23 +280,23 @@ async function recordAgentRuns(
   messageId: string,
   trace: AssistantMetadata['trace'],
 ): Promise<void> {
-  for (const entry of trace) {
-    try {
-      await query(
-        `INSERT INTO agent_runs (session_id, message_id, agent, status, duration_ms, summary)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [
-          sessionId,
-          messageId,
-          entry.agent,
-          entry.status,
-          Math.max(0, Math.round(entry.durationMs)),
-          entry.summary.slice(0, 500),
-        ],
-      );
-    } catch (error) {
-      logger.debug({ err: error, agent: entry.agent }, 'Could not record an agent run');
-    }
+  if (trace.length === 0) return;
+  try {
+    await query(
+      `INSERT INTO agent_runs (session_id, message_id, agent, status, duration_ms, summary)
+       SELECT $1::uuid, $2::uuid, run.*
+         FROM unnest($3::text[], $4::text[], $5::int[], $6::text[]) AS run`,
+      [
+        sessionId,
+        messageId,
+        trace.map((entry) => entry.agent),
+        trace.map((entry) => entry.status),
+        trace.map((entry) => Math.max(0, Math.round(entry.durationMs))),
+        trace.map((entry) => entry.summary.slice(0, 500)),
+      ],
+    );
+  } catch (error) {
+    logger.debug({ err: error }, 'Could not record the agent runs');
   }
 }
 
@@ -268,93 +307,119 @@ async function recordAgentRuns(
  * database connection is held while slow providers are waited for: ten people
  * asking at once used to be enough to stop the whole API.
  */
-export async function sendMessage(
-  input: {
-    sessionId: string;
-    content: string;
-    location?: GeoPoint;
-    requester?: Requester;
-    context?: ChatClientContext;
-    onProgress?: ProgressListener;
-  },
+export type SendInput = {
+  sessionId: string;
+  content: string;
+  location?: GeoPoint;
+  /** The language the app is in now. It changes the conversation's, never the conversation. */
+  locale?: string;
+  requester?: Requester;
+  context?: ChatClientContext;
+  onProgress?: ProgressListener;
+  onReading?: ReadingListener;
+  onFound?: FoundListener;
+  /** Aborted when the asker has gone: nothing more is begun or stored. */
+  signal?: AbortSignal;
+};
+
+/** The asker went away before the answer was ready. Nothing was stored. */
+export class TurnCancelled extends Error {
+  constructor() {
+    super('The question was cancelled');
+  }
+}
+
+export function sendMessage(
+  input: SendInput,
   orchestrator: Orchestrator = graphOrchestrator,
+): Promise<SendMessageResponse> {
+  return withTiming(async () => {
+    const startedAt = Date.now();
+    try {
+      return await answerTurn(input, orchestrator);
+    } finally {
+      if (MEASURING) {
+        logger.info(
+          {
+            totalMs: Date.now() - startedAt,
+            cancelled: input.signal?.aborted === true,
+            ...timingSummary(),
+          },
+          'Question timing',
+        );
+      }
+    }
+  });
+}
+
+async function answerTurn(
+  input: SendInput,
+  orchestrator: Orchestrator,
 ): Promise<SendMessageResponse> {
   const askedAt = new Date();
   const requester = input.requester ?? NOBODY;
-  const session = await getSession(input.sessionId, requester);
+  const session = await stage('session', () => getSession(input.sessionId, requester));
   const location = input.location ?? null;
+  const locale = input.locale ?? session.locale;
   // After the access check above, so one person's memory is never read for
   // another.
-  const conversation = await loadContext(session.id);
-  // Null unless the watch belongs to the person asking.
-  const monitoring = await monitoringEvidence(input.context?.monitorId, requester.userId);
-
+  //
   // This turn is not stored yet, so "history" means the turns before this
   // question. Reading it afterwards made every follow-up ("and what about
   // there?") look back at its own text and resolve nothing.
-  const priorTurns = await query<{ role: ChatRole; content: string }>(
-    `SELECT role, content
-       FROM chat_messages
-      WHERE session_id = $1
-      ORDER BY seq DESC
-      LIMIT 6`,
-    [session.id],
+  const [conversation, monitoring, priorTurns] = await stage('conversation', () =>
+    Promise.all([
+      loadContext(session.id),
+      // Null unless the watch belongs to the person asking.
+      monitoringEvidence(input.context?.monitorId, requester.userId),
+      query<{ role: ChatRole; content: string }>(
+        `SELECT role, content
+         FROM chat_messages
+        WHERE session_id = $1
+        ORDER BY seq DESC
+        LIMIT 6`,
+        [session.id],
+      ),
+    ]),
   );
 
   const reply = await orchestrator.handle({
     content: input.content,
     location,
-    locale: session.locale,
+    locale,
     history: priorTurns.rows.reverse().map((row) => ({ role: row.role, content: row.content })),
     viewerId: requester.userId,
     conversation,
     ...(input.context ? { client: input.context } : {}),
     ...(monitoring ? { monitoring } : {}),
     ...(input.onProgress ? { onProgress: input.onProgress } : {}),
+    ...(input.onReading ? { onReading: input.onReading } : {}),
+    ...(input.onFound ? { onFound: input.onFound } : {}),
+    ...(input.signal ? { signal: input.signal } : {}),
   });
 
-  const response = await withTransaction(async (client) => {
-    const userMessage = await insertMessage(client, {
+  // The asker has gone, or has asked something else meanwhile: an answer nobody
+  // saw must not become what the conversation remembers.
+  if (input.signal?.aborted) throw new TurnCancelled();
+
+  const stored = await stage('store', () =>
+    storeTurn({
       sessionId: session.id,
-      role: 'user',
-      content: input.content,
+      question: input.content,
       location,
-      metadata: {},
-      at: askedAt,
-    });
-
-    const assistantMessage = await insertMessage(client, {
-      sessionId: session.id,
-      role: 'assistant',
-      content: reply.content,
-      location: null,
-      // AssistantMetadata is a closed shape; the column stores arbitrary jsonb.
-      metadata: withoutCommunityRecords(reply.metadata) as unknown as Record<string, unknown>,
-      at: new Date(),
-    });
-
-    // First user turn names the conversation; the trigger refreshes updated_at.
-    await client.query(
-      `UPDATE chat_sessions
-          SET title = CASE
-                        WHEN title = $3 THEN $2
-                        ELSE title
-                      END,
-              updated_at = now()
-        WHERE id = $1`,
-      [session.id, deriveTitle(input.content), DEFAULT_SESSION_TITLE],
-    );
-
-    // The live reply still carries the map features; only the stored copy does not.
-    return {
-      userMessage,
-      assistantMessage: { ...assistantMessage, metadata: { ...reply.metadata } },
-    };
-  });
-
-  if (reply.context) {
-    await saveContext(session.id, reply.context);
-  }
-  await recordAgentRuns(session.id, response.assistantMessage.id, reply.metadata.trace);
+      locale,
+      askedAt,
+      answer: reply.content,
+      metadata: reply.metadata,
+      context: reply.context ? parseContext(reply.context) : null,
+    }),
+  );
+  // The live reply still carries the map features; only the stored copy does not.
+  const response: SendMessageResponse = {
+    userMessage: stored.userMessage,
+    assistantMessage: { ...stored.assistantMessage, metadata: { ...reply.metadata } },
+  };
+  // For the dashboard only, so the answer does not wait for it.
+  void recordAgentRuns(session.id, response.assistantMessage.id, reply.metadata.trace);
   return response;
 }

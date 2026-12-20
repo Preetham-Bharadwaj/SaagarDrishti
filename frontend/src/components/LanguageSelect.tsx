@@ -7,16 +7,16 @@ import { uiText } from '@/lib/i18n';
 interface LanguageSelectProps {
   value: string;
   onChange: (locale: string) => void;
-  /** Shown when no language model is configured to translate. */
-  disabledReason: string | null;
+  /** Open questions can only be answered in English just now. */
+  englishOnly: boolean;
 }
 
 // "Language", not "Answer language": this selector now sets the whole
 // interface, not only the language the answer is written in.
-export function LanguageSelect({ value, onChange, disabledReason }: LanguageSelectProps) {
+export function LanguageSelect({ value, onChange, englishOnly }: LanguageSelectProps) {
   const t = uiText(value);
   return (
-    <label className="flex items-center gap-1.5" title={disabledReason ?? t('languageLabel')}>
+    <label className="flex items-center gap-1.5" title={t('languageLabel')}>
       <span className="sr-only">{t('languageLabel')}</span>
       <select
         value={value}
@@ -29,10 +29,8 @@ export function LanguageSelect({ value, onChange, disabledReason }: LanguageSele
           </option>
         ))}
       </select>
-      {disabledReason ? (
-        <span className="text-[10px] text-signal-amber/80" title={disabledReason}>
-          {t('languageEnOnly')}
-        </span>
+      {englishOnly ? (
+        <span className="text-[10px] text-signal-amber/80">{t('languageEnOnly')}</span>
       ) : null}
     </label>
   );

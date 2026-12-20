@@ -6,6 +6,7 @@ import { env } from '../config/env';
 import { query } from '../db/pool';
 import { bearingDeg, nearestPointOnLines, roundTo } from '../utils/geo';
 import { logger } from '../utils/logger';
+import { packJson, unpackJson } from '../utils/packed';
 
 /**
  * INCOIS adapters.
@@ -23,9 +24,17 @@ import { logger } from '../utils/logger';
  * At no point is a fishing zone invented.
  */
 
-const PFZ_SETUP_NOTE =
-  'INCOIS PFZ source is not configured. Set INCOIS_PFZ_WFS_URL (and optionally ' +
-  'INCOIS_PFZ_LAYER) to your verified INCOIS GeoServer endpoint — see docs/DATA_SOURCES.md.';
+const NOT_SET_UP_NOTE = 'We cannot read this source at the moment.';
+const FROM_STORE_NOTE =
+  'This is the list stored earlier. Check the date against the official bulletin before you go.';
+let setupSaid = false;
+
+/** What to do about it is for whoever runs the server, so it goes to the log. */
+function reportMissingSetup(): void {
+  if (setupSaid) return;
+  setupSaid = true;
+  logger.warn('INCOIS_PFZ_WFS_URL is not set: see docs/DATA_SOURCES.md');
+}
 
 interface GeoJsonFeature {
   type: string;
@@ -200,19 +209,40 @@ function toAdvisories(collection: GeoJsonCollection, origin: GeoPoint | null): P
   });
 }
 
-async function saveSnapshot(collection: GeoJsonCollection): Promise<void> {
+/** The bulletin stored last, so that the same one is not sent again. */
+let saved: { text: string; at: number; id: string } | null = null;
+
+/**
+ * Stores a bulletin that has just been read from INCOIS. It is over a megabyte:
+ * storing it again with every answer once kept a slow line to the database busy
+ * for minutes. One that has not changed only gets its time updated.
+ */
+async function saveSnapshot(collection: GeoJsonCollection, readAt: number): Promise<void> {
+  if (saved && readAt <= saved.at) return;
+  const text = JSON.stringify(collection);
+  const previous = saved;
+  saved = { text, at: readAt, id: previous?.id ?? '' };
   try {
+    if (previous?.id && previous.text === text) {
+      const { rowCount } = await query(
+        'UPDATE pfz_snapshots SET fetched_at = now() WHERE id::text = $1',
+        [previous.id],
+      );
+      if (rowCount) return;
+    }
     const advisoryDate = collection.features
       .map((feature) => deriveAdvisoryDate(feature.properties))
       .filter((value): value is string => value !== null)
       .sort()
       .at(-1);
 
-    await query(
+    const { rows } = await query<{ id: string }>(
       `INSERT INTO pfz_snapshots (source_id, advisory_date, feature_count, payload)
-       VALUES ('incois-pfz', $1::date, $2, $3::jsonb)`,
-      [advisoryDate ?? null, collection.features.length, JSON.stringify(collection)],
+       VALUES ('incois-pfz', $1::date, $2, $3::jsonb) RETURNING id::text AS id`,
+      [advisoryDate ?? null, collection.features.length, packJson(collection)],
     );
+    saved = { text, at: readAt, id: rows[0]?.id ?? '' };
+    held = null;
 
     // Keep the archive bounded: the 30 most recent snapshots are plenty.
     await query(
@@ -222,11 +252,34 @@ async function saveSnapshot(collection: GeoJsonCollection): Promise<void> {
         )`,
     );
   } catch (error) {
+    saved = previous;
     logger.debug({ err: error }, 'Could not store PFZ snapshot');
   }
 }
 
-async function loadSnapshot(): Promise<{ collection: GeoJsonCollection; fetchedAt: Date } | null> {
+/** Read once and kept a while: it is over a megabyte, and an answer is waiting. */
+const SNAPSHOT_KEPT_MS = 10 * 60_000;
+type Snapshot = { collection: GeoJsonCollection; fetchedAt: Date };
+let held: { at: number; value: Promise<Snapshot | null> } | null = null;
+
+function loadSnapshot(): Promise<Snapshot | null> {
+  if (held && Date.now() - held.at < SNAPSHOT_KEPT_MS) return held.value;
+  const value = readSnapshot();
+  const entry = { at: Date.now(), value };
+  held = entry;
+  void value.then((snapshot) => {
+    if (!snapshot && held === entry) held = null;
+  });
+  return value;
+}
+
+/** Test seam: forgets what is held in memory, not what is stored. */
+export function forgetSnapshots(): void {
+  held = null;
+  saved = null;
+}
+
+async function readSnapshot(): Promise<Snapshot | null> {
   try {
     const { rows } = await query<{ payload: GeoJsonCollection; fetched_at: Date }>(
       // An empty bulletin is not worth falling back to: "INCOIS listed nothing
@@ -235,9 +288,8 @@ async function loadSnapshot(): Promise<{ collection: GeoJsonCollection; fetchedA
         WHERE feature_count > 0 ORDER BY fetched_at DESC LIMIT 1`,
     );
     const row = rows[0];
-    return row && isCollection(row.payload)
-      ? { collection: row.payload, fetchedAt: row.fetched_at }
-      : null;
+    const collection = row ? unpackJson<GeoJsonCollection>(row.payload) : null;
+    return row && isCollection(collection) ? { collection, fetchedAt: row.fetched_at } : null;
   } catch (error) {
     logger.debug({ err: error }, 'Could not read PFZ snapshot');
     return null;
@@ -277,7 +329,30 @@ const fromStore = (collection: GeoJsonCollection, origin: GeoPoint | null, sourc
  * that stored copy recent.
  */
 const ANSWER_FETCH = { timeoutMs: 11_000, retries: 1 };
-const BACKGROUND_FETCH = { timeoutMs: 60_000, retries: 2 };
+/**
+ * How long an answer waits for INCOIS before it looks at the stored list, and
+ * how recent that has to be. It is still labelled as stored, and each zone in it
+ * is still judged by its own date. The request goes on, for the next question.
+ */
+const PATIENCE_MS = 3_500;
+const RECENT_STORE_MS = 12 * 3_600_000;
+
+async function storedIfSlow(live: Promise<unknown>): Promise<Snapshot | null> {
+  const answered = live.then(() => null);
+  let timer: NodeJS.Timeout | undefined;
+  const impatient = new Promise<'slow'>((resolve) => {
+    timer = setTimeout(() => resolve('slow'), PATIENCE_MS);
+  });
+  const first = await Promise.race([answered, impatient]);
+  clearTimeout(timer);
+  if (first === null) return null;
+  const stored = loadSnapshot().then((snapshot) =>
+    snapshot && Date.now() - snapshot.fetchedAt.getTime() <= RECENT_STORE_MS ? snapshot : answered,
+  );
+  return Promise.race([answered, stored]);
+}
+
+const BACKGROUND_FETCH = { timeoutMs: 60_000, retries: 2, insist: true };
 
 export async function fetchPfzAdvisories(
   origin: GeoPoint | null,
@@ -286,6 +361,7 @@ export async function fetchPfzAdvisories(
   const wfsBase = env.sources.incoisPfzWfsUrl;
 
   if (wfsBase === null) {
+    reportMissingSetup();
     const snapshot = await loadSnapshot();
     if (snapshot) {
       return fromStore(
@@ -295,7 +371,8 @@ export async function fetchPfzAdvisories(
           id: 'incois-pfz',
           status: 'cached',
           retrievedAt: snapshot.fetchedAt,
-          note: 'Live INCOIS PFZ source is not configured; showing the stored snapshot.',
+          reason: 'access',
+          note: FROM_STORE_NOTE,
         }),
       );
     }
@@ -303,7 +380,12 @@ export async function fetchPfzAdvisories(
       advisories: [],
       stored: false,
       unreadable: 0,
-      source: buildSourceRef({ id: 'incois-pfz', status: 'unavailable', note: PFZ_SETUP_NOTE }),
+      source: buildSourceRef({
+        id: 'incois-pfz',
+        status: 'unavailable',
+        reason: 'access',
+        note: NOT_SET_UP_NOTE,
+      }),
     };
   }
 
@@ -316,12 +398,14 @@ export async function fetchPfzAdvisories(
     srsName: 'EPSG:4326',
   });
 
-  const outcome: FetchOutcome<GeoJsonCollection> = await fetchJson<GeoJsonCollection>({
+  const live: Promise<FetchOutcome<GeoJsonCollection>> = fetchJson<GeoJsonCollection>({
     sourceId: 'incois-pfz',
     url,
     cacheKey: `incois:pfz:${env.sources.incoisPfzLayer}`,
     ttlSeconds: 10_800,
     ...(options.background ? BACKGROUND_FETCH : ANSWER_FETCH),
+    // `pfz_snapshots` is its stored copy.
+    persist: false,
     parse: (raw) => {
       if (!isCollection(raw)) {
         throw new Error('INCOIS PFZ endpoint did not return a GeoJSON FeatureCollection');
@@ -330,9 +414,27 @@ export async function fetchPfzAdvisories(
     },
   });
 
+  if (!options.background) {
+    const stored = await storedIfSlow(live);
+    if (stored) {
+      return fromStore(
+        stored.collection,
+        origin,
+        buildSourceRef({
+          id: 'incois-pfz',
+          status: 'cached',
+          retrievedAt: stored.fetchedAt,
+          reason: 'slow',
+          note: FROM_STORE_NOTE,
+        }),
+      );
+    }
+  }
+  const outcome = await live;
+
   if (outcome.ok) {
     if (outcome.source.status === 'live') {
-      void saveSnapshot(outcome.value);
+      void saveSnapshot(outcome.value, Date.parse(outcome.source.retrievedAt ?? '') || Date.now());
     }
     return {
       advisories: toAdvisories(outcome.value, origin),
@@ -345,7 +447,6 @@ export async function fetchPfzAdvisories(
 
   const snapshot = await loadSnapshot();
   if (snapshot) {
-    const ageHours = Math.round((Date.now() - snapshot.fetchedAt.getTime()) / 3_600_000);
     return fromStore(
       snapshot.collection,
       origin,
@@ -353,7 +454,8 @@ export async function fetchPfzAdvisories(
         id: 'incois-pfz',
         status: 'cached',
         retrievedAt: snapshot.fetchedAt,
-        note: `INCOIS unreachable (${outcome.error}); showing the advisory stored ${ageHours} hour(s) ago. Confirm against the official bulletin before sailing.`,
+        ...(outcome.source.reason ? { reason: outcome.source.reason } : {}),
+        note: FROM_STORE_NOTE,
       }),
     );
   }
@@ -380,7 +482,8 @@ export async function fetchIncoisChlorophyll(
       source: buildSourceRef({
         id: 'incois-erddap',
         status: 'unavailable',
-        note: 'No ocean-colour dataset configured (INCOIS_ERDDAP_BASE, INCOIS_CHLOROPHYLL_DATASET).',
+        reason: 'access',
+        note: NOT_SET_UP_NOTE,
       }),
     };
   }

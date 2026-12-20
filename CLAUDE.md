@@ -127,17 +127,13 @@ or the web/api builds use stale types.
   `abyss-*` are now surfaces, `foam-*` text, `signal-*` darker accents — so older
   components still read; new code uses the semantic names (`ocean`, `ink`, `muted`,
   `surface`, `line`, `success`, `caution`/`caution-ink`, `danger`/`danger-ink`). White
-  text goes on `danger-ink`, never on `danger` or `caution` (contrast). The map is light too. OSM tiles are washed out, not inverted
-  (`.map-light-tiles`, `saturate(0.85) brightness(1.07) contrast(0.88)`); a provider whose
-  tiles are already quiet sets `NEXT_PUBLIC_MAP_TILE_PREWASHED=true`. Keep the saturation
-  high enough that the sea stays blue: a filter cannot pick out water, and below ~0.6 the
-  Arabian Sea goes the same grey as the land, which on a fisherman's map is the one
-  ambiguity that matters. Anything _drawn_ on the map takes its colour from `MAP_INK` /
-  `MAP_ZONE_COLORS` / `MAP_ALERT_COLORS` in `MarineMap.tsx` (darker steps of the same hues),
-  **not** from `MAP_LAYERS` — those stay bright because the legend chips sit on navy.
-  Map furniture (popups, tooltips, zoom bar, attribution, PFZ chips) is light too, and each
-  rule is scoped under `.map-light-tiles` because `leaflet.css` is imported from
-  `MarineMap.tsx` and so lands _after_ `globals.css`, winning every specificity tie.
+  text goes on `danger-ink`, never on `danger` or `caution` (contrast). The map is light too: the
+  default basemap is OpenStreetMap (`.tiles-standard`), the owner's choice: do not make the
+  ocean-tinted Marine view (EOX, `.tiles-marine`) the default again; keep the sea plainly blue against the land. Anything _drawn_ on the
+  map takes its colour and icon from `components/map/mapInk.ts`. Every map rule that must
+  beat Leaflet's is scoped under `.marine-canvas`, because `leaflet.css` is imported from
+  `MarineMap.tsx` and so lands _after_ `globals.css`, winning every specificity tie. In
+  react-leaflet a path's `className` is a prop of its own: inside `pathOptions` it is ignored.
 - **Comments explain _why_,** following the existing house style (see `routeService.ts`).
 - **Prettier** is the formatter (`.prettierrc.json`); run `npm run format` before finishing.
 
@@ -160,12 +156,34 @@ should also call the existing endpoints directly:
 - `GET /api/v1/marine/pfz`, `/marine/forecast`, `/marine/ocean`.
 - `GET /api/v1/marine/field?lat&lon&radiusKm` — coarse grid of real sampled sea
   conditions (SST, surface current, wave height) for the map overlays.
-- Chlorophyll overlay is a NASA GIBS satellite raster (a Leaflet tile layer in
-  `MarineMap.tsx`, in its own pane so the dark-tile filter doesn't invert it) —
-  frontend-only, no API. INCOIS's own chlorophyll dataset is a 2003–2006 archive.
-  Chlorophyll as a number comes from NOAA (see 6a).
+- `GET /api/v1/marine/wind?lat&lon` — 7×7 grid of forecast wind, half a degree apart, one
+  request to Open-Meteo. Fetched only while the wind layer is on.
+- Chlorophyll overlay is a NASA GIBS satellite raster (`map/SeaPicture.tsx`, in its own
+  pane so the basemap filter leaves its colours alone) — frontend-only, no API. INCOIS's
+  own chlorophyll dataset is a 2003–2006 archive. Chlorophyll as a number comes from
+  NOAA (see 6a).
 - `ForecastChart.tsx` (an answer's Details) calls `/marine/forecast` directly for the
   answer's resolved point. Inline SVG — deliberately no chart library.
+
+**The map itself** — `MapPanel.tsx` (what is on) → `MarineMap.tsx` → `components/map/*`;
+how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
+
+- INCOIS publishes zones as lines. Draw the line: no fill, no width, no area.
+- Every mark and every word goes through `MapMarks.tsx`, which places them together so
+  that nothing is printed over anything else. Do not add a permanent Leaflet tooltip.
+- Country zoom: groups with a count. Coast: lines and numbers. Harbour: names, distances.
+- One picture of the sea at a time (`withLayers`). Each has units, hour, source and reach;
+  a point not read is a dash, and wind is never drawn outside the grid that was read.
+- An answer shows its own layers (`layersForAnswer`) and keeps dangers, the drawn trip and
+  whatever was switched on by hand. Boundary lines come on only when asked for or when an
+  area to stay out of is near.
+- "Not read", "some may be missing" and "none listed" are three states (`layerReadings`).
+- No green for a low figure. A doubtful or outdated route is broken and says so; a route
+  line is drawn exactly as it was checked, never smoothed.
+- Basemaps (`map/basemaps.ts`) need no key and are never called a nautical chart.
+  EOxCloudless stays on its 2016 edition: later ones forbid commercial use.
+- `ViewDirector.tsx` moves the map for a new answer or choice only, never after a hand has
+  moved it.
 
 ## 6a. Capabilities added for the problem statement
 
@@ -182,6 +200,8 @@ should also call the existing endpoints directly:
   asked which one, with real harbours to tap. Never for a place the user named,
   never for "back to shore". A tap on the map from inland still offers the
   harbours to leave from (`departureChoices`).
+- **Slow feeds** — IMD and GDACS have short limits (`FEED_LIMITS`): their tries must fit
+  in the 30 s an agent is given, or the forecast read beside them is lost.
 - **Cyclone fallback** — `datasources/gdacs.ts` (UN/EU GDACS, keyless) is used
   only when the IMD cyclone feed fails; answers and risk factors name GDACS via
   `CycloneTrack.sourceId`, never IMD. Cached values must not hold per-caller
@@ -202,16 +222,112 @@ should also call the existing endpoints directly:
 - **Script check** — `respellMixedWords` then `foreignWords` (`llm/grounding.ts`): a
   model reply with letters of another language is repaired only when one word
   mixes two Indian scripts, and otherwise rejected.
-- **INCOIS is slow** — answers try for ~23 s and then use the stored advisory; the
-  alert poller refreshes it in the background with a longer limit.
+- **INCOIS is slow** — after 3.5 s a stored list no older than 12 h is used and
+  labelled as stored; without one, answers try for ~23 s. The alert poller
+  refreshes it in the background with a longer limit.
 - **Multi-turn** — `conversationContext.ts` stores what a conversation
   established in `chat_sessions.context` (place, window, zones shown), never
   marine data: that is fetched again each turn. `applyFollowUp` completes a
   short follow-up from it. Rules to keep: load it only after `getSession`'s
   access check; a remembered GPS fix expires after 30 minutes; a shown zone is
   re-found by position, because INCOIS ids are not stable.
+- **Viewing and leaving from** — a place named in a question stays the one talked
+  about (`stillAbout` in `graph.ts`) until another is named, the user's own is
+  named or meant ("here", a way back to shore), they pick a harbour or move over
+  50 km, or the phone sends `context.ownPlace`. It is `placeSource: 'named'` with
+  `inherited: ['place']` and never changes the position or the picked harbour. On
+  the phone `viewPoint` (`page.tsx`) is that place: zones, warnings, community,
+  sea layers and routes are read for it, `PlaceStrip.tsx` says both, and only
+  "Leave from here" moves the trip. The red banner keeps the user's own warnings.
+- **Speed** — each answer logs "Question timing" (`utils/turnTiming.ts`): queries,
+  source calls, cache hits, models. Reference tables go through `referenceQuery`
+  (10 min in memory), stored forecasts through `cacheGetMany`, a turn is stored in
+  one statement (`storeTurn`), and a question nobody waits for is aborted and not
+  stored. A source without its credentials is `locked`: not asked, still unread.
+  Plankton is not read for a question about the tide. Never skip a check for speed.
+- **The line to the database is slow** — about 10 KB/s and 170 ms a trip were measured to
+  the hosted one. So: never read back what was just written (`storeTurn`), no outlines in an
+  answer, stored copies are packed (`utils/packed.ts`), an alert's text and outline are
+  sent once per version while which alerts are in force is asked every time (`readAlerts`),
+  and old reference rows serve while newer ones are read. The question timing log (development
+  only) gives the KB and the start of each stage: look there before assuming a cause.
+- **Answers in stages** — `found` stream events (`TurnFinding`): place and day, zones,
+  warnings; with `reading` they show in `FoundSoFar.tsx`. Facts only, always marked as not
+  the full answer; "no warnings" is never said there. They stay if the answer fails.
+- **An old trip while a new one is made** — the same coast, day and way round (`sameTrip`)
+  stays faint as "Updating trip…" (`tripPending`); any other is cleared as soon as the
+  server says which place and day the question is about.
+- **Thread position** — a new answer starts at the top of a phone's thread and stays there
+  while cards arrive, until a hand scrolls (`ChatPanel.tsx`).
+- **What a source may say** — `SourceRef.note` and `reason` reach the user: no key,
+  variable, address or exception in them (those go to the log). `AnswerSourcesView`
+  says unread official warnings once; API error text is never shown.
+- **Lightning** — `lightningNotLive` is said whenever lightning was asked about:
+  there is an official-warning list and a storm forecast, never observed strikes.
 - **`explain` intent** — "why has the catch declined": lists real observations
   and states plainly that it is not an attribution.
+- **Where a trip starts** (`lib/tripPlace.ts`, effect in `page.tsx`) — picking
+  another harbour, or a fix on another coast, clears the route, the chosen zone
+  and the last answer's hold on the map; a boat under way keeps them. A route
+  read back from the phone is a _saved trip_: named with its harbour, no zone
+  number (numbers are given out afresh), drawn only once opened, dropped when
+  the user is over 50 km from it. A refused GPS keeps the picked harbour and
+  says so in the location dialog. "From X Port" means X even near the fix;
+  an inland city (`INLAND_CITIES`) asks for a harbour, never a look-alike name.
+  The way back to shore is always for now, whatever day was talked about.
+- **One judgement of a trip** — `assessTrip` (`backend/src/services/tripAssessment.ts`,
+  types and `zoneStanding` in shared `tripAssessment.ts`) decides once and travels as
+  `metadata.trip`; the phone only adds the chosen zone and the route's standing
+  (`currentTrip` in `lib/tripContext.ts`). Chat, badges, cards, route and Details all
+  read it. Rules to keep: no component decides "recommended" for itself; a zone is
+  recommended only when the whole trip is; an official bulletin that could not be read
+  means no go-ahead. "Can I go" does not run the route agent: the phone plans the route.
+- **One time for a trip** — `tripHour` (noon IST for a later day, null = now) is what
+  the map layers are asked for (`at`), `tripDeparture` (05:00 IST, our assumption) what
+  a route is planned for (`departAt`). A layer read for another hour is not drawn; it
+  says so. Changing harbour or asking again aborts the older question on the phone and
+  a late reply is dropped.
+- **Who may answer for what** — `datasources/providers.ts` (declared), shared
+  `providers.ts` (types), `providerService.ts` (`/dashboard/providers`). A new source needs
+  an entry there. Nothing stands in for the coastal bulletin, a port warning or an
+  official cyclone warning; `GDACS` stands in for a cyclone's position only.
+- **IMD bulletins** — `bulletinStanding.ts`: `bulletinsRead` is true only for a _coastal_
+  bulletin that names this coast and is in force when the trip starts. Warnings go only
+  when certainly ended or certainly elsewhere. IMD does not say which clock its times are
+  on: both are considered. `"NIL"` is no warning; a validity of `"12"` is hours.
+- **Changing the language** — `handleLocaleChange` (`page.tsx`) changes words only: never a
+  new session, never the messages, trip, map or a question on its way (it once made a new
+  chat and the place looked at was lost). The language goes with each question
+  (`SendMessageRequest.locale`) and is stored with the turn, after the ownership check.
+- **A list asked about by name is answered by name** — port warnings, IMD's cyclone
+  warnings, open sea, coastal bulletin, NDMA (`buildTalk`; `asksAboutPortWarnings`). GDACS
+  saying "none" is worded as a backup. `officialPagesFor` gives the links under the answer.
+  Every official link carries "check that the bulletin covers your departure time".
+- **Provider status** — `ProviderStatus` and `ProviderVerification` (shared `providers.ts`),
+  decided in `providerService.ts`. IMD's account feeds stay `samples_only` until one answers.
+- **More cyclone reports** — IMD's outlook (`imdOutlook.ts`, WTIN20) and storm bulletin
+  (`highSeas.ts`, WTIN01), JTWC (`jtwc.ts`) and NASA EONET (`eonet.ts`), read together by
+  `moreStorms.ts` and merged by `services/cycloneIntelligence.ts`. Rules to keep: a file
+  still on the server is not current, so its date is checked when it is used; a JTWC
+  text without its month and year is refused; storms are never joined by name alone;
+  wind keeps its own unit and averaging; NASA's copy of JTWC is not a confirmation;
+  `supplementary` can add a storm, never say none; the outlook is never a harbour
+  warning or a bulletin. The map popup (`Hazards.tsx`) draws no cone of our own. A
+  storm's distance is the nearest point of its path, forecast included, and is worded so.
+- **A whole sea** — `plan.seaBasin` ("low pressure in the Arabian Sea?"): no position is
+  asked for, only storms and the outlook are read, and a sea's name is never a place
+  (`withoutSeaNames`).
+- **High-seas bulletin** — `highSeas.ts`: IMD's text via the US NWS file server. It can add
+  a storm warning; it never clears anything and has a type of its own for that reason.
+- **Official bulletin links** — shared `officialLinks.ts`, from IMD's own list. Never work
+  out an `id`: a wrong one silently shows another coast's bulletin. Not scraped.
+- **One panel over the map** — `open` in `MapPanel.tsx`: layers, route, zones or none.
+  Anything lying over the map carries `data-map-cover`, so the trip is fitted beside it.
+- **Waiting** — forecast figures arrive first (`reading` stream event) with one progress
+  line. They are figures only, never a verdict.
+- **A tap must always show something** — a notice goes where it is seen on a
+  phone (above the buttons), a tapped question stands in the chat by its own
+  label, and "Ask next" never offers what was just answered.
 - **Voice** — browser Web Speech API (`lib/speech.ts`, `lib/useVoiceInput.ts`).
   Feature-detect inside `useEffect`, never during render, or Next.js hydration
   mismatches. The mic appends to the input; the user still reviews and sends.
@@ -271,7 +387,8 @@ should also call the existing endpoints directly:
   place in words (`locationLabel`, `LocationDialog.tsx`), never coordinates; a
   picked harbour is "Leaving from X" and never sets at-sea mode. `SeaStatus.tsx`
   is the one-line sea reading: "favourable" only when the answer's hazard
-  reading is low, not incomplete, and the feed was read in full; only warnings
+  reading is low, not incomplete, the feed was read in full, and the answer
+  read the official bulletins too (`safety.officialWarnings` is `checked`); only warnings
   read for the user's own place (`alertsNear`) or named by the answer can make
   it "dangerous" or raise the red `SevereAlert` — the all-India feed alone
   never does. Quick actions in
@@ -352,9 +469,20 @@ should also call the existing endpoints directly:
   `nearest` needs two usable zones with distances; `lowerWaves` a 0.2 m
   margin over every other read zone; `check` is `full`/`partial` (waves and
   wind read, warnings not)/`none`. All wording of a ranked zone on screen
-  goes through `lib/spotText.ts` ("Zone 1 · 102 km"). A long trip (≥ 4 h there
-  and back, `tripHours`) is said once, from the route's sea distance when one
-  is drawn, with a fuel reminder and no verdict on range.
+  goes through `lib/spotText.ts` ("Zone 1 · 102 km"). Hours, there and back, and
+  fuel are said only from a checked route's sea distance, never from a straight
+  line; without a route the answer says none could be verified (`routeNone`).
+- **One trip, one place** — zones and the route in `chat_sessions.context` carry
+  the place they were for (`zonesFrom`, `route.from`). Once the place of a question
+  is known, `letGoOfOtherTrips` (`graph.ts`) drops those of another harbour or coast,
+  and the phone's open route too; an old zone asked for by number is said to be
+  another place's (`zonesElsewhere`), never put in the new list.
+- **Which zones are in question** — settled before ranking: `withSeaDistance`
+  (`services/seaReach.ts`) asks PostGIS for land in the straight line, and only then
+  looks for a way around. `seaDistanceKm` is set only for a zone behind land (null = no
+  way within reach); order and "nearest" go by `pfzWayKm`, the screen shows the
+  straight distance. None in reach means none, never one of another coast. No
+  harbour names or longitude rules in this.
 - **Safety watch** — `POST /safety/check` → `services/safetyMonitor.ts` (reads
   the sources) → `safetyEvaluation.ts` + `zoneProximity.ts` (pure) →
   `alertLifecycle.ts` (pure); phone side `hooks/useSafetyMonitor.ts`,
@@ -395,6 +523,13 @@ should also call the existing endpoints directly:
   your map" only when something is drawn; unread is never "none"; write for a
   fisherman ("be careful"), not a report ("conditions are marginal"). A new
   sentence means all ten locales.
+- **One decision on screen** — order in an answer: whether to go, why, zone with
+  distance and time in one sentence, what could not be checked. One badge per zone
+  (`SpotLabels.tsx`); "nearest" and the like are plain text (`quiet`), never a badge.
+  `SeaStatus` says the trip's decision instead of "take care", never instead of danger.
+- **Phone sheet** — three snaps in `SHEET_HEIGHT` (`AppShell.tsx`): folded, half,
+  full. Typing opens it fully; an answer with a map brings it back to half unless
+  it was pulled up by hand (`keptOpen`).
 - **Chat bubble** — scores, figures, providers and times are behind Details and
   Sources (`AnswerDetailsView.tsx`). The standing safety note is said once, by
   the message box, always in view; any other ⚠ line stays in the bubble.

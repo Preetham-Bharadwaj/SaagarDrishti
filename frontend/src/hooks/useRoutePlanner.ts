@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import * as api from '@/lib/api';
 import type { UiKey } from '@/lib/i18n';
+import { isFarFromTrip } from '@/lib/tripPlace';
 import type { GeolocationControls } from './useGeolocation';
 
 const ROUTE_KEY = 'saagardrishti.route';
@@ -46,6 +47,12 @@ interface Held {
   trip: Trip;
   /** Read back from this phone, so not checked since the page was opened. */
   saved: boolean;
+  /**
+   * Set when the trip starts at a place that was asked about and is not where
+   * the user leaves from. It is checked again from there, and that place never
+   * becomes the harbour to come home to.
+   */
+  from?: GeoPoint;
 }
 
 export interface RouteUpdate {
@@ -112,6 +119,7 @@ function tripOf(assessment: RouteAssessment, home: HomeHarbour | null): Trip {
   const single = new Set(assessment.options.map(({ destination }) => destination.id)).size === 1;
   return {
     mode: assessment.mode,
+    ...(Date.parse(assessment.departAt) > Date.now() ? { departAt: assessment.departAt } : {}),
     ...(home ? { homeHarbourId: home.id } : {}),
     ...(assessment.departure ? { departureHarbourId: assessment.departure.id } : {}),
     // Several harbours were compared: compare them again, not just the first.
@@ -128,6 +136,8 @@ function tripOf(assessment: RouteAssessment, home: HomeHarbour | null): Trip {
 
 interface Options {
   geolocation: GeolocationControls;
+  /** When the trip being talked about leaves. Null is now. */
+  departAt?: string | null;
   /** A place named in a question, when there is no position. */
   fallbackOrigin: GeoPoint | null;
   harbours: CoastalFeature[];
@@ -157,6 +167,8 @@ export function useRoutePlanner(options: Options) {
   const [home, setHome] = useState<HomeHarbour | null>(null);
   const [speedKmh, setSpeedState] = useState<number | null>(null);
   const [preferCalm, setPreferCalmState] = useState(false);
+  // A trip read back from the phone is offered, not drawn, until it is opened.
+  const [opened, setOpened] = useState(false);
 
   const latest = useRef({ ...options, held, home, speedKmh, preferCalm });
   useEffect(() => {
@@ -200,7 +212,7 @@ export function useRoutePlanner(options: Options) {
     store(ROUTE_KEY, next);
 
     const { assessment } = next;
-    if (assessment.mode !== 'outbound') return;
+    if (assessment.mode !== 'outbound' || next.from) return;
     const beside = all
       .map((feature) => ({
         feature,
@@ -239,8 +251,17 @@ export function useRoutePlanner(options: Options) {
           setProblem({ key: 'routeShareLocation' });
           return;
         }
+        // A day further off than the forecast reaches is not planned as today.
+        const leaves = trip.departAt ? Date.parse(trip.departAt) : 0;
+        if (leaves > Date.now() + ROUTE_RULES.maxDepartureHours * 3_600_000) {
+          setProblem({ key: 'routeNoForecast' });
+          return;
+        }
+        const { departAt, ...rest } = trip;
         const result = await api.planRoute({
-          ...trip,
+          ...rest,
+          // A route kept past its hour is asked again for now.
+          ...(departAt && leaves > Date.now() ? { departAt } : {}),
           origin,
           ...(stated || fix.status === 'manual'
             ? { originSource: 'manual' as const }
@@ -262,6 +283,7 @@ export function useRoutePlanner(options: Options) {
           chosenId: firstOption(result.assessment),
           trip,
           saved: false,
+          ...(how.from && latest.current.geolocation.position ? { from: how.from } : {}),
         };
         const before = chosenOf(latest.current.held);
         if (!how.quiet || !before) {
@@ -278,7 +300,7 @@ export function useRoutePlanner(options: Options) {
         if (ticket.current !== mine) return;
         // A route already shown stays, marked with when it was checked.
         setProblem(
-          error instanceof api.ApiRequestError && error.status > 0
+          error instanceof api.ApiRequestError && error.status > 0 && error.status < 500
             ? { text: error.message }
             : { key: latest.current.held ? 'routeOffline' : 'offlineNotice' },
         );
@@ -289,6 +311,9 @@ export function useRoutePlanner(options: Options) {
     [hold],
   );
 
+  const chosen = useMemo(() => chosenOf(held), [held]);
+  const path = chosen?.plan?.path ?? null;
+
   const toZone = useCallback(
     (id: string, point: GeoPoint, rank: number | null, from?: GeoPoint) =>
       void run(
@@ -297,6 +322,7 @@ export function useRoutePlanner(options: Options) {
           destinationType: 'fishing_zone',
           destinationId: id,
           destination: point,
+          ...(latest.current.departAt ? { departAt: latest.current.departAt } : {}),
           ...(rank ? { destinationName: `fishing zone ${rank}` } : {}),
         },
         from ? { from } : {},
@@ -338,10 +364,16 @@ export function useRoutePlanner(options: Options) {
     return rest;
   }, []);
 
+  /** Where that trip starts, when it is neither the boat nor the harbour picked. */
+  const startOf = useCallback((): { from?: GeoPoint } => {
+    const from = latest.current.held?.from;
+    return from && !joined.current ? { from } : {};
+  }, []);
+
   const checkAgain = useCallback(() => {
     const trip = tripNow();
-    if (trip) void run(trip, { quiet: true });
-  }, [run, tripNow]);
+    if (trip) void run(trip, { quiet: true, ...startOf() });
+  }, [run, startOf, tripNow]);
 
   const choose = useCallback((id: string) => {
     const before = latest.current.held;
@@ -365,9 +397,22 @@ export function useRoutePlanner(options: Options) {
     store(ROUTE_KEY, null);
   }, []);
 
+  // A trip kept from another coast is nobody's trip here.
+  const { position } = geolocation;
+  useEffect(() => {
+    if (held?.saved && position && path && isFarFromTrip(position, path)) clear();
+  }, [held, position, path, clear]);
+
+  /** The harbour the next trip leaves from, as picked from the list. */
+  const leaveFrom = useCallback((harbour: { id: string; name: string }) => {
+    const next: HomeHarbour = { ...harbour, at: new Date().toISOString() };
+    setHome(next);
+    store(HOME_KEY, next);
+  }, []);
+
   /** A route the assistant answered with becomes the one on the map. */
   const adopt = useCallback(
-    (assessment: RouteAssessment) => {
+    (assessment: RouteAssessment, from?: GeoPoint) => {
       ticket.current += 1;
       setLoading(false);
       hold({
@@ -375,6 +420,7 @@ export function useRoutePlanner(options: Options) {
         chosenId: firstOption(assessment),
         trip: tripOf(assessment, latest.current.home),
         saved: false,
+        ...(from ? { from } : {}),
       });
     },
     [hold],
@@ -387,22 +433,19 @@ export function useRoutePlanner(options: Options) {
       store(SPEED_KEY, next);
       latest.current.speedKmh = next;
       const trip = tripNow();
-      if (trip) void run(trip);
+      if (trip) void run(trip, startOf());
     },
-    [run, tripNow],
+    [run, startOf, tripNow],
   );
   const setPreferCalm = useCallback(
     (next: boolean) => {
       setPreferCalmState(next);
       latest.current.preferCalm = next;
       const trip = tripNow();
-      if (trip) void run(trip);
+      if (trip) void run(trip, startOf());
     },
-    [run, tripNow],
+    [run, startOf, tripNow],
   );
-
-  const chosen = useMemo(() => chosenOf(held), [held]);
-  const path = chosen?.plan?.path ?? null;
 
   useEffect(() => {
     if (!held) return;
@@ -441,19 +484,27 @@ export function useRoutePlanner(options: Options) {
         document.visibilityState === 'visible' &&
         Date.now() - lastRunMs.current >= ROUTE_RULES.cooldownMs
       ) {
-        void run(trip, { quiet: true });
+        void run(trip, { quiet: true, ...startOf() });
       }
     };
     look();
     const timer = window.setInterval(look, TICK_MS);
     return () => window.clearInterval(timer);
-  }, [held, live, path, watched, run, tripNow]);
+  }, [held, live, path, watched, run, startOf, tripNow]);
 
   return {
     assessment: held?.assessment ?? null,
     /** The option on the map. */
     chosen,
     saved: held?.saved ?? false,
+    /** Whether the chosen option belongs on the map yet. */
+    onMap: held !== null && (!held.saved || opened),
+    open: () => setOpened(true),
+    /** The harbour a kept trip left from, when that is known. */
+    savedFrom: held?.saved
+      ? (held.assessment.departure?.name ??
+        (home?.at === held.assessment.assessedAt ? home.name : null))
+      : null,
     /** Why the route shown should not be relied on any more, or null. */
     trigger,
     update,
@@ -471,6 +522,7 @@ export function useRoutePlanner(options: Options) {
     checkAgain,
     choose,
     clear,
+    leaveFrom,
     adopt,
     acceptUpdate: () => {
       if (update) hold(update.held);

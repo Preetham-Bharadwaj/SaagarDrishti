@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import type { CoastalFeature, GeoPoint } from '@saagardrishti/shared';
 
 import { listFeatures, matchPlaceInText } from './geoService';
+import { withoutSeaNames } from '../llm/capabilities';
 import { haversineKm } from '../utils/geo';
 
 /**
@@ -43,7 +44,9 @@ export type PlaceReading =
   /** Two places far apart share the name. */
   | { kind: 'ambiguous'; name: string; options: string[] }
   /** Named, and not in either list. `options` are close spellings, if any. */
-  | { kind: 'unknown'; name: string; options: string[] };
+  | { kind: 'unknown'; name: string; options: string[] }
+  /** A city far from any sea: where they live, never where they sail from. */
+  | { kind: 'inland'; name: string; options: string[] };
 
 const DATA = resolve(__dirname, '../../seeds/data/coastal_places.json');
 const MAX_OPTIONS = 5;
@@ -273,7 +276,8 @@ const NOT_A_TOWN = new Set(
     'morning afternoon evening night today tonight tomorrow yesterday now soon later next last week weekend month ' +
     'hour hours minutes day days monday tuesday wednesday thursday friday saturday sunday january february march april ' +
     'may june july august september october november december india indian bharat arabian bay bengal laccadive gulf ' +
-    'mannar palk strait incois imd gdacs eez pfz sst nasa english hindi marathi tamil telugu kannada malayalam ' +
+    'mannar palk strait incois imd gdacs eez pfz sst nasa restricted prohibited protected forbidden banned unsafe dangerous marine maritime international sanctuary ' +
+    'english hindi marathi tamil telugu kannada malayalam ' +
     'gujarati bengali odia high low deep shallow safe rough danger one two three first second third'
   ).split(' '),
 );
@@ -299,6 +303,26 @@ const NATIVE_NEAR = [
   /(\S+?)\s*(?:ની|ના|ને)?\s+(?:પાસે|નજીક)/,
   /(\S+?)(?:ର)?\s+(?:ପାଖରେ|ନିକଟରେ)/,
 ];
+
+/**
+ * Large cities with no coast. Someone writing from one is asked for a harbour;
+ * offering a coastal hamlet with a similar spelling would be no help. Only
+ * consulted for a name the coastal list does not hold.
+ */
+const INLAND_CITIES = new Set(
+  (
+    'bengaluru bangalore banglore mysuru mysore hubballi hubli dharwad belagavi belgaum ballari bellary tumakuru shivamogga ' +
+    'shimoga hassan mandya kalaburagi gulbarga davangere hyderabad secunderabad warangal vijayawada tirupati kurnool ' +
+    'coimbatore madurai salem erode vellore tiruchirappalli trichy hosur pune nashik nagpur aurangabad solapur kolhapur ' +
+    'satara delhi gurugram gurgaon noida faridabad chandigarh jaipur jodhpur udaipur kota ajmer lucknow kanpur agra ' +
+    'varanasi allahabad prayagraj patna gaya ranchi jamshedpur dhanbad bhopal indore gwalior jabalpur raipur bilaspur ' +
+    'ahmedabad gandhinagar rajkot vadodara cuttack rourkela sambalpur asansol durgapur siliguri guwahati dehradun ' +
+    'amritsar ludhiana srinagar jammu shimla'
+  ).split(' '),
+);
+
+const isInlandCity = (name: string): boolean =>
+  INLAND_CITIES.has(normaliseName(name).replace(/^new /, ''));
 
 /** A name the sentence uses as a place, whether or not anyone knows it. */
 export function mentionedPlace(text: string): string | null {
@@ -380,6 +404,9 @@ export function readPlace(
   /** A place a model read in the text. It supplies a name, never a position. */
   hint: string | null = null,
 ): PlaceReading | null {
+  text = withoutSeaNames(text);
+  // A model may hand back the sea itself as the place.
+  if (hint && withoutSeaNames(hint).trim() === '') hint = null;
   const harbour = matchPlaceInText(text, features);
   const hit = findName(text);
   if (harbour && !harbour.stateOnly) {
@@ -421,10 +448,13 @@ export function readPlace(
   if (hint && !NOT_A_TOWN.has(normaliseName(hint).split(' ')[0] ?? '')) {
     const read = readPlace(hint, features);
     if (read) return read;
+    if (isInlandCity(hint)) return { kind: 'inland', name: hint, options: [] };
     return { kind: 'unknown', name: hint, options: similarPlaces(hint) };
   }
   const name = mentionedPlace(text);
-  return name ? { kind: 'unknown', name, options: similarPlaces(name) } : null;
+  if (!name) return null;
+  if (isInlandCity(name)) return { kind: 'inland', name, options: [] };
+  return { kind: 'unknown', name, options: similarPlaces(name) };
 }
 
 export async function readPlaceInText(

@@ -27,6 +27,9 @@ const EN = {
     'There is no current INCOIS fishing-zone advisory, only an old one. Do not plan a trip on it.',
   zonesNone: 'INCOIS lists no fishing zone within reach right now.',
   bulletinUnread: 'The official IMD marine bulletin could not be read.',
+  inlandPlace: '“{name}” is not on the coast.',
+  ifZonesUnread:
+    'If INCOIS cannot be read, I say so and never guess a fishing zone. If the last advisory I saved is still current, I show it with its date. If not, check with INCOIS or your harbour before you plan a trip.',
 } as const;
 
 export type LocalTextKey = keyof typeof EN;
@@ -49,6 +52,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesOld: 'INCOIS की अभी की मछली क्षेत्र सलाह नहीं है, सिर्फ़ पुरानी है। उसके भरोसे न जाएँ।',
     zonesNone: 'INCOIS की सूची में अभी पहुँच के अंदर कोई मछली क्षेत्र नहीं है।',
     bulletinUnread: 'IMD का समुद्री बुलेटिन पढ़ा नहीं जा सका।',
+    inlandPlace: '“{name}” समुद्र तट पर नहीं है।',
+    ifZonesUnread:
+      'अगर INCOIS से जानकारी न मिले, तो मैं साफ़ बता देता हूँ और मछली क्षेत्र का अंदाज़ा नहीं लगाता। अगर सहेजी हुई पिछली सलाह अभी भी चालू है, तो उसे तारीख़ के साथ दिखाता हूँ। नहीं तो जाने से पहले INCOIS या अपने बंदरगाह से पूछें।',
   },
   mr: {
     askLocation: 'तुम्ही कुठे आहात? तुमचे ठिकाण शेअर करा, किंवा जवळच्या बंदराचे नाव सांगा.',
@@ -67,6 +73,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesOld: 'INCOIS चा सध्याचा मासेमारी क्षेत्र सल्ला नाही, फक्त जुना आहे. त्यावर अवलंबून जाऊ नका.',
     zonesNone: 'INCOIS च्या यादीत सध्या आवाक्यातील मासेमारी क्षेत्र नाही.',
     bulletinUnread: 'IMD चे सागरी बुलेटिन वाचता आले नाही.',
+    inlandPlace: '“{name}” समुद्रकिनारी नाही.',
+    ifZonesUnread:
+      'INCOIS ची माहिती वाचता आली नाही, तर मी तसे स्पष्ट सांगतो आणि मासेमारी क्षेत्राचा अंदाज लावत नाही. जतन केलेला शेवटचा सल्ला अजून चालू असेल, तर तो तारखेसह दाखवतो. नसेल तर जाण्यापूर्वी INCOIS किंवा तुमच्या बंदराकडे विचारा.',
   },
   bn: {
     askLocation: 'আপনি কোথায় আছেন? আপনার অবস্থান জানান, অথবা কাছের বন্দরের নাম বলুন।',
@@ -84,6 +93,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesOld: 'INCOIS-এর বর্তমান মাছ ধরার এলাকার পরামর্শ নেই, শুধু পুরনোটি আছে। তার ভরসায় যাবেন না।',
     zonesNone: 'INCOIS-এর তালিকায় এখন নাগালের মধ্যে কোনো মাছ ধরার এলাকা নেই।',
     bulletinUnread: 'IMD-এর সমুদ্র বুলেটিন পড়া যায়নি।',
+    inlandPlace: '“{name}” উপকূলে নয়।',
+    ifZonesUnread:
+      'INCOIS থেকে তথ্য পড়া না গেলে আমি তা স্পষ্ট বলি, মাছ ধরার অঞ্চল আন্দাজ করি না। সংরক্ষিত শেষ পরামর্শ এখনও চালু থাকলে তারিখসহ দেখাই। না থাকলে যাওয়ার আগে INCOIS বা আপনার বন্দরে জেনে নিন।',
   },
   ta: {
     askLocation:
@@ -104,6 +116,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
       'தற்போதைய INCOIS மீன்பிடி மண்டல அறிவிப்பு இல்லை, பழையது மட்டுமே உள்ளது. அதை நம்பிப் போக வேண்டாம்.',
     zonesNone: 'INCOIS பட்டியலில் இப்போது எட்டும் தூரத்தில் மீன்பிடி மண்டலம் இல்லை.',
     bulletinUnread: 'IMD கடல் அறிக்கையைப் படிக்க முடியவில்லை.',
+    inlandPlace: '“{name}” கடற்கரையில் இல்லை.',
+    ifZonesUnread:
+      'INCOIS தகவலைப் படிக்க முடியாவிட்டால் அதைத் தெளிவாகச் சொல்வேன்; மீன்பிடி மண்டலத்தை ஊகிக்க மாட்டேன். சேமித்த கடைசி அறிவிப்பு இன்னும் செல்லுபடியானால், தேதியுடன் காட்டுவேன். இல்லையென்றால் கிளம்பும் முன் INCOIS அல்லது உங்கள் துறைமுகத்தில் கேளுங்கள்.',
   },
   te: {
     askLocation: 'మీరు ఎక్కడ ఉన్నారు? మీ స్థానాన్ని పంచుకోండి, లేదా దగ్గరి ఓడరేవు పేరు చెప్పండి.',
@@ -121,6 +136,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesOld: 'ప్రస్తుత INCOIS చేపల జోన్ సలహా లేదు, పాతది మాత్రమే ఉంది. దానిపై ఆధారపడి వెళ్లకండి.',
     zonesNone: 'INCOIS జాబితాలో ఇప్పుడు అందుబాటు దూరంలో చేపల జోన్ లేదు.',
     bulletinUnread: 'IMD సముద్ర బులెటిన్ చదవలేకపోయాం.',
+    inlandPlace: '“{name}” తీరంలో లేదు.',
+    ifZonesUnread:
+      'INCOIS సమాచారం చదవలేకపోతే ఆ విషయం స్పష్టంగా చెబుతాను; చేపల వేట ప్రాంతాన్ని ఊహించను. దాచిన చివరి సూచన ఇంకా అమల్లో ఉంటే తేదీతో చూపిస్తాను. లేకపోతే బయలుదేరే ముందు INCOIS లేదా మీ ఓడరేవులో అడగండి.',
   },
   ml: {
     askLocation: 'നിങ്ങൾ എവിടെയാണ്? നിങ്ങളുടെ സ്ഥലം പങ്കിടുക, അല്ലെങ്കിൽ അടുത്ത തുറമുഖത്തിന്റെ പേര് പറയുക.',
@@ -138,6 +156,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesOld: 'നിലവിലുള്ള INCOIS മീൻപിടി മേഖല നിർദ്ദേശമില്ല, പഴയതു മാത്രമേയുള്ളൂ. അതിനെ ആശ്രയിച്ച് പോകരുത്.',
     zonesNone: 'INCOIS പട്ടികയിൽ ഇപ്പോൾ എത്താവുന്ന ദൂരത്തിൽ മീൻപിടി മേഖലയില്ല.',
     bulletinUnread: 'IMD കടൽ ബുള്ളറ്റിൻ വായിക്കാനായില്ല.',
+    inlandPlace: '“{name}” തീരത്തല്ല.',
+    ifZonesUnread:
+      'INCOIS വിവരം വായിക്കാനായില്ലെങ്കിൽ അത് വ്യക്തമായി പറയും; മീൻപിടിത്ത മേഖല ഊഹിച്ചു പറയില്ല. സൂക്ഷിച്ച അവസാന അറിയിപ്പ് ഇപ്പോഴും നിലവിലുണ്ടെങ്കിൽ തീയതിയോടെ കാണിക്കും. ഇല്ലെങ്കിൽ പോകുന്നതിന് മുമ്പ് INCOIS-ലോ നിങ്ങളുടെ തുറമുഖത്തോ ചോദിക്കുക.',
   },
   kn: {
     askLocation: 'ನೀವು ಎಲ್ಲಿದ್ದೀರಿ? ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಹಂಚಿಕೊಳ್ಳಿ, ಅಥವಾ ಹತ್ತಿರದ ಬಂದರಿನ ಹೆಸರು ಹೇಳಿ.',
@@ -155,6 +176,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesOld: 'ಈಗಿನ INCOIS ಮೀನುಗಾರಿಕೆ ವಲಯ ಸಲಹೆ ಇಲ್ಲ, ಹಳೆಯದು ಮಾತ್ರ ಇದೆ. ಅದನ್ನು ನಂಬಿ ಹೋಗಬೇಡಿ.',
     zonesNone: 'INCOIS ಪಟ್ಟಿಯಲ್ಲಿ ಈಗ ತಲುಪುವ ದೂರದಲ್ಲಿ ಮೀನುಗಾರಿಕೆ ವಲಯ ಇಲ್ಲ.',
     bulletinUnread: 'IMD ಸಮುದ್ರ ಬುಲೆಟಿನ್ ಓದಲಾಗಲಿಲ್ಲ.',
+    inlandPlace: '“{name}” ಕರಾವಳಿಯಲ್ಲಿ ಇಲ್ಲ.',
+    ifZonesUnread:
+      'INCOIS ಮಾಹಿತಿ ಓದಲು ಆಗದಿದ್ದರೆ ಅದನ್ನು ಸ್ಪಷ್ಟವಾಗಿ ಹೇಳುತ್ತೇನೆ; ಮೀನುಗಾರಿಕೆ ವಲಯವನ್ನು ಊಹಿಸುವುದಿಲ್ಲ. ಉಳಿಸಿದ ಕೊನೆಯ ಸಲಹೆ ಇನ್ನೂ ಚಾಲ್ತಿಯಲ್ಲಿದ್ದರೆ ದಿನಾಂಕದೊಂದಿಗೆ ತೋರಿಸುತ್ತೇನೆ. ಇಲ್ಲದಿದ್ದರೆ ಹೋಗುವ ಮೊದಲು INCOIS ಅಥವಾ ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.',
   },
   gu: {
     askLocation: 'તમે ક્યાં છો? તમારું સ્થાન શેર કરો, અથવા નજીકના બંદરનું નામ કહો.',
@@ -172,6 +196,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
     zonesOld: 'INCOIS ની હાલની માછીમારી વિસ્તાર સલાહ નથી, ફક્ત જૂની છે. તેના ભરોસે ન જાઓ.',
     zonesNone: 'INCOIS ની યાદીમાં અત્યારે પહોંચમાં કોઈ માછીમારી વિસ્તાર નથી.',
     bulletinUnread: 'IMD નું દરિયાઈ બુલેટિન વાંચી શકાયું નથી.',
+    inlandPlace: '“{name}” દરિયાકાંઠે નથી.',
+    ifZonesUnread:
+      'INCOIS ની માહિતી વાંચી ન શકાય તો હું સ્પષ્ટ કહું છું અને માછીમારી ક્ષેત્રનો અંદાજ લગાવતો નથી. સાચવેલી છેલ્લી સલાહ હજી ચાલુ હોય તો તારીખ સાથે બતાવું છું. નહીં તો જતા પહેલાં INCOIS અથવા તમારા બંદરે પૂછો.',
   },
   or: {
     askLocation: 'ଆପଣ କେଉଁଠି ଅଛନ୍ତି? ଆପଣଙ୍କ ସ୍ଥାନ ସେୟାର କରନ୍ତୁ, କିମ୍ବା ପାଖ ବନ୍ଦରର ନାମ କୁହନ୍ତୁ।',
@@ -190,6 +217,9 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
       'INCOIS ର ବର୍ତ୍ତମାନର ମାଛ ଧରିବା ଅଞ୍ଚଳ ପରାମର୍ଶ ନାହିଁ, କେବଳ ପୁରୁଣା ଅଛି। ତା ଉପରେ ଭରସା କରି ଯାଆନ୍ତୁ ନାହିଁ।',
     zonesNone: 'INCOIS ତାଲିକାରେ ବର୍ତ୍ତମାନ ପହଞ୍ଚ ଭିତରେ କୌଣସି ମାଛ ଧରିବା ଅଞ୍ଚଳ ନାହିଁ।',
     bulletinUnread: 'IMD ର ସମୁଦ୍ର ବୁଲେଟିନ ପଢ଼ାଯାଇପାରିଲା ନାହିଁ।',
+    inlandPlace: '“{name}” ଉପକୂଳରେ ନାହିଁ।',
+    ifZonesUnread:
+      'INCOIS ର ସୂଚନା ପଢ଼ି ନହେଲେ ମୁଁ ତାହା ସ୍ପଷ୍ଟ କହେ ଏବଂ ମାଛଧରା କ୍ଷେତ୍ର ଅନୁମାନ କରେ ନାହିଁ। ସଞ୍ଚିତ ଶେଷ ପରାମର୍ଶ ଏବେ ବି ଚାଲୁ ଥିଲେ ତାରିଖ ସହ ଦେଖାଏ। ନହେଲେ ଯିବା ଆଗରୁ INCOIS କିମ୍ବା ଆପଣଙ୍କ ବନ୍ଦରରେ ପଚାରନ୍ତୁ।',
   },
 };
 

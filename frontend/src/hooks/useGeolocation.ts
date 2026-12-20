@@ -130,7 +130,13 @@ export function useGeolocation() {
         setState(stateFrom(position));
       },
       (error) => {
-        setState({ ...INITIAL_STATE, status: 'error', problem: problemFor(error) });
+        const problem = problemFor(error);
+        // A harbour they picked is still where they leave from.
+        setState((previous) =>
+          previous.manualLabel !== null
+            ? { ...previous, status: 'manual', problem }
+            : { ...INITIAL_STATE, status: 'error', problem },
+        );
       },
       { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 },
     );

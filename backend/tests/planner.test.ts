@@ -41,12 +41,14 @@ describe('planWithRules', () => {
     expect(plan.timeframe).toBe('tomorrow');
   });
 
-  it('routes a fishing question to PFZ, ocean and weather together', () => {
+  it('routes a fishing question to PFZ, weather and risk, and not to satellite images', () => {
     const plan = planWithRules('Where can I find fish today?');
     expect(plan.intent).toBe('fishing');
     expect(plan.agents).toEqual(
-      expect.arrayContaining(['pfz_agent', 'ocean_data_agent', 'weather_agent']),
+      expect.arrayContaining(['pfz_agent', 'weather_agent', 'gis_risk_agent']),
     );
+    // Seconds of waiting for figures that say nothing about the zones listed.
+    expect(plan.agents).not.toContain('ocean_data_agent');
     expect(plan.timeframe).toBe('today');
   });
 

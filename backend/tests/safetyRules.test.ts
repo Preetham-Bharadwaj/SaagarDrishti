@@ -294,6 +294,8 @@ const evidence = (change: Partial<GatheredEvidence> = {}): GatheredEvidence => (
   alerts: [],
   alertsCurrent: true,
   bulletins: [],
+  bulletinsCurrent: true,
+  highSeas: null,
   coast: 'Tamil Nadu',
   cyclones: [],
   here: { forecast: CALM, point: HERE },

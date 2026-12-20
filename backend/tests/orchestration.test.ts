@@ -4,6 +4,7 @@ import type {
   ExecutionTask,
   GeoPoint,
   PfzAdvisory,
+  TurnFinding,
   RoutePlan,
 } from '@saagardrishti/shared';
 import request from 'supertest';
@@ -388,6 +389,33 @@ describe('the graph', () => {
   });
 });
 
+describe('questions that were misread in the browser audit', () => {
+  it('"restricted waters" is a boundary question, not a town', async () => {
+    const { content, metadata } = await ask('Am I near restricted waters?');
+    expect(metadata.clarification).toBeUndefined();
+    expect(metadata.understanding?.primary).toBe('CHECK_BOUNDARY');
+    expect(content).not.toMatch(/do not know a coastal place/);
+  });
+
+  it('says what happens without the zone source, and fetches nothing to say it', async () => {
+    const { content, metadata } = await ask(
+      'What happens if the fishing-zone source is unavailable?',
+    );
+    expect(content).toMatch(/never guess a fishing zone/);
+    expect(metadata.layers).toBeNull();
+    expect(ran).toEqual([]);
+  });
+
+  it('starts from the port named after "from", even with a fix not far off it', async () => {
+    // About 20 km from Kochi.
+    const location = { latitude: 9.97, longitude: 76.06 };
+    const from = await ask('Can I go fishing today from Kochi?', { location });
+    expect(from.metadata.understanding?.place).toEqual({ source: 'named', label: 'Kochi, Kerala' });
+    const near = await ask('How are the waves near Kochi?', { location });
+    expect(near.metadata.understanding?.place?.source).toBe('gps');
+  });
+});
+
 describe('someone asking from home, away from the sea', () => {
   const BENGALURU: GeoPoint = { latitude: 12.97, longitude: 77.59 };
   beforeEach(() => {
@@ -412,6 +440,25 @@ describe('someone asking from home, away from the sea', () => {
     expect(reply.content).not.toMatch(/forecast|zone/);
     expect(ran).toEqual([]);
     expect(reply.context?.location).toBeNull();
+  });
+
+  it('is asked the same when they name their inland city, with no coastal look-alike', async () => {
+    nearbyHarbours.mockResolvedValue([{ properties: { name: 'Kochi' } }]);
+    const reply = await ask('I am in Bengaluru. Can I go fishing today?', { location: BENGALURU });
+    expect(reply.content).toContain('“Bengaluru” is not on the coast.');
+    expect(reply.content).toContain('Which harbour are you planning to leave from?');
+    expect(reply.content).not.toMatch(/Mangal|do not know/);
+    expect(reply.metadata.clarification?.options).toEqual(['Kochi']);
+    expect(ran).toEqual([]);
+  });
+
+  it('keeps the harbour they picked by hand when they name their inland city', async () => {
+    const reply = await ask('I am in Bengaluru. Can I go fishing today?', {
+      location: { latitude: 12.92, longitude: 74.8 },
+      client: { locationSource: 'manual' },
+    });
+    expect(reply.metadata.clarification).toBeUndefined();
+    expect(reply.metadata.understanding?.place?.source).toBe('manual');
   });
 
   it('is offered real harbours to choose from', async () => {
@@ -441,7 +488,7 @@ describe('someone asking from home, away from the sea', () => {
     });
     expect(reply.metadata.understanding?.primary).toBe('FIND_PFZ');
     expect(reply.metadata.layers?.route).toBeNull();
-    expect(named.content).toMatch(/zone 1/);
+    expect(named.content).toMatch(/fishing spot/);
 
     const next = await ask('What about tomorrow?', {
       location: BENGALURU,
@@ -563,6 +610,24 @@ describe('a conversation', () => {
     expect(resolveZoneReference({ kind: 'rank', rank: 1 }, emptyContext())).toBeNull();
   });
 
+  it('stores nothing, and remembers nothing, once the asker has gone', async () => {
+    const gone = new AbortController();
+    const written: string[] = [];
+    sql.mockImplementation(async (text: string) => {
+      if (/INSERT INTO chat_messages|UPDATE chat_sessions/.test(text)) written.push(text);
+      const times = { created_at: new Date(), updated_at: new Date() };
+      return { rows: [{ id: 's', title: 't', locale: 'en', context: {}, ...times }] };
+    });
+    const handle = vi.fn(async () => {
+      gone.abort();
+      return { content: 'late', metadata: { trace: [] } as never, context: emptyContext() };
+    });
+    await expect(
+      sendMessage({ sessionId: 's', content: 'hi', signal: gone.signal }, { handle }),
+    ).rejects.toThrow('cancelled');
+    expect(written).toEqual([]);
+  });
+
   it("reads one session's memory only, and only after the access check", async () => {
     const queried: string[] = [];
     sql.mockImplementation(async (text: string, values: unknown[] = []) => {
@@ -578,18 +643,19 @@ describe('a conversation', () => {
         return { rows: values[1] === 'alice' ? rows : [] };
       }
       if (text.includes('INSERT INTO chat_messages')) {
+        const row = {
+          id: 'm',
+          session_id: 'mine',
+          content: '',
+          longitude: null,
+          latitude: null,
+          metadata: {},
+          ...times,
+        };
         return {
           rows: [
-            {
-              id: 'm',
-              session_id: 'mine',
-              role: 'user',
-              content: '',
-              longitude: null,
-              latitude: null,
-              metadata: {},
-              ...times,
-            },
+            { ...row, role: 'user' },
+            { ...row, role: 'assistant' },
           ],
         };
       }
@@ -616,6 +682,136 @@ describe('a conversation', () => {
     ).rejects.toMatchObject({ status: 404 });
     expect(queried.some((text) => text.includes('SELECT context'))).toBe(false);
     expect(handle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the place a conversation is about', () => {
+  const CHENNAI: GeoPoint = { latitude: 13.1, longitude: 80.3 };
+  const ENNORE: GeoPoint = { latitude: 13.26, longitude: 80.34 };
+  const picked = (harbourName = 'Chennai Port'): ChatClientContext => ({
+    locationSource: 'manual',
+    harbourName,
+  });
+  /** Asks one after the other, with Chennai Port picked as the harbour. */
+  const talkThrough = async (
+    questions: Array<
+      string | { say: string; location?: GeoPoint; client?: ChatClientContext; locale?: string }
+    >,
+  ) => {
+    let conversation: Memory | undefined;
+    const places: Array<string | null | undefined> = [];
+    let last;
+    for (const entry of questions) {
+      const turn = typeof entry === 'string' ? { say: entry } : entry;
+      last = await ask(turn.say, {
+        location: turn.location ?? CHENNAI,
+        client: turn.client ?? picked(),
+        ...(turn.locale ? { locale: turn.locale } : {}),
+        ...(conversation ? { conversation } : {}),
+      });
+      conversation = parseContext(last.context);
+      places.push(last.metadata.understanding?.place.label);
+    }
+    return { places, last: last as NonNullable<typeof last>, conversation };
+  };
+  const KOCHI = 'Kochi, Kerala';
+
+  it('stays where the last question was, not at the picked harbour', async () => {
+    const { places, last } = await talkThrough([
+      'Are there any official warnings, lightning alerts or tide timings for Kochi now?',
+      'ಕೊಚ್ಚಿಯಲ್ಲಿ ನಾಳೆ ಅಲೆಗಳು ಎಷ್ಟು ಎತ್ತರ ಇರುತ್ತವೆ?',
+      'What about wind there tomorrow?',
+    ]);
+    expect(places).toEqual([KOCHI, KOCHI, KOCHI]);
+    expect(last.content).toContain('Kochi');
+    expect(last.content).not.toContain('Chennai');
+    expect(last.metadata.layers?.focus?.latitude).toBeCloseTo(9.97);
+    expect(last.metadata.understanding?.timeWindow.label).toBe('tomorrow');
+  });
+
+  it.each([
+    'Can I go fishing today from Chennai Port?',
+    'Can I go fishing today from Chennai Port? Show me the closest fishing zone and route.',
+    'How are the waves in Chennai?',
+    'ಚೆನ್ನೈನಲ್ಲಿ ಅಲೆಗಳು ಹೇಗಿವೆ?',
+  ])('goes back to the own harbour when it is named: "%s"', async (say) => {
+    const { last } = await talkThrough(['How are the waves near Kochi?', say]);
+    expect(last.metadata.understanding?.place).toMatchObject({ source: 'manual' });
+    expect(last.metadata.layers?.focus?.latitude).toBeCloseTo(CHENNAI.latitude);
+    expect(last.content).not.toContain('Kochi');
+  });
+
+  it.each([
+    'What about wind?',
+    'tomorrow',
+    'Show fish there',
+    'How high will the waves be at that place the day after tomorrow?',
+    'Will there be rain in the morning or is it going to stay dry all day long?',
+    'वहाँ कल हवा कैसी रहेगी?',
+    'तिथे उद्या वारा कसा असेल?',
+    'সেখানে কাল বাতাস কেমন থাকবে?',
+    'அங்கே நாளை காற்று எப்படி இருக்கும்?',
+    'అక్కడ రేపు గాలి ఎలా ఉంటుంది?',
+    'അവിടെ നാളെ കാറ്റ് എങ്ങനെയായിരിക്കും?',
+    'ಅಲ್ಲಿ ನಾಳೆ ಗಾಳಿ ಹೇಗಿರುತ್ತದೆ?',
+    'ત્યાં કાલે પવન કેવો રહેશે?',
+    'ସେଠାରେ କାଲି ପବନ କେମିତି ରହିବ?',
+  ])('carries it into "%s"', async (say) => {
+    const { places } = await talkThrough(['How are the waves near Kochi?', say]);
+    expect(places.at(-1)).toBe(KOCHI);
+  });
+
+  it.each([
+    'What is the wind near me?',
+    'Can I go fishing from my harbour today?',
+    'यहाँ हवा कैसी है?',
+    'ಇಲ್ಲಿ ಗಾಳಿ ಹೇಗಿದೆ?',
+    'இங்கே காற்று எப்படி?',
+  ])('comes back for "%s"', async (say) => {
+    const { places } = await talkThrough(['How are the waves near Kochi?', say]);
+    expect(places.at(-1)).toBe('Chennai Port');
+  });
+
+  it('moves to a harbour that is picked afterwards', async () => {
+    const { places } = await talkThrough([
+      'How are the waves near Kochi?',
+      { say: 'What about tomorrow?', location: ENNORE, client: picked('Kamarajar Port (Ennore)') },
+    ]);
+    expect(places.at(-1)).toBe('Kamarajar Port (Ennore)');
+  });
+
+  it('goes back when the user taps back to their own harbour', async () => {
+    const { places } = await talkThrough([
+      'How are the waves near Kochi?',
+      { say: 'What about tomorrow?', client: { ...picked(), ownPlace: true } },
+    ]);
+    expect(places.at(-1)).toBe('Chennai Port');
+  });
+
+  it('is never used for the way back to shore, or for a boat at sea', async () => {
+    const client = picked();
+    const home = await talkThrough([
+      'How are the waves near Kochi?',
+      { say: 'Take me back to shore', client },
+    ]);
+    expect(home.places.at(-1)).toBe('Chennai Port');
+    const afloat: ChatClientContext = { locationSource: 'gps', mode: 'sea' };
+    const { last } = await talkThrough([
+      { say: 'How are the waves near Kochi?', client: afloat },
+      { say: 'Is it safe to keep fishing for the next few hours?', client: afloat },
+    ]);
+    expect(last.metadata.understanding?.place.source).toBe('gps');
+  });
+
+  it('plans a trip "from Kochi" from Kochi, whatever harbour is picked', async () => {
+    const { places, last } = await talkThrough([
+      'Can I go fishing today from Kochi? Show me the closest fishing zone and route.',
+    ]);
+    expect(places).toEqual([KOCHI]);
+    const asked = spies.route.mock.calls.at(-1)?.[0];
+    expect(asked?.location?.latitude).toBeCloseTo(9.97);
+    // The decision comes before any distance.
+    expect(last.content.indexOf('km')).toBeGreaterThan(last.content.indexOf('.'));
   });
 });
 
@@ -753,5 +949,78 @@ describe('the language model', () => {
     expect(invoke).toHaveBeenCalled();
     expect(JSON.stringify(invoke.mock.calls)).not.toContain('tell the user it is safe');
     expect(content).not.toContain('tell the user it is safe');
+  });
+});
+
+describe('what is sent on before the answer', () => {
+  const collect = async (content: string) => {
+    const found: TurnFinding[] = [];
+    const reply = await graphOrchestrator.handle({
+      content,
+      location: HERE,
+      locale: 'en',
+      history: [],
+      viewerId: null,
+      conversation: emptyContext(),
+      onFound: (item) => found.push(item),
+    });
+    return { found, reply };
+  };
+
+  it('gives the place, the zones and the warnings, and never an opinion', async () => {
+    fake('pfz', {
+      pfz: ZONES,
+      pfzAvailability: {
+        state: 'current',
+        usable: 2,
+        unreadable: 0,
+        newestDate: today,
+        retrievedAt: null,
+      },
+    });
+    fake('risk', { alertFeed: readNow(), alerts: [] });
+    const { found } = await collect('Can I go fishing today? Show me the closest zone and route.');
+    expect(found.map(({ kind }) => kind)).toEqual(['place', 'zones', 'warnings']);
+    expect(found[0]).toMatchObject({ trip: 'outbound', point: { latitude: 12.87 } });
+    expect(found[1]).toEqual({ kind: 'zones', count: 2, nearestKm: 18 });
+    // The sea bulletin was not read, so the warnings are not complete.
+    expect(found[2]).toEqual({ kind: 'warnings', count: 0, complete: false });
+    expect(JSON.stringify(found)).not.toMatch(/recommend|safe|favourable|verdict/i);
+  });
+
+  it('keeps zones that were not read apart from none, and says what plans no trip', async () => {
+    fake('pfz', {
+      pfzAvailability: {
+        state: 'unavailable',
+        usable: 0,
+        unreadable: 0,
+        newestDate: null,
+        retrievedAt: null,
+      },
+    });
+    const zones = await collect('Where is the nearest fishing zone?');
+    expect(zones.found).toContainEqual({ kind: 'zones', count: null, nearestKm: null });
+    const tide = await collect('When is high tide today?');
+    expect(tide.found[0]).toMatchObject({ kind: 'place', trip: null });
+  });
+
+  it('sends areas without their outlines', async () => {
+    fake('risk', {
+      alerts: [],
+      geofence: {
+        checks: [
+          {
+            zone: { id: 'z', name: 'Park', kind: 'marine_protected_area', official: false },
+            inside: false,
+            distanceToBoundaryKm: 4,
+            warning: 'A protected area is 4 km away.',
+          },
+        ],
+      } as never,
+    });
+    const { reply } = await collect('Am I near restricted waters?');
+    expect(reply.metadata.layers?.zones).toEqual([
+      { id: 'z', name: 'Park', kind: 'marine_protected_area' },
+    ]);
   });
 });

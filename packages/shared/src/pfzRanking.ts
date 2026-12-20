@@ -21,7 +21,7 @@
 import type { CoastalFeature, GeoPoint } from './geo';
 import { DEFAULT_VESSEL_SPEED_KMH } from './constants';
 import type { PfzAdvisory } from './marine';
-import { PFZ_REACH_KM, pfzUsable } from './pfzValidity';
+import { PFZ_REACH_KM, pfzUsable, pfzWayKm } from './pfzValidity';
 
 const EARTH_RADIUS_KM = 6371;
 
@@ -102,7 +102,10 @@ const WAVE_MARGIN_M = 0.2;
 export interface RankedPfz {
   advisory: PfzAdvisory;
   point: GeoPoint;
+  /** In a straight line, as it is shown. */
   distanceKm: number | null;
+  /** What it is ordered and compared by: around the land, when land is in the way. */
+  wayKm: number | null;
   bearingDeg: number | null;
   /** How much of the sea at the zone was read. */
   check: ZoneReadLevel;
@@ -111,6 +114,9 @@ export interface RankedPfz {
   /** False when the advisory does not cover the trip: shown as an old one. */
   usable: boolean;
   /**
+   * A place in this order, not a recommendation to go: that also needs the way
+   * there and the official bulletin, and is `zoneStanding`'s to say.
+   *
    * The one zone worth looking at first: current, within reach, fully
    * checked, with no warning, rough water or boundary against it, and the
    * nearest such zone. Often none is.
@@ -156,6 +162,14 @@ function tier(advisory: PfzAdvisory, usable: boolean, far: boolean): number {
   return check === 'full' ? 0 : check === 'partial' ? 1 : 2;
 }
 
+/** Whole kilometres, and unknown after everything known. */
+function byWay(a: RankedPfz, b: RankedPfz): number {
+  const [left, right] = [a, b].map(({ wayKm }) =>
+    Math.min(Number.MAX_SAFE_INTEGER, Math.round(wayKm ?? Infinity)),
+  ) as [number, number];
+  return left - right;
+}
+
 /**
  * Order advisories for THIS user. Honest inputs only: whether the advisory is
  * current, what was read at the zone, warnings and boundaries, then distance.
@@ -178,16 +192,18 @@ export function rankPfz(
     }
     const distanceKm =
       advisory.distanceKm ?? (userLocation ? haversineKm(userLocation, point) : null);
+    const wayKm = pfzWayKm({ ...advisory, distanceKm });
     // An answer left open overnight is ranked against now, not against the day
     // it was asked; one about tomorrow is ranked against tomorrow.
     const from = Math.max(now.getTime(), Date.parse(advisory.checkedFor?.from ?? '') || 0);
     const to = Math.max(from, Date.parse(advisory.checkedFor?.to ?? '') || 0);
     const usable = pfzUsable(advisory, { from: new Date(from), to: new Date(to) });
-    const far = (distanceKm ?? 0) > PFZ_REACH_KM;
+    const far = (wayKm ?? 0) > PFZ_REACH_KM;
     const zone: RankedPfz = {
       advisory,
       point,
       distanceKm,
+      wayKm,
       bearingDeg: advisory.bearingDeg,
       check: zoneCheck(advisory),
       rank: 0,
@@ -211,15 +227,15 @@ export function rankPfz(
   scored.sort(
     (a, b) =>
       a.tier - b.tier ||
-      // Whole kilometres: a few hundred metres is not a reason to reorder.
-      Math.round(a.zone.distanceKm ?? Infinity) - Math.round(b.zone.distanceKm ?? Infinity) ||
+      // A few hundred metres is not a reason to reorder.
+      byWay(a.zone, b.zone) ||
       b.fresh - a.fresh,
   );
 
   // Compared among current zones only: an old advisory is shown as old, and
   // being nearer than it says nothing about a trip today.
   const known = scored.flatMap(({ zone }) =>
-    zone.distanceKm === null || !zone.usable ? [] : [zone.distanceKm],
+    zone.wayKm === null || !zone.usable ? [] : [zone.wayKm],
   );
   const closest = known.length > 1 ? Math.min(...known) : null;
   const read = scored.filter(
@@ -240,8 +256,9 @@ export function rankPfz(
     zone.nearest =
       zone.usable &&
       closest !== null &&
-      zone.distanceKm !== null &&
-      Math.round(zone.distanceKm) === Math.round(closest);
+      zone.wayKm !== null &&
+      Number.isFinite(zone.wayKm) &&
+      Math.round(zone.wayKm) === Math.round(closest);
     zone.lowerWaves = lowestWaves(zone);
     // Only the first zone can be recommended, and only when nothing at all
     // speaks against it: a zone that merely sorted first is not a pick.
@@ -270,8 +287,8 @@ export function rankPfz(
       zone.whyKind = zone.nearest || closest === null ? 'nearest' : 'nearestChecked';
       zone.why =
         zone.whyKind === 'nearest'
-          ? `Nearest current zone, with waves, wind and warnings checked (${distanceText}).`
-          : `Nearest zone that passed every check (${distanceText}).`;
+          ? `Nearest current zone (${distanceText}). Waves and wind there were read.`
+          : `Nearest zone with nothing found against it at the zone itself (${distanceText}).`;
     } else if (zone.lowerWaves) {
       zone.whyKind = 'lowerWaves';
       zone.why = `Lower forecast waves than the other zones (${distanceText}).`;

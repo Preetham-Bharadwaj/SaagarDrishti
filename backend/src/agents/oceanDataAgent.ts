@@ -1,5 +1,6 @@
 import {
   DEFAULT_SEARCH_RADIUS_KM,
+  tripHour,
   type GeoPoint,
   type OceanComparison,
   type OceanField,
@@ -231,12 +232,20 @@ export const oceanDataAgent: Agent = {
 
     const window = windowFor(context.plan);
     const explaining = context.plan.capabilities.includes('ANALYZE_FISH_PRODUCTIVITY');
+    // The satellite server can take twenty seconds. A question about the tide
+    // does not wait for plankton it never asked about.
+    const asked = context.plan.capabilities;
+    const wantsPlankton =
+      !asked.includes('CHECK_TIDES') ||
+      context.plan.surveyRegion ||
+      asked.some((name) => name.startsWith('ANALYZE_'));
     const [chlorophyll, tide, history] = await Promise.all([
-      fetchChlorophyll(context.location),
+      wantsPlankton ? fetchChlorophyll(context.location) : null,
       fetchTide(context.location, forecastDaysFor(window)),
       explaining ? earlierYears(context.location) : [],
     ]);
-    output.sources.push(chlorophyll.source, ...history.map((entry) => entry.source));
+    if (chlorophyll) output.sources.push(chlorophyll.source);
+    output.sources.push(...history.map((entry) => entry.source));
 
     const comparisons = history.flatMap(({ comparison }) => (comparison ? [comparison] : []));
     if (explaining) output.findings.oceanHistory = comparisons;
@@ -291,7 +300,7 @@ export const oceanDataAgent: Agent = {
         ),
       );
     }
-    if (chlorophyll.value !== null) {
+    if (chlorophyll && chlorophyll.value !== null) {
       const band = describeChlorophyll(chlorophyll.value);
       const when = chlorophyll.from ? `; ${satelliteDates(chlorophyll.from)}` : '';
       parts.push(
@@ -309,8 +318,8 @@ export const oceanDataAgent: Agent = {
     const snapshot: OceanSnapshot = {
       location: context.location,
       seaSurfaceTemperatureC: sst,
-      chlorophyllMgM3: chlorophyll.value,
-      chlorophyllFrom: chlorophyll.from,
+      chlorophyllMgM3: chlorophyll?.value ?? null,
+      chlorophyllFrom: chlorophyll?.from ?? null,
       sstGradientCPerDeg: sstGradient,
       interpretation:
         parts.length === 0
@@ -324,7 +333,11 @@ export const oceanDataAgent: Agent = {
     if (context.plan.surveyRegion) {
       try {
         const [sampled, satellite] = await Promise.all([
-          sampleOceanField(context.location, DEFAULT_SEARCH_RADIUS_KM),
+          sampleOceanField(
+            context.location,
+            DEFAULT_SEARCH_RADIUS_KM,
+            new Date(tripHour(window) ?? Date.now()),
+          ),
           fetchChlorophyllField(context.location, DEFAULT_SEARCH_RADIUS_KM),
         ]);
         const images = satellite.ok ? satellite.value : null;
@@ -407,7 +420,7 @@ export const oceanDataAgent: Agent = {
     if (sst === null) {
       missing.push('sea surface temperature');
     }
-    if (chlorophyll.value === null) {
+    if (chlorophyll?.value === null) {
       missing.push('chlorophyll');
     }
 

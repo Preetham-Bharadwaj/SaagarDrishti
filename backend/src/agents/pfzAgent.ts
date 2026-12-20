@@ -1,6 +1,8 @@
 import {
+  byPfzWay,
   PFZ_REACH_KM,
   pfzAvailability,
+  pfzInReach,
   pfzUsable,
   ZONE_PROXIMITY_WARNING_KM,
   type GeofenceReport,
@@ -11,6 +13,7 @@ import {
 import { makeEvidence, windowFor, type Agent, type AgentOutput } from './types';
 import { fetchPfzAdvisories } from '../datasources';
 import { matchShownZone } from '../services/conversationContext';
+import { withSeaDistance } from '../services/seaReach';
 import { checkGeofence } from '../services/zoneService';
 import { compassLabel } from '../utils/geo';
 import { logger } from '../utils/logger';
@@ -91,9 +94,20 @@ export const pfzAgent: Agent = {
   name: 'pfz_agent',
 
   async run(context): Promise<AgentOutput> {
-    const result = await fetchPfzAdvisories(context.location);
     const window = windowFor(context.plan);
     const trip = { from: new Date(window.fromIso), to: new Date(window.toIso) };
+    const read = await fetchPfzAdvisories(context.location);
+    // Which zones are in question is settled before any of them is compared.
+    const result = {
+      ...read,
+      advisories: await withSeaDistance(
+        context.location,
+        read.advisories,
+        trip,
+        PFZ_REACH_KM,
+        MAX_REPORTED,
+      ),
+    };
     const availability = pfzAvailability(
       {
         advisories: result.advisories,
@@ -120,18 +134,17 @@ export const pfzAgent: Agent = {
     // line close by is not a zone.
     const usable = (advisory: PfzAdvisory): boolean => pfzUsable(advisory, trip);
     const sorted = [...result.advisories].sort(
-      (a, b) =>
-        Number(usable(b)) - Number(usable(a)) ||
-        (a.distanceKm ?? Number.MAX_VALUE) - (b.distanceKm ?? Number.MAX_VALUE),
+      (a, b) => Number(usable(b)) - Number(usable(a)) || byPfzWay(a, b),
     );
-    const good = sorted.filter(
-      (advisory) => usable(advisory) && (advisory.distanceKm ?? 0) <= PFZ_REACH_KM,
-    );
-    const shortlisted = (good.length > 0 ? good : sorted).slice(0, MAX_REPORTED);
+    const reachable = sorted.filter(pfzInReach);
+    const good = reachable.filter(usable);
+    // Nothing on another coast stands in for a zone that is not there: with none
+    // in reach there is none, and an old one is at most shown as old.
+    const shortlisted = (good.length > 0 ? good : reachable).slice(0, MAX_REPORTED);
     // A zone the user is asking about by number stays in the answer even if
     // the boat has moved and three others are now nearer.
     const asked = context.shownZone ? matchShownZone(context.shownZone, result.advisories) : null;
-    if (asked && !shortlisted.some((advisory) => advisory.id === asked.id)) {
+    if (asked && pfzInReach(asked) && !shortlisted.some(({ id }) => id === asked.id)) {
       shortlisted.push(asked);
     }
     const reported = (await flagGeofenceConcerns(shortlisted)).map((advisory) => ({
@@ -193,7 +206,7 @@ function summaryOf(state: PfzState, usable: number, when: string): string {
     case 'historical':
       return `INCOIS gave no advisory that covers ${when}; only older ones exist, and none is recommended.`;
     case 'none_nearby':
-      return `No PFZ advisory within ${PFZ_REACH_KM} km; reporting the nearest available lines instead.`;
+      return `No PFZ advisory within ${PFZ_REACH_KM} km; so none is reported.`;
     case 'cached':
       return `Reporting cached PFZ advisories (${usable} within reach); INCOIS was not reachable for a live update.`;
     case 'partial':

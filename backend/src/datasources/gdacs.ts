@@ -105,6 +105,7 @@ export function parseGdacsCyclones(raw: unknown): CycloneTrack[] {
 
 export async function fetchGdacsCyclones(
   near: GeoPoint | null,
+  { background = false }: { background?: boolean } = {},
 ): Promise<FetchOutcome<CycloneTrack[]>> {
   const now = new Date();
   const from = new Date(now.getTime() - 14 * 86_400_000);
@@ -117,9 +118,17 @@ export async function fetchGdacsCyclones(
     cacheKey: 'gdacs:tc',
     ttlSeconds: 1800,
     parse: parseGdacsCyclones,
+    timeoutMs: 12_000,
+    retries: 1,
+    // The poller keeps this read, so a question seldom asks for itself. GDACS at
+    // its slowest once held a whole answer back for twelve seconds.
+    ...(background ? { insist: true, refresh: true } : { patienceMs: 4_000 }),
   });
   return outcome.ok ? { ...outcome, value: withDistances(outcome.value, near) } : outcome;
 }
+
+/** IMD normally answers, or refuses, well within this. */
+const HEAD_START_MS = 1_200;
 
 /**
  * IMD's cyclone track when it answers; GDACS when IMD is unconfigured or down.
@@ -128,9 +137,15 @@ export async function fetchGdacsCyclones(
 export async function fetchCyclonesWithFallback(
   near: GeoPoint | null,
 ): Promise<{ primary: FetchOutcome<CycloneTrack[]>; used: FetchOutcome<CycloneTrack[]> }> {
-  const primary = await fetchCycloneTracks(near);
+  const asked = fetchCycloneTracks(near);
+  // A slow IMD must not cost its whole wait and then GDACS's as well: the
+  // fallback sets off after a moment, and is used only if IMD fails.
+  const soon = new Promise<null>((resolve) => setTimeout(() => resolve(null), HEAD_START_MS));
+  const early = await Promise.race([asked, soon]);
+  const fallback = early?.ok ? null : fetchGdacsCyclones(near);
+  const primary = early ?? (await asked);
   if (primary.ok) {
     return { primary, used: primary };
   }
-  return { primary, used: await fetchGdacsCyclones(near) };
+  return { primary, used: await (fallback ?? fetchGdacsCyclones(near)) };
 }

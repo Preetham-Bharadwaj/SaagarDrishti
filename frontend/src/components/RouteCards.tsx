@@ -4,6 +4,7 @@ import {
   askDeparture,
   DEFAULT_VESSEL_SPEED_KMH,
   describeSafetyAlert,
+  durationText,
   kmhToKnots,
   kmToNm,
   routeChangeText,
@@ -13,11 +14,14 @@ import {
   type RouteNote,
   type RouteOption,
   type RouteStatus,
+  type TripAssessment,
 } from '@saagardrishti/shared';
 import { useState } from 'react';
 
+import { TripNote } from './TripNote';
 import type { RoutePlanner } from '@/hooks/useRoutePlanner';
 import { uiText, type Translate } from '@/lib/i18n';
+import { dayText } from '@/lib/tripContext';
 
 /** Shape and word as well as colour: many readers cannot tell amber from green. */
 export const ROUTE_STATUS_STYLE: Record<RouteStatus, { sign: string; color: string }> = {
@@ -39,6 +43,8 @@ const STRONG = `${BUTTON} border-transparent bg-signal-teal text-abyss-950 hover
 
 interface RouteCardsProps {
   planner: RoutePlanner;
+  /** The one judgement of the trip, when this is the way to its zone. */
+  trip?: TripAssessment | null;
   /** The safety watch runs, so changes on this route are noticed. */
   watching: boolean;
   onOpenWatch: () => void;
@@ -46,11 +52,12 @@ interface RouteCardsProps {
   locale: string;
 }
 
-export function optionName(option: RouteOption, t: Translate): string {
+export function optionName(option: RouteOption, t: Translate, saved = false): string {
   const { type, name } = option.destination;
   // "Zone 1", the same words as the answer, the cards and the map chips.
   if (type === 'fishing_zone') {
-    const n = /\d+$/.exec(name ?? '')?.[0];
+    // Zones are numbered afresh for each list, so a kept trip has no number.
+    const n = saved ? undefined : /\d+$/.exec(name ?? '')?.[0];
     return n ? t('spotTitle', { n }) : t('routeZoneWord');
   }
   return name ?? t('routeZoneWord');
@@ -59,6 +66,7 @@ export function optionName(option: RouteOption, t: Translate): string {
 /** What was found for each place a boat could head for, and what to do next. */
 export function RouteCards({
   planner,
+  trip = null,
   watching,
   onOpenWatch,
   onShowOnMap,
@@ -67,6 +75,8 @@ export function RouteCards({
   const t = uiText(locale);
   const { assessment, chosen, trigger, update, loading, problem, departures, home } = planner;
   const [comparing, setComparing] = useState(false);
+  // Folded, the card says where, how far, how long and what speaks against it.
+  const [detailed, setDetailed] = useState(false);
 
   const clock = (iso: string): string =>
     new Intl.DateTimeFormat(locale === 'en' ? 'en-IN' : `${locale}-IN`, {
@@ -112,6 +122,11 @@ export function RouteCards({
       {assessment && !departures ? (
         <>
           <p className="text-xs text-foam-300">
+            {Date.parse(assessment.departAt) > Date.parse(assessment.assessedAt) + 3_600_000 ? (
+              <strong className="text-foam-100">
+                {t('answerFor', { d: dayText(assessment.departAt, locale, true) })} ·{' '}
+              </strong>
+            ) : null}
             {t('routeChecked', { d: clock(assessment.assessedAt) })}
             {planner.saved ? (
               <strong className="text-signal-amber"> · {t('routeSaved')}</strong>
@@ -144,7 +159,8 @@ export function RouteCards({
             </div>
           ) : null}
 
-          {assessment.selectedId === null ? (
+          {trip ? <TripNote trip={trip} t={t} /> : null}
+          {assessment.selectedId === null && (!trip || detailed) ? (
             <p className="rounded-lg border border-signal-amber/50 bg-signal-amber/10 px-3 py-2 text-sm text-signal-amber">
               {routeSentence(assessment.selection, locale)}
             </p>
@@ -153,12 +169,67 @@ export function RouteCards({
           {chosen ? (
             <OptionCard
               option={chosen}
+              saved={planner.saved}
               why={chosen.id === assessment.selectedId ? assessment.selection : null}
               locale={locale}
               t={t}
               open
+              detailed={detailed}
             />
           ) : null}
+
+          {home && assessment.mode === 'return' && homeOption?.id !== chosen?.id ? (
+            <button
+              type="button"
+              disabled={loading || (homeOption !== null && !homeOption.plan)}
+              onClick={() => (homeOption?.plan ? planner.choose(homeOption.id) : planner.toHome())}
+              className={`${QUIET} w-full`}
+            >
+              ⚓ {t('routeBackHome', { name: home.name })}
+            </button>
+          ) : null}
+          {trigger && !update && !detailed ? (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={planner.checkAgain}
+              className={`${STRONG} w-full`}
+            >
+              {t('routeAgain')}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-expanded={detailed}
+            onClick={() => setDetailed((value) => !value)}
+            className={`${QUIET} w-full`}
+          >
+            {detailed ? t('tripHideDetails') : t('viewDetails')}{' '}
+            <span aria-hidden>{detailed ? '▴' : '▾'}</span>
+          </button>
+          <p className="text-xs leading-snug text-signal-amber">⚠ {t('safetyDisclaimer')}</p>
+        </>
+      ) : null}
+
+      {assessment && !departures && detailed ? (
+        <>
+          <div className="flex items-center gap-1 rounded-lg bg-abyss-800/60 p-0.5 text-sm">
+            {([false, true] as const).map((calm) => (
+              <button
+                key={String(calm)}
+                type="button"
+                aria-pressed={planner.preferCalm === calm}
+                onClick={() => planner.setPreferCalm(calm)}
+                className={`min-h-11 flex-1 rounded-md px-2 transition ${
+                  Boolean(planner.preferCalm) === calm
+                    ? 'bg-abyss-700 text-foam-100'
+                    : 'text-foam-300 hover:text-foam-100'
+                }`}
+              >
+                {t(calm ? 'routeCalmest' : 'routeShortest')}
+              </button>
+            ))}
+          </div>
 
           <div className="grid grid-cols-2 gap-2">
             {others.length > 0 ? (
@@ -176,7 +247,13 @@ export function RouteCards({
             <ul className="space-y-2">
               {others.map((option) => (
                 <li key={option.id}>
-                  <OptionCard option={option} why={null} locale={locale} t={t}>
+                  <OptionCard
+                    option={option}
+                    saved={planner.saved}
+                    why={null}
+                    locale={locale}
+                    t={t}
+                  >
                     {option.plan ? (
                       <button
                         type="button"
@@ -207,18 +284,6 @@ export function RouteCards({
             <button type="button" onClick={planner.clear} className={QUIET}>
               {t('routeStop')}
             </button>
-            {home && assessment.mode === 'return' && homeOption?.id !== chosen?.id ? (
-              <button
-                type="button"
-                disabled={loading || (homeOption !== null && !homeOption.plan)}
-                onClick={() =>
-                  homeOption?.plan ? planner.choose(homeOption.id) : planner.toHome()
-                }
-                className={`${QUIET} col-span-2`}
-              >
-                ⚓ {t('routeBackHome', { name: home.name })}
-              </button>
-            ) : null}
           </div>
 
           <label className="flex min-h-11 items-center justify-between gap-2 text-sm text-foam-300">
@@ -259,7 +324,6 @@ export function RouteCards({
             </summary>
             <NoteList notes={assessment.limitations} locale={locale} />
           </details>
-          <p className="text-xs leading-snug text-signal-amber">⚠ {t('safetyDisclaimer')}</p>
         </>
       ) : null}
     </div>
@@ -282,15 +346,21 @@ function OptionCard({
   locale,
   t,
   open = false,
+  detailed = open,
+  saved = false,
   children,
 }: {
   option: RouteOption;
+  /** Read back from the phone. */
+  saved?: boolean;
   /** Why this one is first. */
   why: RouteNote | null;
   locale: string;
   t: Translate;
   /** The chosen option: everything known about it. */
   open?: boolean;
+  /** Its figures, limits and reasoning as well, not only what decides. */
+  detailed?: boolean;
   children?: React.ReactNode;
 }) {
   const { plan, worst, destination } = option;
@@ -304,7 +374,7 @@ function OptionCard({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-base font-semibold text-foam-100">{optionName(option, t)}</p>
+          <p className="text-base font-semibold text-foam-100">{optionName(option, t, saved)}</p>
           <p className="text-xs text-foam-300">
             {[
               destination.state,
@@ -315,15 +385,19 @@ function OptionCard({
               .join(' · ')}
           </p>
         </div>
-        <span
-          className="shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium"
-          style={{ color: style.color, borderColor: style.color }}
-        >
+        <span className="shrink-0 pt-1 text-xs font-medium" style={{ color: style.color }}>
           <span aria-hidden>{style.sign}</span> {routeStatusLabel(option.status, locale)}
         </span>
       </div>
 
-      {plan ? (
+      {plan && open && !detailed ? (
+        <p className="mt-1 text-sm font-medium text-foam-100">
+          {[
+            `${plan.totalDistanceKm.toFixed(0)} km`,
+            ...(plan.estimatedHours === null ? [] : [durationText(plan.estimatedHours, locale)]),
+          ].join(' · ')}
+        </p>
+      ) : plan ? (
         <dl className="mt-2 grid grid-cols-2 gap-1.5">
           <Fact
             label={t('metricDistance')}
@@ -332,7 +406,7 @@ function OptionCard({
           />
           <Fact
             label={t('metricEta')}
-            value={plan.estimatedHours === null ? '—' : `~${plan.estimatedHours.toFixed(1)} h`}
+            value={plan.estimatedHours === null ? '—' : durationText(plan.estimatedHours, locale)}
             note={plan.assumedSpeedKmh === null ? '' : `${plan.assumedSpeedKmh} km/h`}
           />
           <Fact
@@ -356,14 +430,21 @@ function OptionCard({
         </ul>
       ) : null}
 
-      {/* Why it is ruled out or needs care is never folded away. */}
+      {/* Why it is ruled out is never folded away; else the first two say enough. */}
       {option.reasons.length > 0 ? (
         <div className="mt-2 text-sm text-foam-100">
-          <NoteList notes={option.reasons} locale={locale} />
+          <NoteList
+            notes={
+              open && !detailed && option.status !== 'excluded'
+                ? option.reasons.slice(0, 2)
+                : option.reasons
+            }
+            locale={locale}
+          />
         </div>
       ) : null}
 
-      {open ? (
+      {open && detailed ? (
         <>
           {why ? (
             <p className="mt-2 text-sm text-foam-100">

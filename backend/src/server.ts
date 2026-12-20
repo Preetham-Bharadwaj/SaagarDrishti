@@ -2,8 +2,10 @@ import type { Server } from 'node:http';
 
 import { createApp } from './app';
 import { env } from './config/env';
-import { checkDatabaseHealth, closePool } from './db/pool';
+import { checkDatabaseHealth, closePool, warmPool } from './db/pool';
 import { startAlertPoller, stopAlertPoller } from './jobs/alertPoller';
+import { listFeatures } from './services/geoService';
+import { hasInternationalBoundary, listZoneGeometries } from './services/zoneService';
 import { logger } from './utils/logger';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -60,6 +62,11 @@ async function start(): Promise<void> {
 
   // Only poll once the database can actually store what comes back.
   if (health.database === 'up') {
+    void warmPool()
+      // Tables that hardly change, so that the first question finds them read.
+      .then(() => Promise.all([listFeatures({ limit: 500 }), hasInternationalBoundary()]))
+      .then(() => listZoneGeometries())
+      .catch(() => undefined);
     startAlertPoller();
   } else {
     logger.warn('Alert poller not started: the database is unreachable');

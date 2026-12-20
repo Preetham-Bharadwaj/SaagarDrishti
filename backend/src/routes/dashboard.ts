@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { query } from '../db/pool';
 import { requesterOf } from '../middleware/requester';
 import { buildDashboard } from '../services/dashboardService';
+import { buildProviders } from '../services/providerService';
 import { asyncRoute } from '../utils/asyncRoute';
 import { parseOrThrow } from '../utils/validate';
 
@@ -21,6 +22,31 @@ dashboardRouter.get(
   asyncRoute(async (_req, res) => {
     const summary = await buildDashboard();
     res.json({ sources: summary.sources, generatedAt: summary.generatedAt });
+  }),
+);
+
+const ProvidersQuery = z
+  .object({
+    lat: z.coerce.number().min(-90).max(90).optional(),
+    lon: z.coerce.number().min(-180).max(180).optional(),
+    /** How far ahead the question is, in hours. */
+    hoursAhead: z.coerce.number().min(0).max(240).default(0),
+  })
+  .refine(({ lat, lon }) => (lat === undefined) === (lon === undefined), {
+    message: 'Send both lat and lon, or neither.',
+  });
+
+/** What each provider answers for, and who can answer for what here and then. */
+dashboardRouter.get(
+  '/providers',
+  asyncRoute(async (req, res) => {
+    const { lat, lon, hoursAhead } = parseOrThrow(ProvidersQuery, req.query);
+    res.json(
+      await buildProviders(
+        lat === undefined || lon === undefined ? null : { latitude: lat, longitude: lon },
+        hoursAhead,
+      ),
+    );
   }),
 );
 

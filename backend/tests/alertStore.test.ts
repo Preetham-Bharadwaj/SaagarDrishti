@@ -114,6 +114,28 @@ describe.skipIf(!usable)('official warnings on PostGIS', () => {
     expect(alert?.polygons).toHaveLength(2);
   });
 
+  it('reads each text once, and still sees at once what changed or ended', async () => {
+    serveFeed([severe('a', { polygons: [COAST] }), severe('b')]);
+    await refreshAlerts();
+    const first = await findAlertsNear(BOAT);
+    expect(await findAlertsNear(BOAT)).toEqual(first);
+    // Asked from elsewhere, the distance is its own.
+    const far = await findAlertsNear({ latitude: 12.9, longitude: 73.5 }, 400);
+    const placed = (list: typeof far) => list.find(({ headline }) => headline === 'High waves a');
+    expect(placed(far)?.distanceKm).toBeGreaterThan(placed(first)?.distanceKm ?? 0);
+    expect(placed(far)?.polygon).toEqual(placed(first)?.polygon);
+
+    await query(
+      `UPDATE alerts SET severity = 'extreme', headline = 'Now worse' WHERE headline LIKE '%a'`,
+    );
+    await query(
+      `UPDATE alerts SET expires_at = now() - interval '1 second' WHERE headline LIKE '%b'`,
+    );
+    expect(
+      (await findAlertsNear(BOAT)).map(({ headline, severity }) => [headline, severity]),
+    ).toEqual([['Now worse', 'extreme']]);
+  });
+
   it('remembers a gap between two checks', async () => {
     serveFeed([severe('a')]);
     await refreshAlerts();

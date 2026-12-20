@@ -437,7 +437,7 @@ function OfficialBanner({
     // Not green: an empty list is not a statement that the sea is safe.
     return (
       <p className="flex shrink-0 items-center gap-2 border-b border-abyss-800 bg-abyss-900/60 px-4 py-2 text-sm text-foam-300">
-        <span className="h-2 w-2 rounded-full bg-foam-300" aria-hidden />
+        <span className="h-2 w-2 shrink-0 rounded-full bg-foam-300" aria-hidden />
         {t('alertsNone')}
       </p>
     );

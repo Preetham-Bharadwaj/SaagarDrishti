@@ -178,6 +178,116 @@ export const NATIVE_TOPIC_WORDS = {
   ],
 } satisfies Record<string, readonly string[]>;
 
+/** "There": the place already being talked about. Never "is there a warning?". */
+const THERE =
+  /(?<!\b(?:is|are|was|will|be|if|whether)\s)\bthere\b(?!\s+(?:is|are|was|will|be|any|an?|no)\b|['’])|\b(that|the same|same) (place|area|spot|harbou?r|port|coast|side|region|location)\b/;
+const NATIVE_THERE = [
+  'वहाँ',
+  'वहां',
+  'वहीं',
+  'उधर',
+  'उस जगह',
+  'उसी जगह',
+  'तिथ',
+  'तेथ',
+  'तिकड',
+  'त्या ठिकाणी',
+  'त्याच ठिकाणी',
+  'সেখান',
+  'ওখান',
+  'ওই জায়গা',
+  'সেই জায়গা',
+  'அங்க',
+  'அந்த இட',
+  'அதே இட',
+  'అక్కడ',
+  'ఆ ప్రదేశ',
+  'ఆ చోట',
+  'అదే చోట',
+  'അവിട',
+  'ആ സ്ഥല',
+  'അതേ സ്ഥല',
+  'ಅಲ್ಲಿ',
+  'ಆ ಸ್ಥಳ',
+  'ಅದೇ ಸ್ಥಳ',
+  'ಆ ಜಾಗ',
+  'ત્યાં',
+  'તે જગ્યા',
+  'એ જગ્યા',
+  'તે જ જગ્યા',
+  'ସେଠା',
+  'ସେଠି',
+  'ସେଇ ଜାଗା',
+  'ସେହି ଜାଗା',
+] as const;
+/** "Here", "near me", "my harbour": the user's own place, whatever was discussed. */
+const HERE =
+  /\b(here|nearby|near (me|us)|(around|close to|next to|beside) (me|us)|where (i am|we are)|(my|our) (current |own |present )?(location|position|place|harbou?r|port|area|coast|boat)|nearest to me|yahan|yahaan|illi|inge|ikkada|ivide)\b/;
+const NATIVE_HERE = [
+  'यहाँ',
+  'यहां',
+  'यहीं',
+  'इधर',
+  'मेरे पास',
+  'मेरे आस',
+  'मेरे बंदर',
+  'मेरी जगह',
+  'हमारे पास',
+  'इथे',
+  'इथल',
+  'येथे',
+  'इकडे',
+  'माझ्या जवळ',
+  'माझ्याजवळ',
+  'माझ्या बंदर',
+  'आमच्या जवळ',
+  'এখান',
+  'আমার কাছ',
+  'আমার বন্দর',
+  'আমাদের কাছ',
+  'இங்க',
+  'என் அருக',
+  'எனக்கு அருக',
+  'என் துறைமுக',
+  'எங்கள் துறைமுக',
+  'ఇక్కడ',
+  'నా దగ్గర',
+  'నా సమీప',
+  'నా ఓడరేవ',
+  'మా ఓడరేవ',
+  'ഇവിട',
+  'എന്റെ അടുത്ത',
+  'എന്റെ സമീപ',
+  'എന്റെ തുറമുഖ',
+  'ಇಲ್ಲಿ',
+  'ನನ್ನ ಹತ್ತಿರ',
+  'ನನ್ನ ಬಳಿ',
+  'ನನ್ನ ಬಂದರ',
+  'ನಮ್ಮ ಬಂದರ',
+  'અહીં',
+  'અહી',
+  'મારી નજીક',
+  'મારી પાસે',
+  'મારા બંદર',
+  'ଏଠା',
+  'ଏଠି',
+  'ମୋ ପାଖ',
+  'ମୋ ବନ୍ଦର',
+] as const;
+/** "From", as the word after a name or the ending on it. */
+const NATIVE_FROM =
+  /(?:^|\s)(?:से|থেকে|నుండి|నుంచి)(?=\s|[?.,।]|$)|[\p{L}\p{M}](?:हून|पासून|থেকে|ிலிருந்து|லிருந்து|నుండి|నుంచి|ിൽനിന്ന്|ಿಂದ|થી|ରୁ)(?=\s|[?.,।]|$)|(?:இருந்து|നിന്ന്)(?=\s|[?.,।]|$)/u;
+
+export const refersToThere = (text: string): boolean => {
+  const haystack = text.toLowerCase();
+  return THERE.test(haystack) || hasNativeWord(haystack, NATIVE_THERE);
+};
+export const refersToHere = (text: string): boolean => {
+  const haystack = text.toLowerCase();
+  return HERE.test(haystack) || hasNativeWord(haystack, NATIVE_HERE);
+};
+export const saysFromNative = (text: string): boolean => NATIVE_FROM.test(text);
+
 /**
  * Whether a word in `text` BEGINS with one of these stems.
  *

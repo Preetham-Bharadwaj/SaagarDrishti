@@ -91,6 +91,7 @@ export const API_ROUTES = {
   forecast: '/api/v1/marine/forecast',
   ocean: '/api/v1/marine/ocean',
   marineField: '/api/v1/marine/field',
+  marineWind: '/api/v1/marine/wind',
 
   route: '/api/v1/route/plan',
 
@@ -110,6 +111,7 @@ export const API_ROUTES = {
 
   dashboard: '/api/v1/dashboard',
   sourceHealth: '/api/v1/dashboard/sources',
+  providers: '/api/v1/dashboard/providers',
 } as const;
 
 /** Safety text the UI must show wherever a route or go/no-go reading appears. */

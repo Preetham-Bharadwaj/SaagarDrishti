@@ -158,6 +158,31 @@ export function assessRisk(input: RiskInput): RiskAssessment {
     });
   }
 
+  // IMD's open-sea bulletin can raise the reading. Its "NIL" never lowers it.
+  if (input.highSeas?.stormWarning) {
+    factors.push({
+      id: 'high_seas_warning',
+      label: 'IMD storm warning for the open sea',
+      level: 'high',
+      observed: input.highSeas.stormWarning.slice(0, 160),
+      threshold: 'any storm warning in the official high-seas bulletin',
+      sourceId: 'imd-high-seas',
+    });
+  }
+
+  // IMD's tropical outlook warning for this coast. It raises the reading; its
+  // silence never lowers it, and it is never the coastal bulletin.
+  if (input.outlookWarning) {
+    factors.push({
+      id: 'outlook_warning',
+      label: 'IMD tropical outlook warning for this coast',
+      level: 'high',
+      observed: input.outlookWarning.slice(0, 160),
+      threshold: 'a wind or sea warning in the outlook that names this coast',
+      sourceId: 'imd-outlook',
+    });
+  }
+
   // --- Official alerts nearby ----------------------------------------------
   const alerts = input.nearbyAlerts ?? input.alerts ?? [];
   const worstAlert = alerts

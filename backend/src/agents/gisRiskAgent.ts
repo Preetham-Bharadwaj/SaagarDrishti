@@ -41,11 +41,23 @@ export const gisRiskAgent: Agent = {
 
     const degraded: string[] = [];
 
+    // Asked together: each is a round trip, and none needs another's answer.
+    const asked = {
+      geofence: checkGeofence(context.location),
+      boundary: context.plan.capabilities.includes('CHECK_BOUNDARY')
+        ? hasInternationalBoundary()
+        : null,
+      alerts: findAlertsNear(context.location, 250, { limit: 10 }),
+      feed: alertFeedStatus(),
+    };
+    // Each is awaited, and its failure said, below.
+    for (const work of Object.values(asked)) work?.catch(() => undefined);
+
     // --- Where are we, jurisdictionally? ------------------------------------
     try {
-      const geofence = await checkGeofence(context.location);
-      output.findings.geofence = context.plan.capabilities.includes('CHECK_BOUNDARY')
-        ? { ...geofence, internationalBoundaryLoaded: await hasInternationalBoundary() }
+      const geofence = await asked.geofence;
+      output.findings.geofence = asked.boundary
+        ? { ...geofence, internationalBoundaryLoaded: await asked.boundary }
         : geofence;
       output.sources.push(
         buildSourceRef({ id: 'saagardrishti-db', status: 'live', retrievedAt: new Date() }),
@@ -69,7 +81,7 @@ export const gisRiskAgent: Agent = {
 
     // --- Official alerts affecting this position ----------------------------
     try {
-      const alerts = await findAlertsNear(context.location, 250, { limit: 10 });
+      const alerts = await asked.alerts;
       if (alerts.length > 0) {
         output.findings.alerts = alerts;
         for (const alert of alerts.slice(0, 3)) {
@@ -83,7 +95,7 @@ export const gisRiskAgent: Agent = {
         }
       }
       // An empty list is only worth something if the feed was really read.
-      const feed = await alertFeedStatus();
+      const feed = await asked.feed;
       output.findings.alertFeed = feed;
       output.sources.push(
         buildSourceRef({

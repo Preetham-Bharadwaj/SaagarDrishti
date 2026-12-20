@@ -49,6 +49,11 @@ export interface ChatClientContext {
   locatedAt?: string;
   accuracyM?: number;
   harbourName?: string;
+  /**
+   * The user tapped back to their own harbour or position: the place the
+   * conversation was about is let go.
+   */
+  ownPlace?: boolean;
   mode?: TripModeName;
   /** IANA name, e.g. "Asia/Kolkata". */
   timezone?: string;
@@ -74,6 +79,8 @@ export interface ClientRoute {
   destinationType: RouteDestinationType;
   destinationId: string | null;
   destination: GeoPoint;
+  /** Where it starts, so that it is not taken for a trip from somewhere else. */
+  origin?: GeoPoint;
   mode: 'outbound' | 'return';
   assessedAt: string;
   waveM: number | null;
@@ -213,9 +220,41 @@ export type ProgressStep =
   | 'route'
   | 'answer';
 
+/**
+ * The forecast, sent on as soon as it is read and before the warnings are.
+ * Figures only: what they mean for a trip is not said until all is checked.
+ */
+export interface SeaReading {
+  maxWaveM: number | null;
+  maxWindKmh: number | null;
+}
+
+/**
+ * What has been settled so far, sent on before the answer is ready. Facts only:
+ * none of these says whether a trip is wise, and none is to be worded so.
+ */
+export type TurnFinding =
+  | {
+      kind: 'place';
+      /** The harbour or place answered for; null for the user's own position. */
+      label: string | null;
+      /** To about a kilometre. */
+      point: GeoPoint | null;
+      /** Start of the time asked about. */
+      from: string;
+      /** The trip this answer will plan or judge again, if it does. */
+      trip: 'outbound' | 'return' | null;
+    }
+  /** Zones that are current for that time. A null count means they could not be read. */
+  | { kind: 'zones'; count: number | null; nearestKm: number | null }
+  /** `complete` is false when part of the official warnings could not be read. */
+  | { kind: 'warnings'; count: number; complete: boolean };
+
 /** One line of the streamed reply to `POST /chat/messages`. */
 export type ChatStreamEvent<TResult> =
   | { type: 'progress'; step: ProgressStep }
+  | { type: 'reading'; reading: SeaReading }
+  | { type: 'found'; found: TurnFinding }
   | { type: 'result'; result: TResult }
   | { type: 'error'; error: { code: string; message: string } };
 

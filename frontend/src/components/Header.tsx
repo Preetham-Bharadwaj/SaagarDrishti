@@ -8,7 +8,7 @@ import { UserMenu } from './UserMenu';
 interface HeaderProps {
   locale: string;
   onLocaleChange: (locale: string) => void;
-  languageDisabledReason: string | null;
+  englishOnly: boolean;
   locationStatus: GeolocationStatus;
   /** Where the answers are for, in words ("Leaving from Chennai Port"). */
   locationLabel: string;
@@ -50,7 +50,7 @@ function Logo() {
 export function Header({
   locale,
   onLocaleChange,
-  languageDisabledReason,
+  englishOnly,
   locationStatus,
   locationLabel,
   locationShort = locationLabel,
@@ -92,7 +92,9 @@ export function Header({
             <circle cx="12" cy="9.5" r="2.5" fill={located ? 'white' : 'none'} />
           </svg>
           <span className="truncate max-sm:hidden">{locationLabel}</span>
-          <span className="truncate sm:hidden">{locationShort}</span>
+          <span className="line-clamp-2 text-left text-[13px] leading-tight sm:hidden">
+            {locationShort}
+          </span>
           <span aria-hidden className="text-xs">
             ▾
           </span>
@@ -100,16 +102,14 @@ export function Header({
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-        <LanguageSelect
-          value={locale}
-          onChange={onLocaleChange}
-          disabledReason={languageDisabledReason}
-        />
+        <LanguageSelect value={locale} onChange={onLocaleChange} englishOnly={englishOnly} />
         <button
           type="button"
           onClick={onOpenWarnings}
           aria-label={
-            warningCount === null ? t('notifications') : `${t('notifications')}: ${warningCount}`
+            warningCount === null || warningCount === 0
+              ? t('notifications')
+              : `${t('notifications')}: ${warningCount}`
           }
           title={t('notifications')}
           className="relative flex h-11 w-11 items-center justify-center rounded-full text-ink transition hover:bg-surface-2"

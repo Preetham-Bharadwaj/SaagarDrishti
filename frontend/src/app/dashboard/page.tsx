@@ -1,6 +1,14 @@
 'use client';
 
-import { AGENT_LABELS, type DashboardSummary } from '@saagardrishti/shared';
+import {
+  AGENT_LABELS,
+  CAPABILITY_LABELS,
+  INTEGRATION_LABELS,
+  PROVIDER_STATUS_LABELS,
+  VERIFICATION_LABELS,
+  type DashboardSummary,
+  type ProvidersResponse,
+} from '@saagardrishti/shared';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -13,6 +21,72 @@ const STATUS_STYLE: Record<string, string> = {
   cached: 'text-signal-amber',
   unavailable: 'text-signal-coral',
 };
+
+/** What each provider may be used for. A fallback never covers more than is listed here. */
+function ProviderTables({ data }: { data: ProvidersResponse }) {
+  const nameOf = (id: string | null) =>
+    data.providers.find((provider) => provider.id === id)?.name ?? '—';
+  return (
+    <>
+      <Card title="Who answers for what">
+        <ul className="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
+          {data.capabilities.map((item) => (
+            <li key={item.capability} className="border-t border-abyss-800 pt-2">
+              <p className="text-foam-100">{CAPABILITY_LABELS[item.capability]}</p>
+              <p className={item.state === 'available' ? 'text-signal-lime' : 'text-signal-amber'}>
+                {item.state === 'available'
+                  ? `${nameOf(item.providerId)}${item.fallback ? ' (standing in)' : ''}`
+                  : item.state === 'link'
+                    ? `Official page only: ${nameOf(item.providerId)}`
+                    : 'No source'}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <Card title="Providers">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-3xl text-left text-xs">
+            <thead className="text-foam-300/50">
+              <tr>
+                {['Provider', 'How it is used', 'Now', 'Covers', 'Limits', 'Terms'].map((title) => (
+                  <th key={title} className="pr-3 pb-2 font-medium">
+                    {title}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="align-top text-foam-300/85">
+              {data.providers.map((provider) => (
+                <tr key={provider.id} className="border-t border-abyss-800">
+                  <td className="py-2 pr-3 text-foam-100">
+                    <a href={provider.url} target="_blank" rel="noopener noreferrer">
+                      {provider.name}
+                    </a>
+                    <span className="block text-foam-300/60">{provider.authority}</span>
+                  </td>
+                  <td className="py-2 pr-3">{INTEGRATION_LABELS[provider.integration]}</td>
+                  <td className="py-2 pr-3">
+                    {PROVIDER_STATUS_LABELS[provider.status]}
+                    <span className="block text-foam-300/60">
+                      {VERIFICATION_LABELS[provider.verification]}
+                    </span>
+                  </td>
+                  <td className="py-2 pr-3">{provider.coverage}</td>
+                  <td className="py-2 pr-3">{provider.limits}</td>
+                  <td className="py-2">
+                    {provider.licence}
+                    <span className="block text-foam-300/60">{provider.attribution}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </>
+  );
+}
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -36,6 +110,7 @@ function Stat({ label, value, sub }: { label: string; value: string | number; su
 export default function DashboardPage() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [history, setHistory] = useState<api.HistoryEntry[]>([]);
+  const [providers, setProviders] = useState<ProvidersResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -43,12 +118,14 @@ export default function DashboardPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const [dashboard, sessions] = await Promise.all([
+      const [dashboard, sessions, sources] = await Promise.all([
         api.getDashboard(),
         api.getHistory().catch(() => [] as api.HistoryEntry[]),
+        api.getProviders().catch(() => null),
       ]);
       setSummary(dashboard);
       setHistory(sessions);
+      setProviders(sources);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not load the dashboard.');
     } finally {
@@ -187,6 +264,8 @@ export default function DashboardPage() {
                 </div>
               )}
             </Card>
+
+            {providers ? <ProviderTables data={providers} /> : null}
 
             <Card title="Agent activity (7 days)">
               {summary.agentUsage.length === 0 ? (

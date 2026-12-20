@@ -13,6 +13,7 @@ import {
   type LocationShareStatus,
   type SharedActivityCell,
   type DashboardSummary,
+  type ProvidersResponse,
   type GeofenceReport,
   type GeoPoint,
   type HealthResponse,
@@ -22,6 +23,8 @@ import {
   type PfzAdvisory,
   type PfzAvailability,
   type ProgressStep,
+  type SeaReading,
+  type TurnFinding,
   type RoutePlanResponse,
   type RouteRequest,
   type SafetyAlert,
@@ -31,6 +34,7 @@ import {
   type SendMessageResponse,
   type SourceRef,
   type WeatherForecast,
+  type WindField,
 } from '@saagardrishti/shared';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000').replace(
@@ -228,10 +232,20 @@ export function createSessionWithLocale(
 export async function sendMessage(
   input: SendMessageRequest,
   onProgress?: (step: ProgressStep) => void,
+  {
+    signal,
+    onReading,
+    onFound,
+  }: {
+    signal?: AbortSignal;
+    onReading?: (reading: SeaReading) => void;
+    onFound?: (found: TurnFinding) => void;
+  } = {},
 ): Promise<SendMessageResponse> {
   const response = await send(API_ROUTES.messages, {
     method: 'POST',
     body: input,
+    ...(signal ? { signal } : {}),
     accept: 'application/x-ndjson, application/json',
   });
   const streamed = response.headers.get('content-type')?.includes('ndjson') ?? false;
@@ -247,6 +261,10 @@ export async function sendMessage(
     const event = safeJsonParse(line) as ChatStreamEvent<SendMessageResponse> | null;
     if (event?.type === 'progress') {
       onProgress?.(event.step);
+    } else if (event?.type === 'reading') {
+      onReading?.(event.reading);
+    } else if (event?.type === 'found') {
+      onFound?.(event.found);
     } else if (event?.type === 'result') {
       result = event.result;
     } else if (event?.type === 'error') {
@@ -269,7 +287,7 @@ export async function sendMessage(
     }
     handle(buffered);
   } catch (error) {
-    if (error instanceof ApiRequestError) {
+    if (error instanceof ApiRequestError || signal?.aborted) {
       throw error;
     }
     throw new ApiRequestError(
@@ -417,19 +435,43 @@ export function getOceanField(
   origin: GeoPoint,
   radiusKm = 80,
   signal?: AbortSignal,
+  /** The hour that was asked about. Null is now. */
+  at: string | null = null,
 ): Promise<OceanField> {
   const params = new URLSearchParams({
     lat: String(origin.latitude),
     lon: String(origin.longitude),
     radiusKm: String(radiusKm),
+    ...(at ? { at } : {}),
   });
   return request<OceanField>(`${API_ROUTES.marineField}?${params.toString()}`, {
     ...(signal ? { signal } : {}),
   });
 }
 
+/** Forecast wind on a grid around a place, for the map. */
+export function getWindField(
+  origin: GeoPoint,
+  signal?: AbortSignal,
+  at: string | null = null,
+): Promise<WindField> {
+  const params = new URLSearchParams({
+    lat: String(origin.latitude),
+    lon: String(origin.longitude),
+    ...(at ? { at } : {}),
+  });
+  return request<WindField>(`${API_ROUTES.marineWind}?${params.toString()}`, {
+    ...(signal ? { signal } : {}),
+  });
+}
+
 export function getDashboard(signal?: AbortSignal): Promise<DashboardSummary> {
   return request<DashboardSummary>(API_ROUTES.dashboard, { ...(signal ? { signal } : {}) });
+}
+
+/** What each provider answers for, and how it last did. */
+export function getProviders(signal?: AbortSignal): Promise<ProvidersResponse> {
+  return request<ProvidersResponse>(API_ROUTES.providers, { ...(signal ? { signal } : {}) });
 }
 
 export interface HistoryEntry {

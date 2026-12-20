@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   // The shared workspace package is consumed straight from its build output.
   transpilePackages: ['@saagardrishti/shared'],
   poweredByHeader: false,
+  // Development only: its round badge lies over the phone's Ask button, so a
+  // tap on Ask opened Next's own menu. Errors still open their overlay.
+  devIndicators: false,
   async headers() {
     return [
       {

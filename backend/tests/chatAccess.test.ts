@@ -27,6 +27,7 @@ setMailSenderForTests(async (mail) => {
   sent.push(mail);
 });
 const app = createApp();
+const { graphOrchestrator } = await import('../src/services/agentOrchestrator');
 const API = '/api/v1';
 const SECRET_SPOT = { latitude: 13.34567, longitude: 74.69999 };
 
@@ -112,6 +113,41 @@ describe.skipIf(!usable)('conversation ownership', () => {
         [mine],
       );
       expect(rows[0]?.n).toBe(2);
+    },
+  );
+
+  it.each(['a signed-out browser', 'an account'])(
+    'changes the language of the same conversation for %s',
+    async (who) => {
+      const browser = request.agent(app);
+      const token = who === 'an account' ? await signUp(browser) : undefined;
+      const auth: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      const id = await start(browser, token);
+      const before = (await browser.get(`${API}/chat/sessions`).set(auth)).body.sessions.length;
+      const ask = (caller: Browser, locale: unknown, headers = auth) =>
+        caller
+          .post(`${API}/chat/messages`)
+          .set(headers)
+          .send({ sessionId: id, content: 'Is it windy here?', locale });
+      for (const locale of ['en', 'kn', 'en', 'kn']) {
+        expect((await ask(browser, locale)).status).toBe(201);
+        const [asked] = vi.mocked(graphOrchestrator.handle).mock.calls.at(-1)!;
+        expect(asked.locale).toBe(locale);
+      }
+      // Earlier questions are still there for the next answer to build on.
+      expect(vi.mocked(graphOrchestrator.handle).mock.calls.at(-1)![0].history).toHaveLength(6);
+      const { body } = await browser.get(`${API}/chat/sessions/${id}`).set(auth);
+      expect(body.session).toMatchObject({ id, locale: 'kn' });
+      const thread = await browser.get(`${API}/chat/sessions/${id}/messages`).set(auth);
+      expect(thread.body.messages).toHaveLength(8);
+      expect((await browser.get(`${API}/chat/sessions`).set(auth)).body.sessions).toHaveLength(
+        before,
+      );
+      // Naming a language opens nothing, and only a language is taken.
+      expect((await ask(b, 'ta', {})).status).toBe(404);
+      expect((await ask(browser, "kn'; --")).status).toBe(400);
+      const after = await browser.get(`${API}/chat/sessions/${id}`).set(auth);
+      expect(after.body.session.locale).toBe('kn');
     },
   );
 

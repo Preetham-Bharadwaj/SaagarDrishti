@@ -1,4 +1,11 @@
-import { rankPfz, type ChatMessage, type PfzAdvisory } from '@saagardrishti/shared';
+import {
+  assessTrip,
+  rankPfz,
+  tripZoneOf,
+  type ChatMessage,
+  type PfzAdvisory,
+  type TripFacts,
+} from '@saagardrishti/shared';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -49,10 +56,21 @@ const advisory = (id: string, daysOld: number): PfzAdvisory => ({
   },
 });
 
-const cards = (zone: PfzAdvisory) =>
+const cards = (zone: PfzAdvisory, facts: Partial<TripFacts> = {}) =>
   render(
     <TripCards
       zones={rankPfz([zone], boat, [])}
+      trip={assessTrip({
+        advisory: 'current',
+        zone: tripZoneOf(rankPfz([zone], boat, [])[0]!),
+        sea: 'low',
+        seaComplete: true,
+        feedRead: true,
+        bulletinRead: true,
+        stayAshore: false,
+        route: 'candidate_for_comparison',
+        ...facts,
+      })}
       seaState="low"
       canRoute
       selectedPfzId={null}
@@ -65,6 +83,20 @@ describe('fishing-zone cards', () => {
   it('recommends a current zone whose water was checked', () => {
     expect(cards(advisory('today', 0)).textContent).toContain(t('pfzRecommended'));
     expect(screen.getByRole('button', { name: t('tripShowOnMap') })).toBeTruthy();
+  });
+
+  it('recommends nothing while the way there or the bulletin is not known', () => {
+    for (const missing of [
+      { route: 'insufficient_evidence' },
+      { route: 'not_checked' },
+      { bulletinRead: false },
+    ] as const) {
+      const text = cards(advisory('today', 0), missing).textContent;
+      expect(text).not.toContain(t('pfzRecommended'));
+      // The zone itself stays, to be looked at.
+      expect(text).toContain('11 km');
+      cleanup();
+    }
   });
 
   it('marks an old zone, does not recommend it and offers no way to it', () => {

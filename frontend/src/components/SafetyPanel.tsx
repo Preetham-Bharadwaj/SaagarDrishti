@@ -2,6 +2,7 @@
 
 import type { MarineAlert } from '@saagardrishti/shared';
 
+import { OfficialLinks } from './OfficialLinks';
 import { SafetyAlerts, type AlertFeedStatus, type WatchControls } from './SafetyAlerts';
 import { uiText } from '@/lib/i18n';
 
@@ -16,6 +17,8 @@ interface SafetyPanelProps {
   controls: WatchControls;
   /** True only when an official international boundary line is loaded. */
   hasOfficialBoundary: boolean;
+  /** The state whose coast is looked at, for its own bulletin. */
+  coast?: string | null;
   onEmergency: () => void;
 }
 
@@ -35,6 +38,7 @@ export function SafetyPanel({
   onRetry,
   controls,
   hasOfficialBoundary,
+  coast = null,
   onEmergency,
 }: SafetyPanelProps) {
   const t = uiText(locale);
@@ -76,6 +80,8 @@ export function SafetyPanel({
         locale={locale}
         controls={controls}
       />
+
+      <OfficialLinks state={coast} locale={locale} />
 
       <section className="space-y-1.5 rounded-2xl bg-surface-2 p-3.5">
         <h3 className="text-sm font-semibold text-ink">{t('safetyCoverage')}</h3>

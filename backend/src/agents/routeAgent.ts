@@ -1,5 +1,5 @@
 import type { CoastalFeature, PfzAdvisory, RouteOption, RouteRequest } from '@saagardrishti/shared';
-import { pfzUsable, routeStatusLabel } from '@saagardrishti/shared';
+import { pfzUsable, routeStatusLabel, tripDeparture } from '@saagardrishti/shared';
 
 import {
   emptyOutput,
@@ -205,8 +205,8 @@ export const routeAgent: Agent = {
 
     const gps =
       context.placeIsNamed !== true && !context.nearestPort && client.locationSource === 'gps';
-    const departAt =
-      plan.window && Date.parse(plan.window.fromIso) > Date.now() ? plan.window.fromIso : undefined;
+    // "Tomorrow" is read for tomorrow, whichever way the question said it.
+    const departAt = tripDeparture(windowFor(plan))?.at;
     let result;
     try {
       result = await assessRoutes(

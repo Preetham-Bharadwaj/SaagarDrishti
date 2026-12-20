@@ -15,6 +15,8 @@ import type {
 import {
   askDeparture,
   describeSafetyAlert,
+  durationText,
+  zoneStanding,
   PFZ_REACH_KM,
   pfzUsable,
   pfzValidity,
@@ -41,6 +43,7 @@ import {
 } from './oceanDataAgent';
 import { buildTalk, everythingChecked, sayIt, spokenLevel } from './conversation';
 import { THUNDERSTORM_CODE } from './weatherAgent';
+import { asksAboutPortWarnings } from '../llm/capabilities';
 import { env } from '../config/env';
 import { TIDE_NOTE } from '../datasources';
 import { generateText, isLlmEnabled } from '../llm/client';
@@ -222,6 +225,10 @@ export function claimsFor(brief: ResponseBrief, evidence: readonly Evidence[]): 
 }
 
 /** "Zone 2" as numbered on the cards and the map, when a ranking was made. */
+/** Only the whole trip can be recommended, never a zone for its place in the list. */
+const isRecommended = (findings: AgentFindings, id: string): boolean =>
+  zoneStanding(findings.trip ?? null, id) === 'recommended';
+
 function zoneNumber(findings: AgentFindings, id: string): number | null {
   return findings.zoneRanking?.find((zone) => zone.id === id)?.rank ?? null;
 }
@@ -324,7 +331,7 @@ function choiceLines(context: AgentContext, findings: AgentFindings): string[] {
     ];
   }
   const lines = [
-    `Zone ${fact.rank} is ${fact.recommended ? 'recommended' : `number ${fact.rank}`} in SaagarDrishti's own order. INCOIS lists fishing zones but does not rank them.`,
+    `Zone ${fact.rank} is number ${fact.rank} in SaagarDrishti's own order${isRecommended(findings, fact.id) ? ', and the trip there is recommended' : ''}. INCOIS lists fishing zones but does not rank them.`,
   ];
   if (target.distanceKm !== null) {
     lines.push(
@@ -427,13 +434,32 @@ export function avoidLines(
   ];
 }
 
+/** How the brief names a storm report that is not IMD's own. */
+const REPORTED_BY: Readonly<Record<string, string>> = {
+  'gdacs-cyclone': 'GDACS (UN/EU) reports',
+  'jtwc-warning': 'The US Joint Typhoon Warning Center (not IMD) reports',
+  'nasa-eonet': 'NASA EONET, for general information only, lists',
+  'imd-storm-bulletin': "IMD's storm bulletin for ships reports",
+};
+
 /** Plain yes/no/unknown answers to "is there a…?" questions. */
 function checkedLines(context: AgentContext, findings: AgentFindings, label: string): string[] {
   const asked = new Set(context.plan.capabilities);
   const lines: string[] = [];
 
   if (asked.has('CHECK_CYCLONE') && findings.cyclones?.length === 0) {
-    lines.push('Cyclone: none is listed in the cyclone feed right now.');
+    lines.push(
+      findings.cycloneSource === 'gdacs-cyclone' || findings.cycloneSource === 'supplementary'
+        ? 'Cyclone: none is listed by GDACS, an international backup. IMD’s official cyclone warnings could not be read.'
+        : 'Cyclone: none is listed in the cyclone feed right now.',
+    );
+  }
+  if (asksAboutPortWarnings(context.question)) {
+    lines.push(
+      findings.portWarningsRead
+        ? 'Port warnings: IMD’s list was read. A warning in it for this coast is shown here.'
+        : 'Port warnings: IMD’s official list could not be read.',
+    );
   }
   if (asked.has('CHECK_LIGHTNING')) {
     const storm = findings.weather?.hours.find(
@@ -475,7 +501,7 @@ const MAX_REASONS_IN_ANSWER = 4;
 
 const routeFigures = (option: RouteOption): string =>
   option.plan
-    ? `${option.plan.totalDistanceKm.toFixed(0)} km, about ${(option.plan.estimatedHours ?? 0).toFixed(1)} hours`
+    ? `${option.plan.totalDistanceKm.toFixed(0)} km${option.plan.estimatedHours === null ? '' : `, about ${durationText(option.plan.estimatedHours, 'en')}`}`
     : '';
 
 /** What the assessment found, best option first, in fixed sentences. */
@@ -839,11 +865,38 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
   const officialLines: string[] = [];
   for (const cyclone of findings.cyclones ?? []) {
     const latest = cyclone.observed.at(-1) ?? cyclone.forecast[0];
+    const others = [
+      ...new Set((cyclone.reportedBy ?? []).slice(1).map((report) => report.issuedBy)),
+    ];
+    const wind = latest?.wind;
     officialLines.push(
-      // Name the feed that reported it: GDACS is a fallback, not IMD.
-      `${cyclone.sourceId === 'gdacs-cyclone' ? 'GDACS (UN/EU) reports' : 'IMD is tracking'} ${quoteExternal(cyclone.name)} (${latest?.category ?? 'system'})` +
-        `${cyclone.nearestDistanceKm !== null ? `, nearest track point about ${cyclone.nearestDistanceKm.toFixed(0)} km from you` : ''}.`,
+      // Name the feed that reported it: GDACS, JTWC and NASA are not IMD.
+      `${REPORTED_BY[cyclone.sourceId ?? ''] ?? 'IMD is tracking'} ${quoteExternal(cyclone.name)} (${latest?.category ?? 'system'})` +
+        `${cyclone.nearestDistanceKm !== null ? `, nearest track point about ${cyclone.nearestDistanceKm.toFixed(0)} km from you` : ''}` +
+        // As the issuer gave it: a 1-minute wind is never turned into a 3-minute one.
+        `${wind ? `; wind ${wind.value}${wind.upTo ? `-${wind.upTo}` : ''} ${wind.unit}${wind.averagingMinutes ? ` (${wind.averagingMinutes}-minute average)` : ''}` : ''}` +
+        `${cyclone.positionAccuracyKm ? `; position stated to within about ${cyclone.positionAccuracyKm} km` : ''}` +
+        `${others.length > 0 ? `; also reported by ${others.join(', ')}, not counted as a separate confirmation` : ''}` +
+        `${cyclone.spreadKm && cyclone.spreadKm >= 50 ? `; the reports place it up to ${cyclone.spreadKm} km apart` : ''}.`,
     );
+  }
+  if (findings.outlookWarning) {
+    officialLines.push(
+      `IMD tropical outlook, for this coast (an outlook, not the coastal bulletin): ${quoteExternal(findings.outlookWarning)}`,
+    );
+  }
+  if (findings.outlook) {
+    for (const basin of findings.outlook.basins) {
+      const chances = basin.genesis
+        .filter((period) => Date.parse(period.to) > Date.now() && period.chance !== null)
+        .map((period) => `${period.from.slice(5, 10)}: ${period.chance}`)
+        .join(', ');
+      officialLines.push(
+        `IMD tropical outlook (${basin.basin === 'arabian_sea' ? 'Arabian Sea' : 'Bay of Bengal'}, issued ${findings.outlook.issuedAt.slice(0, 16).replace('T', ' ')} UTC): ` +
+          `${basin.systems ? quoteExternal(basin.systems) : 'no system named'}` +
+          `${chances ? ` Chance of a depression forming by day: ${chances}.` : ''}`,
+      );
+    }
   }
   for (const bulletin of (findings.bulletins ?? []).slice(0, 2)) {
     if (bulletin.warning) {
@@ -851,6 +904,11 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
         `IMD ${bulletin.kind.replace('_', ' ')} bulletin${bulletin.area ? ` for ${quoteExternal(bulletin.area)}` : ''}: ${quoteExternal(bulletin.warning)}`,
       );
     }
+  }
+  if (findings.highSeas?.stormWarning) {
+    officialLines.push(
+      `IMD storm warning for the open sea: ${quoteExternal(findings.highSeas.stormWarning)}`,
+    );
   }
   // One headline issued separately for several states is one warning to a
   // reader, not three; listing each copy pushed the real answer off screen.
@@ -936,9 +994,7 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
         const avoid = advisory.geofenceWarning ? ` Avoid: ${advisory.geofenceWarning}` : '';
         const number = zoneNumber(findings, advisory.id);
         const tags = [
-          findings.zoneRanking?.find((zone) => zone.id === advisory.id)?.recommended
-            ? 'recommended'
-            : null,
+          isRecommended(findings, advisory.id) ? 'recommended' : null,
           number !== null && located.length > 1 && advisory.id === nearestId ? 'nearest' : null,
           findings.zoneRanking?.find((zone) => zone.id === advisory.id)?.lowerWaves
             ? 'lower waves'
@@ -959,6 +1015,11 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
         lines.unshift(stateLine);
       }
       const reference = context.plan.zoneReference;
+      if (context.zoneElsewhere) {
+        lines.unshift(
+          'The fishing zone you asked about was shown for a trip from another place. These are the ones for this trip.',
+        );
+      }
       if (asked && !pfzUsable(asked, trip)) {
         lines.unshift(
           `The fishing zone you asked about is in an old advisory${asked.advisoryDate ? `, dated ${asked.advisoryDate}` : ''}. These are the current ones.`,
@@ -1144,7 +1205,7 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
       heading: 'Route',
       lines: [
         ...(findings.routeProblem ? [findings.routeProblem] : []),
-        'No sea route could be worked out for this, so none is shown. Use your own chart and the channel you know.',
+        'A suitable sea route could not be verified, so none is shown and no travel time is given. Distances here are in a straight line.',
       ],
     });
     if (harbours.length > 0) {

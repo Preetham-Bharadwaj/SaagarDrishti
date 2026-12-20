@@ -55,12 +55,39 @@ export interface WeatherForecast {
 
 // --- Cyclones (IMD) ---------------------------------------------------------
 
+/**
+ * A wind as the issuer gave it. Agencies average over different times (JTWC one
+ * minute, IMD three), so one is never turned into the other: it is shown as given.
+ */
+export interface IssuedWind {
+  /** The value, or the lower end of a range ("60-70 km/h" gives 60). */
+  value: number;
+  /** The upper end of a range, when one was given. */
+  upTo?: number | null;
+  gust?: number | null;
+  unit: 'kt' | 'km/h';
+  /** Minutes the wind is averaged over: JTWC 1, IMD 3. Null when not stated. */
+  averagingMinutes: number | null;
+}
+
 export interface CycloneFix {
   name: string;
   observedAt: string | null;
   position: GeoPoint;
   category: string;
+  /** IMD's own sustained wind in km/h. Never filled from another agency's figure. */
   meanWindKmh: number | null;
+  /** The wind in the issuer's own terms, when the issuer gave one. */
+  wind?: IssuedWind | null;
+}
+
+/** One agency's report of a storm, kept when reports are merged. */
+export interface CycloneReport {
+  sourceId: string;
+  /** Who first issued it: JTWC's figures stay JTWC's when GDACS or NASA pass them on. */
+  issuedBy: string;
+  issuedAt: string | null;
+  position: GeoPoint | null;
 }
 
 export interface CycloneTrack {
@@ -71,6 +98,61 @@ export interface CycloneTrack {
   nearestDistanceKm: number | null;
   /** Which feed reported it ('imd-cyclone', or 'gdacs-cyclone' as fallback). */
   sourceId?: string;
+  /** The issuer's own identifier, such as JTWC's "06B". */
+  stormId?: string | null;
+  /** When the report it comes from was issued. */
+  issuedAt?: string | null;
+  /** Who first issued it, when that is not who served it. */
+  issuedBy?: string | null;
+  /** Movement over the past hours, as reported. */
+  movement?: { towardDeg: number; speed: number; unit: 'kt' | 'km/h' } | null;
+  /** The issuer's own statement of how well the centre is placed, in km. */
+  positionAccuracyKm?: number | null;
+  /** Every report that was merged into this one, the deciding one first. */
+  reportedBy?: CycloneReport[];
+  /** How far apart the reports' latest positions are, when more than one gave one. */
+  spreadKm?: number | null;
+}
+
+// --- IMD tropical weather outlook ------------------------------------------
+
+/** IMD's own bands. NIL 0 %, LOW 1-33 %, MOD 34-67 %, HIGH 68-100 %. */
+export type GenesisChance = 'nil' | 'low' | 'moderate' | 'high';
+
+export interface GenesisPeriod {
+  from: string;
+  to: string;
+  /** Null for "-": IMD's sign that a depression has already formed. */
+  chance: GenesisChance | null;
+}
+
+export interface OutlookBasin {
+  basin: 'bay_of_bengal' | 'arabian_sea';
+  /** IMD's own sentences about systems there, shortened, or null when it names none. */
+  systems: string | null;
+  /** The strongest system it names now: "low pressure area", "depression"... */
+  strongest: string | null;
+  /** Chance of a depression forming, by day, as issued. */
+  genesis: GenesisPeriod[];
+}
+
+/**
+ * IMD's Tropical Weather Outlook for the North Indian Ocean (WTIN20 DEMS), as
+ * relayed by the US National Weather Service. An outlook, not a warning: it
+ * never stands for the coastal bulletin or a port warning.
+ */
+export interface TropicalOutlook {
+  id: string;
+  issuedBy: string;
+  issuedAt: string;
+  /** The observation time it is based on. Its days are counted from this. */
+  basedOn: string;
+  /** Our own limit for using it at all: 36 hours after issue. */
+  usableUntil: string;
+  basins: OutlookBasin[];
+  /** The wind and sea warnings as issued, shortened. */
+  windWarning: string | null;
+  seaWarning: string | null;
 }
 
 // --- Official bulletins (IMD) ----------------------------------------------
@@ -87,6 +169,50 @@ export interface MarineBulletin {
   seaCondition: string | null;
   weather: string | null;
   visibility: string | null;
+  /** When IMD last changed it, as IMD writes it. The newer of two copies is kept. */
+  updatedAt?: string | null;
+}
+
+/** One sea area's forecast in the high-seas bulletin, in the issuer's own words. */
+export interface HighSeasArea {
+  code: 'ARB A1' | 'ARB A2' | 'BOB A3' | 'BOB A4';
+  validFrom: string;
+  validTo: string;
+  wind: string;
+  waveHeight: string;
+  weather: string;
+  visibility: string;
+}
+
+/**
+ * IMD's forecast for ships on the open sea (METAREA VIII North).
+ *
+ * A type of its own, and not a `MarineBulletin`, so that it can never be
+ * counted as the coastal bulletin or the port warning: it may add a warning,
+ * and it never takes away the need for either of them.
+ */
+export interface HighSeasBulletin {
+  /** The message's own heading, e.g. "FQIN01 DEMS 191200". */
+  id: string;
+  number: string | null;
+  issuedBy: string;
+  issuedAt: string;
+  validFrom: string;
+  validTo: string;
+  /** The storm warning as issued. Null when the bulletin says "NIL". */
+  stormWarning: string | null;
+  areas: HighSeasArea[];
+}
+
+/** What the high-seas bulletin says where the boat is, while it is in force. */
+export interface HighSeasReading {
+  bulletinId: string;
+  issuedAt: string;
+  validTo: string;
+  /** Null when this area's own lines could not be read. */
+  area: HighSeasArea | null;
+  /** Set only when the warning may concern this side of India. */
+  stormWarning: string | null;
 }
 
 // --- PFZ (INCOIS) -----------------------------------------------------------
@@ -104,7 +230,14 @@ export interface PfzAdvisory {
   lines: Position[][];
   /** Representative point used for distance calculations. */
   nearestPoint: GeoPoint | null;
+  /** In a straight line. Never a distance to sail, nor a source of hours or fuel. */
   distanceKm: number | null;
+  /**
+   * Set only when land lies in the straight line to this zone: the shortest
+   * way around it by sea, or null when there is none within reach. Absent when
+   * nothing is in the way, or when it was not looked at.
+   */
+  seaDistanceKm?: number | null;
   bearingDeg: number | null;
   description: string | null;
   /**
@@ -156,9 +289,38 @@ export interface OceanField {
   radiusKm: number;
   /** ISO timestamp the field was sampled. */
   generatedAt: string;
+  /** The forecast hour the figures are for. Null when nothing was read. */
+  forecastFor?: string | null;
   points: OceanFieldPoint[];
+  /** Sea points asked about that could not be read: a gap, never a calm sea. */
+  unread?: GeoPoint[];
   /** The satellite images the chlorophyll figures come from. */
   chlorophyllFrom?: SatellitePeriod;
+}
+
+/** One forecast point of a `WindField`. */
+export interface WindCell {
+  speedKmh: number;
+  gustKmh: number | null;
+  /** Where the wind comes FROM, degrees, as weather services state it. */
+  directionDeg: number;
+}
+
+/**
+ * Forecast wind on a regular grid around one place, for the map. Every cell is
+ * its own Open-Meteo forecast point; null where that point could not be read.
+ * Rows run south to north, columns west to east. Nothing is known outside it.
+ */
+export interface WindField {
+  south: number;
+  west: number;
+  stepDeg: number;
+  rows: number;
+  cols: number;
+  /** The forecast hour the figures are for. Null when nothing was read. */
+  forecastFor: string | null;
+  /** Row by row from the south-west corner; `rows * cols` long. */
+  cells: Array<WindCell | null>;
 }
 
 /** The days a satellite value is taken from. These are past images, not "now". */

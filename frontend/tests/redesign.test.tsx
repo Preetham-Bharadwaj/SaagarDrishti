@@ -128,8 +128,8 @@ describe('one wording for a zone in the cards, the map and the reason line', () 
     }
   });
 
-  it('gives the round trip and keeps crowding unknown in the details', () => {
-    render(
+  it('gives the hours of the checked way by sea only, and keeps crowding unknown', () => {
+    const cards = (way: { zoneId: string; km: number } | null) => (
       <TripCards
         zones={ranked}
         seaState={null}
@@ -137,13 +137,20 @@ describe('one wording for a zone in the cards, the map and the reason line', () 
         selectedPfzId={null}
         onShowOnMap={vi.fn()}
         onCompare={vi.fn()}
-      />,
+        way={way}
+      />
     );
+    const { rerender } = render(cards(null));
     fireEvent.click(screen.getAllByRole('button', { name: t('tripDetails') })[0]!);
-    const text = document.body.textContent ?? '';
-    expect(text).toContain(t('spotsCrowdUnknown'));
-    expect(text).toContain(t('spotTripAssumed'));
-    expect(text).toMatch(/there and back/);
+    const text = () => document.body.textContent ?? '';
+    expect(text()).toContain(t('spotsCrowdUnknown'));
+    expect(text()).not.toMatch(/there and back|each way/);
+    // A way to another zone says nothing about this one.
+    rerender(cards({ zoneId: ranked[1]!.advisory.id, km: 60 }));
+    expect(text()).not.toMatch(/there and back|each way/);
+    rerender(cards({ zoneId: ranked[0]!.advisory.id, km: 60 }));
+    expect(text()).toContain(t('spotTripAssumed'));
+    expect(text()).toMatch(/4 (hours|h).* there and back/);
   });
 
   it('recommends nothing when no zone was read at all', () => {
@@ -163,8 +170,9 @@ describe('the sea indicator', () => {
     advice: '',
     incomplete,
   });
-  const base: { nearbyAlerts: MarineAlert[]; watchAlerts: null; checking: boolean } = {
-    nearbyAlerts: [],
+  const base = {
+    official: 'checked' as const,
+    nearbyAlerts: [] as MarineAlert[],
     watchAlerts: null,
     checking: false,
   };
@@ -175,6 +183,12 @@ describe('the sea indicator', () => {
     expect(seaState({ ...base, risk: risk('low', true), feed: 'ok' })).toBe('partial');
     expect(seaState({ ...base, risk: risk('low'), feed: 'unavailable' })).toBe('partial');
     expect(seaState({ ...base, risk: risk('low'), feed: 'partial' })).toBe('partial');
+  });
+
+  it('is not favourable over an answer that could not read the sea bulletin', () => {
+    for (const official of ['partial', 'unavailable', null] as const) {
+      expect(seaState({ ...base, official, risk: risk('low'), feed: 'ok' })).toBe('partial');
+    }
   });
 
   it('never reads an unread feed as all clear', () => {

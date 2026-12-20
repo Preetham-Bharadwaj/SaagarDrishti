@@ -18,6 +18,29 @@ export const PFZ_MAX_AGE_DAYS = 2;
 /** Beyond this a zone is out of a day boat's reach and is never recommended. */
 export const PFZ_REACH_KM = 200;
 
+/**
+ * How far off a zone is for a boat: around the land when land is in the way,
+ * and infinitely far when there is no way around it.
+ */
+export function pfzWayKm({
+  distanceKm,
+  seaDistanceKm,
+}: Pick<PfzAdvisory, 'distanceKm' | 'seaDistanceKm'>): number | null {
+  return seaDistanceKm === null ? Infinity : (seaDistanceKm ?? distanceKm);
+}
+
+/** Nearest first, the way a boat would go. */
+export const byPfzWay = (a: PfzAdvisory, b: PfzAdvisory): number => {
+  const [left, right] = [a, b].map((zone) =>
+    Math.min(Number.MAX_SAFE_INTEGER, pfzWayKm(zone) ?? Infinity),
+  ) as [number, number];
+  return left - right;
+};
+
+/** Near enough for a trip there. A zone with no known distance is not ruled out. */
+export const pfzInReach = (zone: Pick<PfzAdvisory, 'distanceKm' | 'seaDistanceKm'>): boolean =>
+  (pfzWayKm(zone) ?? 0) <= PFZ_REACH_KM;
+
 export const PFZ_VALIDITY = ['valid', 'not_yet_valid', 'expired', 'historical', 'unknown'] as const;
 export type PfzValidity = (typeof PFZ_VALIDITY)[number];
 
@@ -108,7 +131,7 @@ export function pfzAvailability(
 ): PfzAvailability {
   const { advisories, available, stored, unreadable, retrievedAt } = read;
   const covering = advisories.filter((advisory) => pfzUsable(advisory, trip));
-  const usable = covering.filter(({ distanceKm }) => (distanceKm ?? 0) <= PFZ_REACH_KM);
+  const usable = covering.filter(pfzInReach);
   const state: PfzState =
     // An empty stored copy says what was listed then, not what is listed now.
     !available || (advisories.length === 0 && (unreadable > 0 || stored))

@@ -1,4 +1,4 @@
-import type { GeoPoint, MarineHour, OceanField, OceanFieldPoint } from '@saagardrishti/shared';
+import type { GeoPoint, OceanField, OceanFieldPoint } from '@saagardrishti/shared';
 
 import { fetchMarineForecast } from '../datasources';
 import { query } from '../db/pool';
@@ -75,13 +75,24 @@ async function seaPointsOnly(points: GeoPoint[]): Promise<GeoPoint[]> {
   }
 }
 
-/** Picks the forecast hour closest to now, so the field reads as "current". */
-function currentHour(hours: MarineHour[]): MarineHour | null {
+/** A forecast hour further than this from the time asked for is not for it. */
+const HOUR_TOLERANCE_MS = 90 * 60_000;
+const DAY_MS = 86_400_000;
+
+/** Days of forecast that reach `at`, with one to spare around midnight. */
+export const daysUntil = (at: Date): number =>
+  Math.min(7, Math.max(2, Math.ceil((at.getTime() - Date.now()) / DAY_MS) + 1));
+
+/**
+ * The forecast hour closest to `at`. Null when the forecast does not reach it:
+ * today's figures must never stand in for tomorrow's.
+ */
+export function hourFor<T extends { time: string }>(hours: T[], at: Date): T | null {
+  const now = at.getTime();
   if (hours.length === 0) {
     return null;
   }
-  const now = Date.now();
-  let best = hours[0] as MarineHour;
+  let best = hours[0] as T;
   let bestDelta = Number.POSITIVE_INFINITY;
   for (const hour of hours) {
     const delta = Math.abs(Date.parse(hour.time) - now);
@@ -90,21 +101,25 @@ function currentHour(hours: MarineHour[]): MarineHour | null {
       best = hour;
     }
   }
-  return best;
+  return bestDelta <= HOUR_TOLERANCE_MS ? best : null;
 }
 
-export async function sampleOceanField(center: GeoPoint, radiusKm: number): Promise<OceanField> {
+export async function sampleOceanField(
+  center: GeoPoint,
+  radiusKm: number,
+  at = new Date(),
+): Promise<OceanField> {
   const candidates = candidatePoints(center, radiusKm);
   const sea = (await seaPointsOnly(candidates)).slice(0, MAX_SAMPLES);
 
+  const unread: GeoPoint[] = [];
+  let forecastFor: string | null = null;
   const sampled = await Promise.all(
     sea.map(async (point): Promise<OceanFieldPoint | null> => {
-      const outcome = await fetchMarineForecast(point, 1);
-      if (!outcome.ok) {
-        return null;
-      }
-      const hour = currentHour(outcome.value.hours);
+      const outcome = await fetchMarineForecast(point, daysUntil(at));
+      const hour = outcome.ok ? hourFor(outcome.value.hours, at) : null;
       if (!hour) {
+        unread.push(point);
         return null;
       }
       const fieldPoint: OceanFieldPoint = {
@@ -114,12 +129,15 @@ export async function sampleOceanField(center: GeoPoint, radiusKm: number): Prom
         currentDirectionDeg: hour.currentDirectionDeg,
         waveHeightM: hour.waveHeightM,
       };
-      // Drop points that carry no data at all.
+      // The model answered and has no sea here: land its coarse grid covers.
+      // That is not a gap in the reading, so it is dropped and not reported.
       const hasData =
         fieldPoint.sstC !== null ||
         fieldPoint.currentKmh !== null ||
         fieldPoint.waveHeightM !== null;
-      return hasData ? fieldPoint : null;
+      if (!hasData) return null;
+      forecastFor ??= hour.time;
+      return fieldPoint;
     }),
   );
 
@@ -127,6 +145,8 @@ export async function sampleOceanField(center: GeoPoint, radiusKm: number): Prom
     center,
     radiusKm,
     generatedAt: new Date().toISOString(),
+    forecastFor,
+    unread,
     points: sampled.filter((point): point is OceanFieldPoint => point !== null),
   };
 }

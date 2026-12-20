@@ -136,12 +136,36 @@ const EnvSchema = z.object({
    * IMD's API now requires BOTH an `x-api-key` and an `Authorization: Bearer <JWT>`
    * header (it answers `{"error":"API key missing"}` / `"Invalid or expired JWT
    * token"` otherwise). A key + token come from registering at
-   * https://api.imd.gov.in/public/register.php — which needs a government email
-   * (gov.in, nic.in, …). Unset by default; when unset the IMD sources report
-   * `unavailable` rather than inventing weather. See docs/DATA_SOURCES.md.
+   * https://api.imd.gov.in/public/register.php; an official e-mail is asked for
+   * only of someone registering for a government body. Unset by default; when
+   * unset the IMD sources report `unavailable` rather than inventing weather.
+   * See docs/DATA_SOURCES.md.
    */
   IMD_API_KEY: z.string().min(1).optional(),
   IMD_AUTH_TOKEN: z.string().min(1).optional(),
+  /* IMD's high-seas bulletin as relayed by the US National Weather Service. */
+  HIGH_SEAS_URL: z
+    .string()
+    .url()
+    .default('https://tgftp.nws.noaa.gov/data/raw/fq/fqin01.dems..txt'),
+  /* IMD's Tropical Weather Outlook and special storm bulletin, relayed by the US NWS. */
+  IMD_OUTLOOK_URL: z
+    .string()
+    .url()
+    .default('https://tgftp.nws.noaa.gov/data/raw/wt/wtin20.dems..txt'),
+  IMD_STORM_BULLETIN_URL: z
+    .string()
+    .url()
+    .default('https://tgftp.nws.noaa.gov/data/raw/wt/wtin01.dems..txt'),
+  /* JTWC's North Indian Ocean warnings; {n} is 31, 32 and 33. */
+  JTWC_WARNING_URL: z
+    .string()
+    .url()
+    .default('https://tgftp.nws.noaa.gov/data/raw/wt/wtio{n}.pgtw..txt'),
+  EONET_STORMS_URL: z
+    .string()
+    .url()
+    .default('https://eonet.gsfc.nasa.gov/api/v3/events?category=severeStorms&status=open'),
   SACHET_CAP_FEED_URL: z
     .string()
     .url()
@@ -314,6 +338,11 @@ export const env = {
     imdApiBase: raw.IMD_API_BASE.replace(/\/+$/, ''),
     imdApiKey: raw.IMD_API_KEY ?? null,
     imdAuthToken: raw.IMD_AUTH_TOKEN ?? null,
+    highSeasUrl: raw.HIGH_SEAS_URL,
+    outlookUrl: raw.IMD_OUTLOOK_URL,
+    stormBulletinUrl: raw.IMD_STORM_BULLETIN_URL,
+    jtwcWarningUrl: raw.JTWC_WARNING_URL,
+    eonetStormsUrl: raw.EONET_STORMS_URL,
     sachetFeedUrl: raw.SACHET_CAP_FEED_URL,
     incoisPfzWfsUrl: raw.INCOIS_PFZ_WFS_URL ?? null,
     incoisPfzLayer: raw.INCOIS_PFZ_LAYER,

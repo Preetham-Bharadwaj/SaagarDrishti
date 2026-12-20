@@ -132,7 +132,90 @@ const CYCLONE_NATIVE = [
   'తుఫా',
   'ಚಂಡಮಾರುತ',
   'ചുഴലി',
+  // A low or a depression is what a cyclone grows from, and IMD's outlook is about them.
+  'कम दबाव',
+  'निम्न दबाव',
+  'कमी दाब',
+  'নিম্নচাপ',
+  'লঘুচাপ',
+  'લો પ્રેશર',
+  'હળવું દબાણ',
+  'ଲଘୁଚାପ',
+  'காற்றழுத்த தாழ்வு',
+  'అల్పపీడన',
+  'వాయుగుండ',
+  'ವಾಯುಭಾರ ಕುಸಿತ',
+  'ಕಡಿಮೆ ಒತ್ತಡ',
+  'ന്യൂനമർദ',
 ];
+/** "Low pressure", "a depression", "the cyclone outlook": cyclone questions by other words. */
+const LOW_PRESSURE =
+  /\b(low[- ]pressure|depressions?|cyclogenesis|tropical (storm|weather outlook)|(cyclone|storm|tropical) outlook)\b|\boutlook\b.*\b(bay of bengal|arabian sea)\b/;
+
+/** The two seas IMD's outlook speaks of, in the words people use for them. */
+const SEA_BASINS: ReadonlyArray<{
+  basin: 'bay_of_bengal' | 'arabian_sea';
+  words: RegExp;
+  native: readonly string[];
+}> = [
+  {
+    basin: 'bay_of_bengal',
+    words: /\b(bay of bengal|bengal bay)\b/,
+    native: [
+      'बंगाल की खाड़ी',
+      'बंगालच्या उपसागर',
+      'বঙ্গোপসাগর',
+      'બંગાળની ખાડી',
+      'ବଙ୍ଗୋପସାଗର',
+      'வங்கக் கடல்',
+      'వంగాళాఖాత',
+      'బంగాళాఖాత',
+      'ಬಂಗಾಳಕೊಲ್ಲಿ',
+      'ബംഗാൾ ഉൾക്കടൽ',
+    ],
+  },
+  {
+    basin: 'arabian_sea',
+    words: /\barabian sea\b/,
+    native: [
+      'अरब सागर',
+      'अरबी समुद्र',
+      'আরব সাগর',
+      'અરબી સમુદ્ર',
+      'ଆରବ ସାଗର',
+      'அரபிக் கடல்',
+      'அரபிக்கடல்',
+      'అరేబియా సముద్ర',
+      'ಅರಬ್ಬೀ ಸಮುದ್ರ',
+      'ಅರೇಬಿಯನ್ ಸಮುದ್ರ',
+      'അറബിക്കടൽ',
+    ],
+  },
+];
+
+/**
+ * The question with every sea's name taken out, for reading the place in it:
+ * the "Bengal" of "Bay of Bengal" is not West Bengal.
+ */
+export function withoutSeaNames(text: string): string {
+  let rest = text;
+  for (const { words, native } of SEA_BASINS) {
+    rest = rest.replace(new RegExp(words.source, 'gi'), ' ');
+    for (const word of native) rest = rest.split(word).join(' ');
+  }
+  return rest;
+}
+
+/**
+ * The sea a question is about as a whole ("any low pressure in the Arabian Sea?"),
+ * or null. Both named, or neither, is null: the answer is then for a place.
+ */
+export function seaBasinIn(text: string): 'bay_of_bengal' | 'arabian_sea' | null {
+  const haystack = text.toLowerCase();
+  const named = SEA_BASINS.filter(({ words, native }) => any(haystack, words, native));
+  return named.length === 1 ? (named[0]?.basin ?? null) : null;
+}
+
 const LIGHTNING = /\b(lightning|thunder\w*|bijli|minnal|sidilu)\b/;
 const LIGHTNING_NATIVE = [
   'बिजली',
@@ -154,6 +237,28 @@ const LIGHTNING_NATIVE = [
 const WEATHER =
   /\b(weather|wind|winds|windy|rain|rainy|storms?|forecast|gale|squalls?|visibility|conditions?|mausam|mosam|havaman|hawaman|havamana|vaanilai|vanilai|kaalavastha|kalavastha|vatavaranam|gaali|hawa)\b|\b(how|is|will) (is |be )?the (sea|water|ocean) (be )?(now|today|tomorrow|like|ok(ay)?|fine|good|bad|rough|calm)\b|\b(sea|samudra|kadal|kadalu) (state|kaisa|kaise|hege|eppadi|engane)\b/;
 const WARNINGS = /\b(warnings?|alerts?|advisor(y|ies)|bulletins?|chetavani|echcharike)\b/;
+
+const PORT_WORDS = /\b(ports?|harbou?rs?|bandar(gah|u)?|thuraimugam|thuramukham|revu)\b/;
+const PORT_NATIVE = ['बंदर', 'বন্দর', 'બંદર', 'ବନ୍ଦର', 'துறைமுக', 'ఓడరేవ', 'రేవు', 'ಬಂದರ', 'തുറമുഖ'];
+const OPEN_SEA = /\b(high|open|deep) seas?\b|\bgmdss\b/;
+
+/** One sentence at a time: "from Chennai Port? Any cyclone?" asks nothing about the port. */
+const warnedOf = (text: string, about: (sentence: string) => boolean): boolean =>
+  text
+    .toLowerCase()
+    .split(/[.?!।\n]+/)
+    .some(
+      (sentence) =>
+        about(sentence) &&
+        (any(sentence, WARNINGS, NATIVE_TOPIC_WORDS.alerts) || /\bsignals?\b/.test(sentence)),
+    );
+
+/** Warnings for a port are a list of their own, so a question about them gets its own answer. */
+export const asksAboutPortWarnings = (text: string): boolean =>
+  warnedOf(text, (sentence) => any(sentence, PORT_WORDS, PORT_NATIVE));
+
+export const asksAboutOpenSeaWarnings = (text: string): boolean =>
+  warnedOf(text, (sentence) => OPEN_SEA.test(sentence));
 
 const SST = /\b(sst|sea surface temperature|(sea|water|ocean) temp\w*|temperature)\b/;
 const SST_NATIVE = [
@@ -466,7 +571,22 @@ export function namesFishingZone(text: string): boolean {
   const haystack = text.toLowerCase().replace(/\bfishing (harbou?rs?|ports?)\b/g, '$1');
   return (
     /\b(fish(ing)?|catch) (zones?|areas?|grounds?|spots?|places?)\b|\bpfz\b/.test(haystack) ||
+    // "The nearest zone": asked for afresh, so never the one shown before.
+    /\b(nearest|closest) (zone|spot)s?\b/.test(haystack) ||
     hasNativeWord(haystack, NATIVE_TOPIC_WORDS.fish)
+  );
+}
+
+/** "What happens if the fishing-zone source is unavailable?": about the app, not the sea. */
+export function asksAboutMissingZones(text: string): boolean {
+  const haystack = text.toLowerCase();
+  return (
+    /\b(what|how)\b.*\b(if|when)\b/.test(haystack) &&
+    /\b(sources?|feeds?|data|incois|pfz|servers?|advisor(y|ies))\b/.test(haystack) &&
+    /\b(fish(ing)?|zones?|pfz|incois)\b/.test(haystack) &&
+    /\b(unavailable|not available|down|offline|fails?|failed|missing|not working|stops? working|(cannot|can't|can not|could not) be (read|reached|loaded))\b/.test(
+      haystack,
+    )
   );
 }
 
@@ -589,9 +709,13 @@ export function detectCapabilities(text: string): Capability[] {
     found.add('FIND_PFZ');
   }
 
-  if (any(haystack, CYCLONE, CYCLONE_NATIVE)) found.add('CHECK_CYCLONE');
+  if (any(haystack, CYCLONE, CYCLONE_NATIVE) || LOW_PRESSURE.test(haystack)) {
+    found.add('CHECK_CYCLONE');
+  }
   if (any(haystack, LIGHTNING, LIGHTNING_NATIVE)) found.add('CHECK_LIGHTNING');
-  if (any(haystack, WARNINGS, NATIVE_TOPIC_WORDS.alerts)) found.add('CHECK_OFFICIAL_WARNINGS');
+  if (any(haystack, WARNINGS, NATIVE_TOPIC_WORDS.alerts) || asksAboutPortWarnings(text)) {
+    found.add('CHECK_OFFICIAL_WARNINGS');
+  }
   if (boundary) found.add('CHECK_BOUNDARY');
   if (any(haystack, WAVES, WAVES_NATIVE)) found.add('CHECK_WAVES');
   if (any(haystack, TIDES, TIDES_NATIVE)) found.add('CHECK_TIDES');
@@ -611,7 +735,9 @@ export function detectCapabilities(text: string): Capability[] {
 
 /** Which specialists each capability needs. Order does not matter here. */
 export const CAPABILITY_AGENTS: Readonly<Record<Capability, readonly AgentName[]>> = {
-  FIND_PFZ: ['pfz_agent', 'weather_agent', 'ocean_data_agent', 'gis_risk_agent'],
+  // Not the ocean agent: its satellite images take seconds and say nothing about
+  // which zones INCOIS lists. "Why is the catch low" does ask for them.
+  FIND_PFZ: ['pfz_agent', 'weather_agent', 'gis_risk_agent'],
   COMPARE_PFZ: ['pfz_agent', 'weather_agent', 'community_agent', 'gis_risk_agent'],
   FIND_LESS_CROWDED_PFZ: ['pfz_agent', 'community_agent', 'weather_agent', 'gis_risk_agent'],
   FIND_ZONES_TO_AVOID: ['pfz_agent', 'weather_agent', 'gis_risk_agent'],

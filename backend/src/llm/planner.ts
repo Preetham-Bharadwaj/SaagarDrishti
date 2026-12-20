@@ -15,10 +15,11 @@ import {
   detectZoneReference,
   isPlainRequest,
   refersToShownZones,
+  seaBasinIn,
 } from './capabilities';
 import { generateJson, isLlmEnabled } from './client';
 import { dayExpression, dayIndexOf, parseTimeExpression, type TimeWindow } from './timeExpressions';
-import { NATIVE_TOPIC_WORDS } from './vocabulary';
+import { NATIVE_TOPIC_WORDS, refersToThere } from './vocabulary';
 
 export type QueryIntent =
   | 'safety'
@@ -65,6 +66,11 @@ export interface QueryPlan {
    * wrong widening would mean sampling many extra points for nothing.
    */
   surveyRegion: boolean;
+  /**
+   * The sea a cyclone or outlook question is about as a whole ("low pressure in
+   * the Arabian Sea?"). Such a question needs no harbour. Rule-detected only.
+   */
+  seaBasin?: 'bay_of_bengal' | 'arabian_sea' | null;
   planner: 'rules' | 'model';
   /** A window finer than the timeframe ("tomorrow morning"), when one was named. */
   window: TimeWindow | null;
@@ -313,7 +319,7 @@ export function looksLikeFollowUp(text: string): boolean {
   if (/^(and|also|what about|how about|instead|or|what if|same|there|ok|okay)\b/.test(trimmed)) {
     return true;
   }
-  return trimmed.length <= 25;
+  return trimmed.length <= 25 || refersToThere(trimmed);
 }
 
 /** The most recent thing the user themself asked, for follow-up inheritance. */
@@ -466,6 +472,7 @@ export function planWithRules(text: string, now = new Date(), timezone?: string)
     originHint: agents.has('route_agent') ? extractOrigin(text) : null,
     needsLocation: true,
     surveyRegion,
+    seaBasin: capabilities.includes('CHECK_CYCLONE') ? seaBasinIn(text) : null,
     planner: 'rules',
     zoneReference,
     placeHint: null,
@@ -578,6 +585,11 @@ export function applyFollowUp(
     const { timeframe, window } = dayExpression(before + 1, null, now, timezone);
     next = { ...next, timeframe, window };
     inherited.push('time');
+  }
+
+  // Asking the way home means from here, now, whatever day was planned before.
+  if (next.capabilities.includes('RETURN_TO_SHORE')) {
+    return { plan: next, inherited };
   }
 
   const stillAhead = !previous.window || Date.parse(previous.window.toIso) > now.getTime();

@@ -5,7 +5,7 @@ import type {
   GeoPoint,
 } from '@saagardrishti/shared';
 
-import { query } from '../db/pool';
+import { referenceQuery } from '../db/referenceQuery';
 
 interface FeatureRow {
   id: string;
@@ -73,7 +73,7 @@ export async function listFeatures(options: ListFeaturesOptions): Promise<Coasta
 
   params.push(options.limit);
 
-  const { rows } = await query<FeatureRow>(
+  const { rows } = await referenceQuery<FeatureRow>(
     `SELECT ${FEATURE_COLUMNS}, NULL::double precision AS distance_km
        FROM coastal_features f
        ${conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''}
@@ -115,7 +115,7 @@ export async function findFeaturesNearby(
 
   params.push(options.limit);
 
-  const { rows } = await query<FeatureRow>(
+  const { rows } = await referenceQuery<FeatureRow>(
     `WITH origin AS (
        SELECT ST_SetSRID(ST_MakePoint($1::double precision, $2::double precision), 4326)::geography AS g
      )
@@ -135,7 +135,7 @@ export async function findFeaturesNearby(
 
 /** The single closest reference point, regardless of distance. */
 export async function findNearestFeature(origin: GeoPoint): Promise<CoastalFeature | null> {
-  const { rows } = await query<FeatureRow>(
+  const { rows } = await referenceQuery<FeatureRow>(
     `WITH origin AS (
        SELECT ST_SetSRID(ST_MakePoint($1::double precision, $2::double precision), 4326)::geography AS g
      )

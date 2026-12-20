@@ -1,0 +1,158 @@
+'use client';
+
+import {
+  durationText,
+  routeStatusLabel,
+  zoneStanding,
+  type TripAssessment,
+} from '@saagardrishti/shared';
+
+import { ROUTE_STATUS_STYLE } from '../RouteCards';
+import { SpotLabels } from '../SpotLabels';
+import { TripNote } from '../TripNote';
+import type { RoutePlanner } from '@/hooks/useRoutePlanner';
+import { uiText } from '@/lib/i18n';
+import type { RankedPfz } from '@/lib/pfzRanking';
+import { distanceText, whyText } from '@/lib/spotText';
+import { dayText } from '@/lib/tripContext';
+
+/**
+ * The fishing zone picked on the map or in the chat. Same number, distance and
+ * tags as its chat card, from the same `rankPfz`; the way there comes from the
+ * planner. "Recommended" is the whole trip's judgement (`zoneStanding`), never
+ * the zone's place in the list.
+ */
+export function ZoneCard({
+  zone,
+  trip,
+  planner,
+  onPlan,
+  onClose,
+  locale,
+  compact = false,
+}: {
+  zone: RankedPfz;
+  /** The one judgement of the trip, or null when no answer made one. */
+  trip: TripAssessment | null;
+  planner: RoutePlanner;
+  onPlan: () => void;
+  onClose: () => void;
+  locale: string;
+  /** A phone with its sheet open: the map is a strip, and must stay a map. */
+  compact?: boolean;
+}) {
+  const t = uiText(locale);
+  const { conditions, geofenceWarning } = zone.advisory;
+  const { chosen } = planner;
+  const way =
+    chosen?.destination.type === 'fishing_zone' && chosen.destination.id === zone.advisory.id
+      ? chosen
+      : null;
+  const outdated = planner.saved || planner.trigger !== null;
+  const name = t('spotTitle', { n: zone.rank });
+  const extra = compact ? 'max-lg:hidden' : '';
+  const about = trip?.zone?.id === zone.advisory.id ? trip : null;
+  const withheld = about?.verdict === 'not_verified' || about?.verdict === 'not_advised';
+  const from = zone.advisory.checkedFor?.from ?? null;
+  const later = from !== null && Date.parse(from) > Date.now() ? from : null;
+
+  return (
+    <section
+      aria-label={name}
+      data-map-cover
+      className="absolute bottom-7 left-3 z-[1001] w-[21rem] max-w-[calc(100%-1.5rem)] rounded-3xl bg-surface p-4 shadow-float max-lg:right-3 max-lg:bottom-11 max-lg:w-auto max-lg:p-3"
+    >
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#005f56] text-base font-bold text-white"
+        >
+          {zone.rank}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-lg leading-tight font-semibold text-ink">{name}</p>
+          {/* By sea once a way is drawn, and only then how long it takes. */}
+          <p className="text-sm text-muted">
+            {way?.plan?.estimatedHours
+              ? t('zoneBySea', {
+                  d: way.plan.totalDistanceKm.toFixed(0),
+                  h: durationText(way.plan.estimatedHours, locale),
+                })
+              : distanceText(zone, t)}
+            {later ? ` · ${t('answerFor', { d: dayText(later, locale) })}` : ''}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t('closeLabel')}
+          className="-mt-2 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-xl text-muted hover:text-ink"
+        >
+          ✕
+        </button>
+      </div>
+
+      {/* One decision: the sentence at the foot of the card, or else this badge. */}
+      <div className={`mt-2 ${extra}`}>
+        <SpotLabels
+          zone={zone}
+          standing={zoneStanding(trip, zone.advisory.id)}
+          decided={withheld && !geofenceWarning}
+          t={t}
+        />
+      </div>
+
+      <div
+        className={`mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-sm font-medium text-ink max-lg:text-[13px] ${extra}`}
+      >
+        {conditions?.maxWaveHeightM != null ? (
+          <span>🌊 {t('spotWaves', { w: conditions.maxWaveHeightM.toFixed(1) })}</span>
+        ) : null}
+        {conditions?.maxWindKmh != null ? (
+          <span>💨 {t('spotWind', { k: conditions.maxWindKmh.toFixed(0) })}</span>
+        ) : null}
+        {conditions?.maxWaveHeightM == null && conditions?.maxWindKmh == null ? (
+          <span className="text-caution-ink">{t('spotSeaUnread')}</span>
+        ) : zone.check === 'partial' ? (
+          <span className="text-caution-ink">{t('spotWarningsUnread')}</span>
+        ) : null}
+      </div>
+      {/* The authority's and the boundary check's own words, always in view. */}
+      {conditions?.officialWarning ? (
+        <p className="mt-1 text-sm font-medium text-danger-ink">⚠ {conditions.officialWarning}</p>
+      ) : null}
+      {geofenceWarning ? (
+        <p className="mt-1 text-sm font-medium text-danger-ink">{whyText(zone, t)}</p>
+      ) : null}
+
+      <div aria-live="polite" className={`mt-1 text-sm ${extra}`}>
+        {planner.loading ? (
+          <p className="text-ocean">{t(way ? 'tripUpdating' : 'routePlanning')}</p>
+        ) : way && (outdated || !withheld) ? (
+          <p
+            className="font-semibold"
+            style={{ color: outdated ? '#9a5b00' : ROUTE_STATUS_STYLE[way.status].color }}
+          >
+            {outdated
+              ? `⟳ ${t('routeOutdated')}`
+              : `${ROUTE_STATUS_STYLE[way.status].sign} ${routeStatusLabel(way.status, locale)}`}
+          </p>
+        ) : null}
+      </div>
+
+      {planner.loading ? null : (
+        <div className={`mt-2 ${extra}`}>
+          <TripNote trip={about} t={t} />
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={onPlan}
+        className="mt-2 min-h-11 w-full rounded-full bg-ocean px-4 lg:mt-3 lg:min-h-12 text-base font-semibold text-white hover:bg-ocean-dark"
+      >
+        {t('viewDetails')}
+      </button>
+    </section>
+  );
+}

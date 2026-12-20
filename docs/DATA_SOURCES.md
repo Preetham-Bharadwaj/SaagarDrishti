@@ -11,6 +11,58 @@ for a real one.
 
 ---
 
+## Provider matrix
+
+Checked on 20 December 2026. The same facts, with the full terms, are declared in
+`backend/src/datasources/providers.ts` and served by `GET /api/v1/dashboard/providers`
+(shown on the dashboard).
+
+| Information                        | Provider                     | Standing                                          |
+| ---------------------------------- | ---------------------------- | ------------------------------------------------- |
+| Waves, swell, sea temperature      | Open-Meteo Marine (model)    | Working automatically                             |
+| Wind, rain, thunderstorm forecast  | Open-Meteo Forecast (model)  | Working automatically                             |
+| Estimated sea level                | Open-Meteo Marine (model)    | Working automatically                             |
+| Fishing-zone advisory              | INCOIS                       | Working automatically                             |
+| Official disaster alerts           | NDMA SACHET                  | Working automatically                             |
+| Cyclone position                   | GDACS, standing in for IMD   | Working automatically                             |
+| Cyclone outlook (seven days)       | IMD WTIN20, via the US NWS   | Working automatically; never a coastal warning    |
+| Cyclone position and forecast      | JTWC WTIO31-33, via US NWS   | Working automatically; not an Indian warning      |
+| Cyclone position (copy of JTWC)    | NASA EONET                   | Working automatically; extra only                 |
+| Storm bulletin                     | IMD WTIN01, via the US NWS   | Partially supported: seen only expired            |
+| Satellite chlorophyll, sea surface | NOAA CoastWatch              | Working automatically                             |
+| High-seas bulletin                 | IMD, relayed by the US NWS   | Partially supported: open sea only, not the coast |
+| Ocean archive                      | INCOIS ERDDAP                | Partially supported: past data only               |
+| Sea-area and coastal bulletin      | IMD API                      | Working with credentials (never seen live)        |
+| Port warnings                      | IMD API                      | Working with credentials (never seen live)        |
+| Cyclone track                      | IMD API                      | Working with credentials (never seen live)        |
+| Coastal bulletin, port warning     | IMD website                  | Official link only                                |
+| Official cyclone warning           | IMD website (RSMC New Delhi) | Official link only                                |
+| Ocean State Forecast               | INCOIS                       | Requires permission; linked                       |
+| Official tide tables               | Survey of India              | Requires permission                               |
+| Observed lightning                 | IMD or IITM                  | Requires permission; unavailable                  |
+| Satellite cyclone products         | ISRO MOSDAC                  | Account required; linked only                     |
+| Extended range forecast (WTIN31)   | IMD                          | Rejected: its text cannot be read safely          |
+
+"With credentials" means the adapter is written and tested against IMD's documented
+samples. Nobody has run it against a real account, so it is not a verified integration.
+The dashboard says so: each IMD account feed is reported as `samples_only`
+(`ProviderVerification`), and turns `live` only after a real reply.
+
+**Official warning coverage is not complete.** Without IMD access the app reads no
+coastal bulletin, no port warning and no cyclone warning. No other source replaces
+them: a trip is never put forward on forecasts, GDACS or an empty alert list alone.
+
+### What each source may stand in for
+
+A provider answers only for the capabilities it lists, where and for as long as it
+lists them. GDACS, JTWC and NASA EONET may stand in for a cyclone's _position_.
+Nothing may stand in for a coastal bulletin, a port warning or an official cyclone
+warning. When IMD cannot be read, the answer says "I couldn't check IMD's official
+cyclone warnings" (or port warnings, or the bulletin) by name, and gives the official
+page under it with "Check that the bulletin covers your departure time".
+
+---
+
 ## Verified and enabled by default
 
 These endpoints were confirmed against their own published documentation while
@@ -42,7 +94,7 @@ this repository was built. None requires an API key.
 
 | Endpoint           | Used for                                 |
 | ------------------ | ---------------------------------------- |
-| `/cyclone_track`   | Active cyclone positions and categories  |
+| `/cyclonetrack`    | Active cyclone positions and categories  |
 | `/seabulletin`     | Sea-area bulletins (offshore conditions) |
 | `/coastalbulletin` | Coastal bulletins and port signals       |
 | `/portwarning`     | Per-port warnings                        |
@@ -57,28 +109,143 @@ models say.
 > 1 = red … 4 = green. This project does not currently read either colour
 > field; if you add one, check which convention that endpoint uses.
 
+The path is `/cyclonetrack`, as the reference has it. The adapter asked for
+`/cyclone_track` until December 2026, which nobody could notice without an account.
+
+How a bulletin is read (`imd.ts`, `bulletinStanding.ts`):
+
+- `"NIL"` is no warning. A hoisted port signal is one.
+- `"Validity": "12"` means hours. IMD does not say whether `Valid From` is Indian time
+  or UTC, so both are considered: it stops counting at the earlier end, and a warning
+  is dropped only at the later one.
+- It counts for a trip only if it is the _coastal_ bulletin, names that coast, and is
+  in force when the trip starts. Otherwise the answer says it was not read.
+- An error body, a login page or rows that cannot be read are failures, never an
+  empty list. Of two copies of one bulletin the newer is kept.
+
+Documented by IMD but not used: `/cyclonewind`, `/districtnowcast`, `/stationnowcast`,
+the fishermen warning and the lightning data. They need the same account, and a reader
+for them could not be checked without one.
+
 **Access needs IMD-issued credentials.** Every endpoint answers `401
 Unauthorized` without both `IMD_API_KEY` (sent as `x-api-key`) and
-`IMD_AUTH_TOKEN` (a bearer JWT). IMD issues these on request: apply through
-the API reference page above (contact details are on it), and set both in
-`backend/.env`. Never use keys found in public repositories: they belong to
+`IMD_AUTH_TOKEN` (a bearer JWT). Registration is open at
+<https://api.imd.gov.in/public/register.php>; an official e-mail address is asked for
+only when registering for a government body. Set both values in `backend/.env`. Without
+them these endpoints are not asked at all. Never use keys found in public repositories: they belong to
 whoever registered them and are revoked without notice, so the feed would fail
 silently at sea. Until real credentials are set, the dashboard honestly shows
 these three sources as `unavailable`.
 
-### GDACS — cyclone fallback when IMD is unavailable
+### IMD's high-seas bulletin — the open sea only
 
-- Feed: `https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=TC`
-- Public, no key. Run by the UN and the European Commission; aggregates JTWC
-  and RSMC advisories. `backend/src/datasources/gdacs.ts`.
+- Read from `https://tgftp.nws.noaa.gov/data/raw/fq/fqin01.dems..txt` (`HIGH_SEAS_URL`),
+  every three hours at most. `backend/src/datasources/highSeas.ts`.
+- IMD's text `FQIN01 DEMS`, issued about twice a day for ships in METAREA VIII (N).
 
-Used only when the IMD cyclone feed fails or is unconfigured
-(`fetchCyclonesWithFallback`). Keeps current systems inside the North Indian
-Ocean box (30–100° E, 10° S–32° N). The event list carries the latest position
-only, with no forecast track. Answers name it ("GDACS (UN/EU) reports …"),
-never as IMD. `HTTP 204 No Content` means no cyclone in the window and is
-reported as "no active systems", not as a failure. Bulletins and port warnings
-have no public equivalent, so they stay `unavailable` without IMD credentials.
+What was checked on 20 December 2026:
+
+| Question           | Finding                                                                                                                                                           |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| WMO's own page     | [Shows the bulletin](https://wwmiws.wmo.int/index.php/metareas/bulletinset/8N/html); documents no machine access and leaves reuse to the issuer. Linked, not read |
+| US NWS file server | [Meant for programs](https://www.weather.gov/tg/dataprod), and its information is [public domain unless noted](https://www.weather.gov/disclaimer)                |
+| WMO Resolution 40  | India is not in the [list of restricted products](https://www.weather.gov/tg/addata). That list is old, so ask IMD before any commercial use                      |
+| Issue and validity | Both stated, in UTC. Valid about 42 hours                                                                                                                         |
+| Units              | Knots and metres, as printed; they are quoted, not converted                                                                                                      |
+| Area               | Four areas from the equator to 23°45′N. They leave a gap in the Palk Strait                                                                                       |
+
+It may add a storm warning to an answer. Its "NIL" never removes one, and the bulletin
+never counts as a coastal bulletin or a port warning: it has a type of its own, so it
+cannot be put in their place. It is quoted unaltered, with attribution. A text whose
+heading, times or storm-warning part cannot be read is refused whole.
+
+### Links to the official bulletins
+
+Each answer whose coastal bulletin was not read has a "View official bulletin" button
+for its own coast (`packages/shared/src/officialLinks.ts`). The pairs of coast and page
+are IMD's own, from <https://mausam.imd.gov.in/responsive/coastal_forecast.php>, and the
+heading of every page was read to check them.
+
+| Coast                            | Page                            |
+| -------------------------------- | ------------------------------- |
+| West Bengal, Andaman and Nicobar | `coastal_bulletin_new.php`      |
+| Kerala, Karnataka, Lakshadweep   | `coastal_bulletin_new.php?id=2` |
+| Gujarat                          | `coastal_bulletin_new.php?id=3` |
+| Maharashtra, Goa                 | `coastal_bulletin_new.php?id=4` |
+| Odisha                           | `coastal_bulletin_new.php?id=5` |
+| Tamil Nadu                       | `coastal_bulletin_new.php?id=6` |
+| Andhra Pradesh                   | `coastal_bulletin_new.php?id=7` |
+| Puducherry, Daman and Diu        | The general marine page         |
+
+Never work out a number. `id=8` does not exist, and shows Kolkata's bulletin instead of
+an error. The pages are not read by the app: IMD states no permission for that, and
+offers the same data through its API.
+
+### Looked at and not used
+
+- **INCOIS Ocean State Forecast.** Its pages draw from internal map and file addresses
+  that INCOIS does not document, and INCOIS's public ERDDAP server lists no ocean-state
+  forecast. INCOIS would have to agree and name a stable address. Until then
+  the app links to <https://incois.gov.in/site/services/osf.jsp>.
+- **IMD's CAP feed** (`cap-sources.s3.amazonaws.com/in-imd-en`). Linked from IMD's site,
+  but empty and last built on 27 September 2026. An empty, abandoned feed would read as
+  "no warnings", so it is not used. IMD's alerts come through SACHET.
+
+### Cyclones: one storm, several reports
+
+Checked on 20 December 2026. Files on the US NWS server are relayed copies of what
+each agency sends on the WMO network; the server is
+[meant for programs](https://www.weather.gov/tg/dataprod). Every reading is checked
+for its own date at the time of use, because the server keeps a file until the next
+one of its name replaces it: JTWC's `wtio32` was still Cyclone Ditwah of November 2025,
+and `wtio33` a 2018 warning with no year in it.
+
+| Provider           | Address (env variable)                                                         | Freshness                    | What it may say                                    |
+| ------------------ | ------------------------------------------------------------------------------ | ---------------------------- | -------------------------------------------------- |
+| IMD cyclone track  | `api.imd.gov.in/api/v1/cyclonetrack` (`IMD_API_KEY`)                           | Account; never seen live     | Official position and track                        |
+| IMD storm bulletin | `tgftp…/wt/wtin01.dems..txt` (`IMD_STORM_BULLETIN_URL`)                        | Its own validity, +6 h early | IMD's position, forecast and wind (3-min, km/h)    |
+| IMD outlook        | `tgftp…/wt/wtin20.dems..txt` (`IMD_OUTLOOK_URL`)                               | 36 h from issue (our limit)  | Systems now, chance of a depression for 7 days     |
+| JTWC               | `tgftp…/wt/wtio31.pgtw..txt` to `33` (`JTWC_WARNING_URL`, `{n}`)               | 12 h from issue (our limit)  | Position, forecast, movement, accuracy, 1-min wind |
+| GDACS              | `gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=TC`               | As listed                    | Latest position only                               |
+| NASA EONET         | `eonet.gsfc.nasa.gov/api/v3/events?category=severeStorms` (`EONET_STORMS_URL`) | Latest point within 24 h     | Position; its storms here are JTWC's               |
+
+All are free and need no key except IMD's API. JTWC's terms page refused automated
+reading, so its terms could not be checked; US Government works are generally public
+domain. NASA EONET is public. GDACS is run by the UN and the European Commission.
+
+Rules (`services/cycloneIntelligence.ts`, `agents/weatherAgent.ts`):
+
+- **Order of authority:** IMD's track, IMD's storm bulletin in force, JTWC, GDACS, NASA.
+  The first report of a storm gives its position and wind; the others are listed in
+  `reportedBy` with who issued them. NASA's copy of a JTWC storm says JTWC, and is not
+  counted as a second confirmation.
+- **One storm or two:** the same JTWC number; or the same real name within 600 km and
+  24 h; or, without names, within 250 km and 12 h. A name alone never joins two storms.
+- **Reports that disagree** are not averaged: `spreadKm` is the largest distance between
+  them, and from 100 km the answer says how far apart they are.
+- **Wind is quoted as given:** IMD in km/h over 3 minutes, JTWC in knots over 1 minute.
+  Neither is converted into the other.
+- **A list read and empty is "none" only from IMD or GDACS.** When both fail, JTWC and
+  NASA can add a storm but their silence is never "no cyclone": the answer says the
+  cyclone lists could not be checked.
+- **The outlook** gives each sea's systems and chance of a depression by day. It is
+  never a warning for a harbour and never counts as the coastal bulletin. Its own
+  "squally weather" line for a coast raises the hazard reading for that coast only; a
+  part named north or south counts only on that side of the state's middle.
+- **The map** draws each storm's centre, where it has been (solid) and where it may go
+  (broken), with a popup: last update, who reported it, movement, stated accuracy and
+  wind as issued. No cone or radius of our own is drawn.
+- **Speed:** these reads go out only for a question about storms, a trip or warnings,
+  in parallel, with 1.5 s patience and a stored copy; the alert poller refreshes them
+  in the background.
+
+"Is there a low in the Arabian Sea?" asked with no place is answered for that sea from
+the outlook and the storm lists alone (`plan.seaBasin`); a sea's name is never read as
+a place ("Bay of Bengal" is not West Bengal).
+
+**What this does not replace.** IMD's official cyclone warnings for the coast still need
+IMD access, or the official page. The outlook and the storm bulletin are IMD's own, but
+neither is a coastal warning, and the bulletin has only been seen expired.
 
 ### NDMA SACHET — official disaster alerts (CAP 1.2)
 
@@ -204,7 +371,8 @@ Unset, NOAA CoastWatch is used (above). INCOIS's own chlorophyll dataset ends in
 MOSDAC publishes Oceansat-3 chlorophyll and sea temperature. Its download API
 asks for a MOSDAC account (user name and password in its `config.json`; manual at
 <https://mosdac.gov.in/node/2070>, read on 19 December 2026), so nothing here uses
-it. With an account, an adapter would go beside `satelliteOcean.ts` and run in
+it. Its cyclone products (track and intensity from satellites) need the same account,
+so they are linked only (`mosdac-cyclone`). With an account, an adapter would go beside `satelliteOcean.ts` and run in
 the background, because MOSDAC serves whole files and not single points.
 
 ---
@@ -295,15 +463,15 @@ entering a harbour.
 
 Checked in December 2026. "Cost" means what the project would pay.
 
-| Data                             | Where it could come from                                   | What is needed                                     | Settings                        | Now                                              |
-| -------------------------------- | ---------------------------------------------------------- | -------------------------------------------------- | ------------------------------- | ------------------------------------------------ |
-| Marine bulletins, port warnings  | IMD API                                                    | Register with IMD, then be granted access. No cost | `IMD_API_KEY`, `IMD_AUTH_TOKEN` | Built, never run against real credentials        |
-| Live lightning                   | IITM or IMD                                                | A written request                                  | None yet                        | Not available; forecast thunderstorm codes only  |
-| Official tide tables             | INCOIS or the Survey of India                              | Permission to reuse them                           | None yet                        | Model estimate from Open-Meteo, labelled as one  |
-| ISRO satellite data              | MOSDAC (Oceansat-3)                                        | A MOSDAC account. No cost                          | None yet                        | Not used. NOAA satellite values are used instead |
-| Sea temperature, currents, waves | Open-Meteo Marine                                          | Nothing for non-commercial use                     | `OPEN_METEO_MARINE_URL`         | Working: model values, not measurements          |
-| Legal boundaries, closed areas   | Ministry of External Affairs, National Hydrographic Office | Official geometry with permission to use it        | Files in `backend/data/zones/`  | Not available. Crossing warnings stay off        |
-| Harbours and landing centres     | CMFRI, state fisheries departments                         | A list with positions and permission to use it     | `backend/seeds/`                | 30 approximate entries                           |
+| Data                             | Where it could come from                                   | What is needed                                 | Settings                        | Now                                              |
+| -------------------------------- | ---------------------------------------------------------- | ---------------------------------------------- | ------------------------------- | ------------------------------------------------ |
+| Marine bulletins, port warnings  | IMD API                                                    | Register with IMD, then be granted access      | `IMD_API_KEY`, `IMD_AUTH_TOKEN` | Built, never run against real credentials        |
+| Live lightning                   | IITM or IMD                                                | A written request                              | None yet                        | Not available; forecast thunderstorm codes only  |
+| Official tide tables             | INCOIS or the Survey of India                              | Permission to reuse them                       | None yet                        | Model estimate from Open-Meteo, labelled as one  |
+| ISRO satellite data              | MOSDAC (Oceansat-3)                                        | A MOSDAC account. No cost                      | None yet                        | Not used. NOAA satellite values are used instead |
+| Sea temperature, currents, waves | Open-Meteo Marine                                          | Nothing for non-commercial use                 | `OPEN_METEO_MARINE_URL`         | Working: model values, not measurements          |
+| Legal boundaries, closed areas   | Ministry of External Affairs, National Hydrographic Office | Official geometry with permission to use it    | Files in `backend/data/zones/`  | Not available. Crossing warnings stay off        |
+| Harbours and landing centres     | CMFRI, state fisheries departments                         | A list with positions and permission to use it | `backend/seeds/`                | 30 approximate entries                           |
 
 None of these is filled with an estimate that looks like the real thing.
 
@@ -320,3 +488,19 @@ Every answer carries a `sources` array. Each entry has:
 The web client renders these as chips under every reply, with the **Sources**
 and **Agents** tabs showing the full provenance and the per-agent trace. If a
 figure has no source chip, it did not come from a source.
+
+## Map pictures and map layers
+
+None needs a key or a payment, and none is a nautical chart.
+
+| On the map                       | Source                                          | Terms                                                                        |
+| -------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------- |
+| Marine view                      | EOX Terrain Light, `tiles.maps.eox.at`          | Attribution. Offered as is, without a service guarantee                      |
+| Standard view (default)          | OpenStreetMap, `tile.openstreetmap.org`         | Attribution, light use only; set `NEXT_PUBLIC_MAP_TILE_URL` for real traffic |
+| Satellite view                   | EOxCloudless 2016 (Copernicus Sentinel-2)       | CC BY 4.0. Later editions are non-commercial and are not used                |
+| Chlorophyll                      | NASA GIBS, VIIRS/NOAA-20, two days back         | Attribution. A picture only: no figure is read from it                       |
+| Wind                             | Open-Meteo, 7×7 forecast points, 330 km across  | As for the weather forecast                                                  |
+| Waves, sea temperature, currents | Open-Meteo marine, sampled points near the user | As for the marine forecast                                                   |
+
+If a view cannot be loaded the map changes to the other one and says so. Between wind
+points the moving streaks are filled in by interpolation; beyond the grid nothing is drawn.

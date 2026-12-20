@@ -2,11 +2,14 @@ import type {
   AgentFindings,
   AgentName,
   AgentTrace,
+  Capability,
   Evidence,
   GeoPoint,
   ProgressStep,
+  SeaReading,
   SourceRef,
   ToolName,
+  TurnFinding,
 } from '@saagardrishti/shared';
 import type { RunnableConfig } from '@langchain/core/runnables';
 import { END, START, StateGraph } from '@langchain/langgraph';
@@ -30,21 +33,29 @@ import { localText } from '../llm/localText';
 import { talk } from '../llm/talkText';
 import { applyFollowUp, planQuery, planWithRules, type QueryPlan } from '../llm/planner';
 import { isTimezone } from '../llm/timeExpressions';
+import { refersToHere, refersToThere, saysFromNative } from '../llm/vocabulary';
 import {
+  forDeparture,
+  hasMoved,
   minutesSince,
   POSITION_FRESH_MINUTES,
   resolveZoneReference,
   reusableLocation,
+  SAME_PLACE_KM,
+  sameDeparture,
   summariseContext,
+  matchShownZone,
 } from '../services/conversationContext';
 import { findFeaturesNearby, findNearestFeature, listFeatures } from '../services/geoService';
 import { validateSafety } from '../services/safetyValidation';
+import { tripFrom } from '../services/tripAssessment';
 import { readPlaceInText, type PlaceReading } from '../services/placeService';
 import { attachZoneConditions, rankZones } from '../services/zoneComparison';
 import { placeFacts } from '../services/routeNetwork';
 import { restrictedAreasCrossed } from '../services/zoneService';
-import { haversineKm } from '../utils/geo';
+import { haversineKm, roundTo } from '../utils/geo';
 import { logger } from '../utils/logger';
+import { stage } from '../utils/turnTiming';
 
 /**
  * The multi-agent graph.
@@ -101,6 +112,7 @@ const PROGRESS: Readonly<Partial<Record<ToolName, ProgressStep>>> = {
 };
 
 export type ProgressListener = (step: ProgressStep) => void;
+export type ReadingListener = (reading: SeaReading) => void;
 
 /** Tells the listener, if the caller passed one. Never allowed to fail a task. */
 function announce(config: RunnableConfig | undefined, step: ProgressStep | undefined): void {
@@ -111,6 +123,94 @@ function announce(config: RunnableConfig | undefined, step: ProgressStep | undef
     } catch (error) {
       logger.debug({ err: error }, 'Progress could not be delivered');
     }
+  }
+}
+
+/** Sends on the forecast as soon as it is read. Figures only, no judgement. */
+function sendReading(config: RunnableConfig, findings: AgentFindings | undefined): void {
+  const listener = config.configurable?.onReading as ReadingListener | undefined;
+  const maxWaveM = findings?.marine?.summary.maxWaveHeightM ?? null;
+  const maxWindKmh = findings?.weather?.summary.maxWindSpeedKmh ?? null;
+  if (!listener || (maxWaveM === null && maxWindKmh === null)) return;
+  try {
+    listener({ maxWaveM, maxWindKmh });
+  } catch (error) {
+    logger.debug({ err: error }, 'A reading could not be delivered');
+  }
+}
+
+export type FoundListener = (found: TurnFinding) => void;
+
+/** Sends on a fact that is settled, while the rest is still being read. */
+function tell(config: RunnableConfig, found: TurnFinding): void {
+  const listener = config.configurable?.onFound as FoundListener | undefined;
+  try {
+    listener?.(found);
+  } catch (error) {
+    logger.debug({ err: error }, 'A finding could not be delivered');
+  }
+}
+
+/** What the answer will plan or judge, so that an older trip on screen can make way. */
+const PLANS_A_TRIP: ReadonlySet<Capability> = new Set<Capability>([
+  'CHECK_FISHING_CONDITIONS',
+  'FIND_PFZ',
+  'COMPARE_PFZ',
+  'FIND_LESS_CROWDED_PFZ',
+  'PLAN_FISHING_ROUTE',
+  'COMPARE_ROUTES',
+]);
+
+async function locateNode(
+  state: GraphStateType,
+  config: RunnableConfig,
+): Promise<Partial<GraphStateType>> {
+  const found = letGoOfOtherTrips(state, await stage('location', () => resolveLocationNode(state)));
+  const { plan, location, assumedPlace, clarification } = { ...state, ...found };
+  if (plan && !clarification) {
+    const asked = plan.capabilities;
+    tell(config, {
+      kind: 'place',
+      label: assumedPlace ?? state.client.harbourName ?? null,
+      point: location && {
+        latitude: roundTo(location.latitude, 2),
+        longitude: roundTo(location.longitude, 2),
+      },
+      from: windowFor(plan).fromIso,
+      trip: asked.includes('RETURN_TO_SHORE')
+        ? 'return'
+        : asked.some((capability) => PLANS_A_TRIP.has(capability))
+          ? 'outbound'
+          : null,
+    });
+  }
+  return found;
+}
+
+function tellFindings(
+  config: RunnableConfig,
+  name: ToolName,
+  { pfz = [], pfzAvailability, alerts = [], alertFeed, bulletinsRead }: AgentFindings,
+): void {
+  if (name === 'pfz_agent' && pfzAvailability) {
+    const { state, usable } = pfzAvailability;
+    tell(config, {
+      kind: 'zones',
+      // Part of the list unread and nothing found is not "none".
+      count:
+        state === 'unavailable' || (state === 'partial' && usable === 0)
+          ? null
+          : // As many as the answer will show, or "5 found" would turn into three.
+            Math.min(usable, pfz.length),
+      // Sorted by the agent: current ones first, nearest first.
+      nearestKm: usable > 0 ? (pfz[0]?.distanceKm ?? null) : null,
+    });
+  } else if (name === 'gis_risk_agent') {
+    tell(config, {
+      kind: 'warnings',
+      count: alerts.length,
+      complete: alertFeed?.status === 'checked' && bulletinsRead === true,
+    });
   }
 }
 
@@ -125,6 +225,7 @@ function toContext(state: GraphStateType): AgentContext {
     assumedPlace: state.assumedPlace,
     viewerId: state.viewerId,
     shownZone: state.shownZone,
+    zoneElsewhere: state.zoneElsewhere,
     locationNote: state.locationNote,
     nearestPort: state.nearestPort,
     placeIsNamed: state.placeSource === 'named' && state.client.locationSource !== undefined,
@@ -206,12 +307,18 @@ export async function runTask(
     return finish('skipped', 'Not run: the request was out of time.', 0);
   }
 
+  if (config?.signal?.aborted) {
+    return finish('skipped', 'Not run: the question was cancelled.', 0);
+  }
+
   announce(config, PROGRESS[tool]);
   const limit = Math.min(task?.timeoutMs ?? 30_000, remaining);
   for (let attempt = 1; ; attempt += 1) {
     const attemptStarted = Date.now();
     try {
-      const output = await withinTime(work(), Math.max(1, limit - (attemptStarted - startedAt)));
+      const output = await stage(tool, () =>
+        withinTime(work(), Math.max(1, limit - (attemptStarted - startedAt))),
+      );
       return finish(
         output.status === 'pending' ? 'degraded' : output.status,
         output.summary,
@@ -234,8 +341,17 @@ export async function runTask(
 
 const agentNode =
   (name: keyof typeof AGENTS) =>
-  (state: GraphStateType, config: RunnableConfig): Promise<Partial<GraphStateType>> =>
-    runTask(name, state, () => AGENTS[name].run(toContext(state)), config);
+  async (state: GraphStateType, config: RunnableConfig): Promise<Partial<GraphStateType>> => {
+    const done = await runTask(name, state, () => AGENTS[name].run(toContext(state)), config);
+    if (name === 'weather_agent') sendReading(config, done.findings);
+    tellFindings(config, name, {
+      ...done.findings,
+      ...(state.findings.bulletinsRead === undefined
+        ? {}
+        : { bulletinsRead: state.findings.bulletinsRead }),
+    });
+    return done;
+  };
 
 function detectLanguageNode(
   state: GraphStateType,
@@ -292,17 +408,24 @@ async function planNode(state: GraphStateType): Promise<Partial<GraphStateType>>
     ({ plan, inherited } = applyFollowUp(read, state.question, previous, now, timezone));
   }
 
-  // "Can I go fishing today?" is answered with where and how as well. The zone
-  // is only ever a recommended one, and the place named is where they leave from.
+  // "Can I go fishing today?" is answered with where as well, and the place named
+  // is where they leave from. The way there is not worked out for it: the sea and
+  // the warnings decide, they come seconds sooner without it, and the map checks
+  // the way to the zone right after the answer.
   const trip =
     asksAboutFishingTrip(state.question) ??
     // "And tomorrow?", or the harbour they were asked for, after such a question.
     (inherited.includes('topic') ? conversation.trip : null);
+  const about = plan.capabilities.filter((entry) => ABOUT_THE_BOAT.has(entry));
+  // "Can I go today? Show me the closest zone and the route": still first of all
+  // whether to go, with the way there worked out because it was asked for.
+  const withRoute =
+    about.length === 1 && about[0] === 'PLAN_FISHING_ROUTE' && !plan.destinationHint;
   if (
     trip &&
     plan.capabilities.includes('CHECK_FISHING_CONDITIONS') &&
     !plan.zoneReference &&
-    !plan.capabilities.some((entry) => ABOUT_THE_BOAT.has(entry))
+    (about.length === 0 || withRoute)
   ) {
     plan = {
       ...plan,
@@ -310,13 +433,7 @@ async function planNode(state: GraphStateType): Promise<Partial<GraphStateType>>
       destinationHint: null,
       destinationAssumed: true,
       agents: [
-        ...new Set<AgentName>([
-          ...plan.agents,
-          'weather_agent',
-          'gis_risk_agent',
-          'pfz_agent',
-          'route_agent',
-        ]),
+        ...new Set<AgentName>([...plan.agents, 'weather_agent', 'gis_risk_agent', 'pfz_agent']),
       ],
     };
   }
@@ -350,21 +467,8 @@ async function planNode(state: GraphStateType): Promise<Partial<GraphStateType>>
         agents: [...new Set<AgentName>([...plan.agents, 'pfz_agent'])],
       };
       inherited = [...inherited, 'zone'];
-    } else if (
-      // "The safest route for a fishing boat" names no destination. A fishing
-      // boat goes to a fishing zone, so the recommended one is used, and the
-      // answer says that this was assumed.
-      !plan.capabilities.includes('RETURN_TO_SHORE') &&
-      // "Is the route still fine?" is about a route there has to have been.
-      !plan.capabilities.includes('EXPLAIN_ROUTE') &&
-      !refersToHome(state.question) &&
-      !/\b(back|home|shore|harbou?r|port)\b/i.test(state.question)
-    ) {
-      plan = {
-        ...plan,
-        destinationAssumed: true,
-        agents: [...new Set<AgentName>([...plan.agents, 'pfz_agent'])],
-      };
+    } else if (!/\b(back|home|shore|harbou?r|port)\b/i.test(state.question)) {
+      plan = toSomeZone(plan, state.question);
     }
   }
 
@@ -380,6 +484,81 @@ async function planNode(state: GraphStateType): Promise<Partial<GraphStateType>>
   };
 }
 
+/**
+ * "The safest route for a fishing boat" names no destination. A fishing boat
+ * goes to a fishing zone, so the recommended one is used, and the answer says
+ * that this was assumed.
+ */
+function toSomeZone(plan: QueryPlan, question: string): QueryPlan {
+  return plan.capabilities.includes('RETURN_TO_SHORE') ||
+    // "Is the route still fine?" is about a route there has to have been.
+    plan.capabilities.includes('EXPLAIN_ROUTE') ||
+    refersToHome(question)
+    ? plan
+    : {
+        ...plan,
+        destinationAssumed: true,
+        agents: [...new Set<AgentName>([...plan.agents, 'pfz_agent'])],
+      };
+}
+
+/**
+ * Takes back what belongs to a trip from another place. Which zone was shown,
+ * opened or routed to is remembered before the place of this question is
+ * known; a zone off Mangaluru is no destination for a boat leaving Chennai,
+ * however the question is worded. What was said stays in the conversation.
+ */
+function letGoOfOtherTrips(
+  state: GraphStateType,
+  found: Partial<GraphStateType>,
+): Partial<GraphStateType> {
+  const { client, conversation, inherited, question } = state;
+  const plan = state.plan;
+  const location = found.location === undefined ? state.location : found.location;
+  if (!plan || !location || found.clarification) return found;
+
+  const now = { point: location, moving: found.placeSource === 'gps' };
+  const kept = forDeparture(conversation, now);
+  const { route, ...withoutRoute } = client;
+  const otherRoute =
+    route !== undefined &&
+    !sameDeparture(
+      route.origin ? { point: route.origin, moving: client.locationSource === 'gps' } : null,
+      now,
+      [route.destination],
+    );
+  if (kept === conversation && !otherRoute) return found;
+
+  const letGo: string[] = [];
+  let next = plan;
+  const lostZone = kept.zones.length === 0 && conversation.zones.length > 0;
+  let zoneElsewhere = false;
+  if (lostZone && plan.zoneReference) {
+    if (inherited.includes('zone')) letGo.push('zone');
+    // "Another zone" is answered by the ones off this place.
+    else zoneElsewhere = plan.zoneReference.kind !== 'another';
+    next = { ...next, zoneReference: null };
+  }
+  // It came from the route on the phone if there was one, else from memory.
+  const lostRoute = route ? otherRoute : kept.route !== conversation.route;
+  if (inherited.includes('destination') && lostRoute) {
+    letGo.push('destination');
+    next = { ...next, destinationHint: null };
+  }
+  const routeAsked = plan.agents.includes('route_agent');
+  if (routeAsked && !next.destinationHint && (letGo.length > 0 || zoneElsewhere)) {
+    next = toSomeZone(next, question);
+  }
+  return {
+    ...found,
+    plan: next,
+    conversation: kept,
+    ...(otherRoute ? { client: withoutRoute } : {}),
+    letGo,
+    zoneElsewhere,
+  };
+}
+
 /** Questions about where the boat itself is, never about a place mentioned. */
 const ABOUT_THE_BOAT = new Set<string>([
   'RETURN_TO_SHORE',
@@ -388,12 +567,60 @@ const ABOUT_THE_BOAT = new Set<string>([
   'EXPLAIN_ROUTE',
 ]);
 /** A place this close to the GPS fix is where the user is; the fix is better. */
-const SAME_PLACE_KM = 30;
+const AT_THE_PORT_KM = 3;
+
+/** "from Mangalore Port", as opposed to "near Mangalore". */
+function saysFrom(question: string, spoken: string): boolean {
+  const text = question.toLowerCase();
+  const at = text.indexOf(spoken.toLowerCase());
+  return at > 0 && /\bfrom\s+(the\s+|new\s+)?$/.test(text.slice(0, at));
+}
+
+/**
+ * Whether the place named earlier is still what is being talked about. It is,
+ * until another is named, the user means their own place, or they have moved or
+ * picked another harbour: the screen says which place is being looked at and
+ * which harbour they leave from. A boat at sea asking something new is asking
+ * about itself.
+ */
+async function stillAbout(
+  state: GraphStateType,
+  remembered: NonNullable<GraphStateType['conversation']['location']>,
+  device: GeoPoint,
+): Promise<boolean> {
+  const { client, plan, question } = state;
+  const asked = plan?.capabilities ?? [];
+  if (hasMoved(remembered, device, client) || refersToHere(question)) return false;
+  if (asked.includes('RETURN_TO_SHORE') || asked.includes('EXPLAIN_ALERT')) return false;
+  const continuing =
+    refersToThere(question) || state.inherited.length > 0 || plan?.zoneReference != null;
+  const atSea =
+    client.mode === 'sea' ||
+    (client.locationSource !== 'manual' &&
+      !continuing &&
+      !(await placeFacts(device).then(
+        ({ onLand }) => onLand,
+        () => true,
+      )));
+  if (asked.some((capability) => ABOUT_THE_BOAT.has(capability))) {
+    // "Show me the route", after the zones off that place were listed. A route
+    // already on the map starts where it starts.
+    return !atSea && client.route === undefined;
+  }
+  return continuing || !atSea;
+}
 
 /** The question back, in fixed text, with places that really exist to choose from. */
 function askAboutPlace(read: Exclude<PlaceReading, { kind: 'place' }>, locale: string): string {
   const name = quoteExternal(read.name).slice(0, 60);
   const list = read.options.join(', ');
+  if (read.kind === 'inland') {
+    return [
+      localText(locale, 'inlandPlace', { name }),
+      talk(locale, 'askHarbour'),
+      ...(list ? [talk(locale, 'askHarbourNear', { list })] : []),
+    ].join(' ');
+  }
   const text =
     read.kind === 'unknown'
       ? localText(locale, 'askUnknownPlace', { name })
@@ -409,7 +636,12 @@ function askAboutPlace(read: Exclude<PlaceReading, { kind: 'place' }>, locale: s
  *      Mangaluru is about Kochi.
  *      One that is unknown, or too wide to answer for, is asked about.
  *   2. The position sent with the question, saying so when the fix is old.
- *   3. For a later turn, the place the conversation was about. A remembered
+ *
+ * Between the two: a place named earlier stays the one talked about until
+ * another is named or the user goes back to their own (`stillAbout`). It never
+ * changes the position or the harbour the phone sent.
+ *
+ *   3. With no position, the place the conversation was about. A remembered
  *      GPS fix is used only while fresh: an old one is not where the boat is.
  *
  * With none of these the answer asks, rather than guessing.
@@ -442,7 +674,15 @@ async function placeFor(state: GraphStateType): Promise<Partial<GraphStateType>>
     }
   }
 
-  if (!device || !aboutTheBoat) {
+  // "Show me a route from Kochi" starts at Kochi. Any other place in a question
+  // about the boat's own way is where it is going, or on the way there.
+  const plansFrom =
+    plan?.capabilities.includes('PLAN_FISHING_ROUTE') === true &&
+    !plan.capabilities.includes('RETURN_TO_SHORE') &&
+    !plan.destinationHint;
+  // Their own harbour named is that harbour, whatever was talked about before.
+  let namesOwn = false;
+  if (!device || !aboutTheBoat || plansFrom) {
     try {
       const read = await readPlaceInText(state.question, plan?.placeHint ?? null);
       const destination = plan?.destinationHint?.toLowerCase();
@@ -452,9 +692,20 @@ async function placeFor(state: GraphStateType): Promise<Partial<GraphStateType>>
         read !== null &&
         (destination.includes(spoken?.toLowerCase() ?? '') ||
           (read.kind === 'place' && read.label.toLowerCase().includes(destination)));
+      if (read?.kind === 'inland') {
+        return inlandPlace(state, read);
+      }
       if (read?.kind === 'place' && !isDestination) {
-        const alreadyThere = device !== null && haversineKm(device, read.point) <= SAME_PLACE_KM;
-        if (!alreadyThere) {
+        // "From Mangalore Port" says where the trip starts, so the fix stands in
+        // for it only right beside it.
+        const within = saysFrom(state.question, read.matchedOn) ? AT_THE_PORT_KM : SAME_PLACE_KM;
+        const alreadyThere = device !== null && haversineKm(device, read.point) <= within;
+        namesOwn = alreadyThere;
+        const startsThere =
+          saysFrom(state.question, read.matchedOn) ||
+          saysFromNative(state.question) ||
+          namesFishingZone(state.question);
+        if (!alreadyThere && (!device || !aboutTheBoat || startsThere)) {
           return { location: read.point, assumedPlace: read.label, placeSource: 'named' };
         }
       } else if (read && read.kind !== 'place' && !isDestination) {
@@ -463,6 +714,7 @@ async function placeFor(state: GraphStateType): Promise<Partial<GraphStateType>>
           device !== null &&
           read.kind === 'region' &&
           (await findNearestFeature(device))?.properties.state === read.state;
+        namesOwn = alreadyThere;
         if (!alreadyThere) {
           // Asking is the only honest answer: the phone's position and the last
           // place talked about are both somewhere else.
@@ -483,19 +735,21 @@ async function placeFor(state: GraphStateType): Promise<Partial<GraphStateType>>
   }
 
   if (device) {
-    if (client.locationSource === 'manual') {
-      return { placeSource: 'manual' };
-    }
-    // A follow-up to an answer about a named place stays about that place.
     const remembered = conversation.location;
-    const continuing = state.inherited.length > 0 || state.plan?.zoneReference != null;
-    if (remembered?.source === 'named' && continuing && !aboutTheBoat) {
+    if (
+      !namesOwn &&
+      remembered?.source === 'named' &&
+      (await stillAbout(state, remembered, device))
+    ) {
       return {
         location: remembered.point,
         assumedPlace: remembered.label,
         placeSource: 'named',
         inherited: ['place'],
       };
+    }
+    if (client.locationSource === 'manual') {
+      return { placeSource: 'manual' };
     }
     const age = client.locatedAt ? minutesSince(client.locatedAt) : 0;
     let locationNote: string | null = null;
@@ -518,6 +772,38 @@ async function placeFor(state: GraphStateType): Promise<Partial<GraphStateType>>
     placeSource: 'previous',
     inherited: ['place'],
     locationNote: remembered.source === 'gps' ? talk(state.locale, 'posOld', { n: age }) : null,
+  };
+}
+
+/**
+ * "I am in Bengaluru." A harbour they picked, or named earlier, answers where
+ * they leave from; otherwise they are asked, with real ones to tap.
+ */
+async function inlandPlace(
+  state: GraphStateType,
+  read: Extract<PlaceReading, { kind: 'inland' }>,
+): Promise<Partial<GraphStateType>> {
+  if (state.location && state.client.locationSource === 'manual') {
+    return { placeSource: 'manual' };
+  }
+  const chosen = state.conversation.location;
+  if (chosen && chosen.source !== 'gps' && chosen.label) {
+    return {
+      location: chosen.point,
+      assumedPlace: chosen.label,
+      placeSource: 'previous',
+      inherited: ['place'],
+    };
+  }
+  const options = state.location ? await harboursToOffer(state.location).catch(() => []) : [];
+  return {
+    location: null,
+    placeSource: 'none',
+    clarification: {
+      missing: 'location',
+      question: askAboutPlace({ ...read, options }, state.locale),
+      ...(options.length > 0 ? { options } : {}),
+    },
   };
 }
 
@@ -629,6 +915,12 @@ async function resolveLocationNode(state: GraphStateType): Promise<Partial<Graph
   }
 }
 
+/** Where a whole sea is, for a plan's record only: nothing is read for these points. */
+const SEA_CENTRES = {
+  bay_of_bengal: { latitude: 15, longitude: 88 },
+  arabian_sea: { latitude: 15, longitude: 65 },
+} as const;
+
 /**
  * Fixes the execution plan, or the one question to ask instead.
  *
@@ -639,6 +931,27 @@ function planTasksNode(state: GraphStateType): Partial<GraphStateType> {
   const plan = state.plan ?? planWithRules(state.question);
   if (state.clarification) {
     return {};
+  }
+  if (!state.location && plan.seaBasin) {
+    // "Any low pressure in the Arabian Sea?" is about a sea, not a harbour: only
+    // the storm reports and IMD's outlook are read, and no forecast for a point.
+    const seaWide = {
+      ...plan,
+      capabilities: ['CHECK_CYCLONE' as const],
+      agents: ['weather_agent' as const],
+      fishingTrip: undefined,
+    };
+    return {
+      plan: seaWide,
+      tasks: buildExecutionPlan({
+        plan: seaWide,
+        // Only for the plan's own record; the agent reads no point for it.
+        location: SEA_CENTRES[plan.seaBasin],
+        window: windowFor(seaWide),
+        locale: state.locale,
+        zoneId: null,
+      }),
+    };
   }
   if (!state.location) {
     return {
@@ -749,19 +1062,23 @@ async function validateSafetyNode(state: GraphStateType): Promise<Partial<GraphS
     routeCrossings,
   });
 
+  const trip = tripFrom(state.plan ?? planWithRules(state.question), state.findings, {
+    shownZoneId: state.shownZone
+      ? (matchShownZone(state.shownZone, state.findings.pfz ?? [])?.id ?? null)
+      : null,
+    routeWithheld: safety.routeWithheld,
+  });
+
   return {
     safety,
     // `undefined` overwrites the key: a withheld route must not reach the
     // writer, the map or the report.
-    ...(safety.routeWithheld
-      ? {
-          findings: {
-            route: undefined,
-            alternativeRoute: undefined,
-            routeAssessment: undefined,
-          } as AgentFindings,
-        }
-      : {}),
+    findings: {
+      trip,
+      ...(safety.routeWithheld
+        ? { route: undefined, alternativeRoute: undefined, routeAssessment: undefined }
+        : {}),
+    } as AgentFindings,
     taskResults: {
       safety_validation: {
         id: 'safety_validation',
@@ -855,8 +1172,8 @@ export function buildGraph() {
     .addNode('detect_language', detectLanguageNode)
     // Named `plan_query`, not `plan`: LangGraph forbids a node name that
     // collides with a state channel, and `plan` is a channel.
-    .addNode('plan_query', planNode)
-    .addNode('resolve_location', resolveLocationNode)
+    .addNode('plan_query', (state: GraphStateType) => stage('intent', () => planNode(state)))
+    .addNode('resolve_location', locateNode)
     .addNode('plan_tasks', planTasksNode)
     .addNode('weather_agent', agentNode('weather_agent'))
     .addNode('pfz_agent', agentNode('pfz_agent'))

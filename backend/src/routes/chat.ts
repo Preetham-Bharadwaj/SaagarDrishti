@@ -42,14 +42,15 @@ const ListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
+// BCP-47-ish: 'en', 'hi', 'ta-IN'.
+const Locale = z
+  .string()
+  .trim()
+  .regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/, 'locale must look like "en" or "ta-IN"');
+
 const CreateSessionBody = z.object({
   title: z.string().trim().min(1).max(120).optional(),
-  // BCP-47-ish: 'en', 'hi', 'ta-IN'.
-  locale: z
-    .string()
-    .trim()
-    .regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/, 'locale must look like "en" or "ta-IN"')
-    .optional(),
+  locale: Locale.optional(),
 });
 
 const LocationBody = z.object({
@@ -67,6 +68,7 @@ const ClientContextBody = z.object({
     .optional(),
   accuracyM: z.number().min(0).max(10_000_000).optional(),
   harbourName: z.string().trim().min(1).max(120).optional(),
+  ownPlace: z.boolean().optional(),
   mode: z.enum(['shore', 'sea']).optional(),
   timezone: z.string().max(64).refine(isTimezone, 'Unknown time zone').optional(),
   selectedPfzId: z.string().max(200).optional(),
@@ -79,6 +81,7 @@ const ClientContextBody = z.object({
       destinationType: z.enum(['fishing_zone', 'harbour', 'marine_point']),
       destinationId: z.string().max(200).nullable(),
       destination: LocationBody,
+      origin: LocationBody.optional(),
       mode: z.enum(['outbound', 'return']),
       assessedAt: z.iso.datetime(),
       waveM: z.number().min(0).max(40).nullable(),
@@ -97,6 +100,7 @@ const SendMessageBody = z.object({
     .min(1, 'Message cannot be empty')
     .max(MAX_MESSAGE_LENGTH),
   location: LocationBody.optional(),
+  locale: Locale.optional(),
   context: ClientContextBody.optional(),
 });
 
@@ -146,10 +150,19 @@ chatRouter.post(
   '/messages',
   asyncRoute(async (req, res) => {
     const body = parseOrThrow(SendMessageBody, req.body ?? {});
-    const input = { ...body, requester: await requesterOf(req) };
+    // Lets the work stop when the phone has hung up, or asked something else.
+    const gone = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) gone.abort();
+    });
+    const input = { ...body, requester: await requesterOf(req), signal: gone.signal };
 
     if (!req.get('accept')?.includes(STREAM_TYPE)) {
-      res.status(201).json(await chatService.sendMessage(input));
+      try {
+        res.status(201).json(await chatService.sendMessage(input));
+      } catch (error) {
+        if (!gone.signal.aborted) throw error;
+      }
       return;
     }
 
@@ -172,9 +185,12 @@ chatRouter.post(
       const result = await chatService.sendMessage({
         ...input,
         onProgress: (step) => write({ type: 'progress', step }),
+        onReading: (reading) => write({ type: 'reading', reading }),
+        onFound: (found) => write({ type: 'found', found }),
       });
       write({ type: 'result', result });
     } catch (error) {
+      if (gone.signal.aborted) return;
       if (!res.headersSent) {
         throw error;
       }

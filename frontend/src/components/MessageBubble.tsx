@@ -6,12 +6,15 @@ import {
   SUPPORTED_LOCALES,
   type AssistantMetadata,
   type ChatMessage,
+  type TripAssessment,
 } from '@saagardrishti/shared';
 import { useEffect, useState } from 'react';
 
 import { AnswerDetailsView, AnswerSourcesView } from './AnswerDetailsView';
+import { AnswerLinks } from './OfficialLinks';
 import { ExecutionView } from './ExecutionView';
 import { RiskBadge } from './RiskBadge';
+import { dayText } from '@/lib/tripContext';
 import { uiText, type UiKey } from '@/lib/i18n';
 import { downloadReport } from '@/lib/report';
 import { isVoiceOutputSupported, speakText, stopSpeaking } from '@/lib/speech';
@@ -90,11 +93,14 @@ function readMetadata(metadata: Record<string, unknown>): AssistantMetadata | nu
 export function MessageBubble({
   message,
   question = '',
+  trip = null,
   uiLocale = 'en',
 }: {
   message: ChatMessage;
   /** The user's question this answer responds to, for the downloadable report. */
   question?: string;
+  /** The trip as it stands now, for the newest answer; older ones keep their own. */
+  trip?: TripAssessment | null;
   /** The interface language — not the language this answer is written in. */
   uiLocale?: string;
 }) {
@@ -114,7 +120,12 @@ export function MessageBubble({
 
   const language = metadata ? languageBadge(metadata) : null;
 
-  const place = metadata?.assumedLocation?.split(',')[0];
+  // Which harbour and day an answer is for stays with it, so that an old one
+  // cannot be read as being about the place or the day chosen since.
+  const place =
+    metadata?.assumedLocation?.split(',')[0] ?? metadata?.understanding?.place?.label ?? null;
+  const from = (metadata?.trip?.window ?? metadata?.understanding?.timeWindow)?.fromIso;
+  const day = from ? dayText(from, uiLocale) : null;
 
   const panels: Panel[] = [];
   if (metadata) {
@@ -157,13 +168,13 @@ export function MessageBubble({
         </svg>
       </span>
       <div className="min-w-0 flex-1 space-y-1.5">
-        {metadata?.risk || place || language ? (
+        {metadata?.risk || place || day || language ? (
           <div className="flex flex-wrap items-center gap-1.5">
             {metadata?.risk ? <RiskBadge level={metadata.risk.level} locale={uiLocale} /> : null}
-            {place ? (
+            {place || day ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-medium text-ink">
                 <span aria-hidden>📍</span>
-                {place}
+                {[place, day].filter(Boolean).join(' · ')}
               </span>
             ) : null}
             {language ? (
@@ -177,12 +188,17 @@ export function MessageBubble({
         <div className="text-base leading-relaxed text-ink">
           <AnswerText content={message.content} />
         </div>
+        <AnswerLinks
+          bulletin={metadata?.officialBulletin}
+          pages={metadata?.officialPages}
+          locale={uiLocale}
+        />
         {open && metadata ? (
           <div className="rounded-2xl border border-line bg-surface p-3">
             {open === 'details' ? (
-              <AnswerDetailsView metadata={metadata} uiLocale={uiLocale} />
+              <AnswerDetailsView metadata={metadata} trip={trip} uiLocale={uiLocale} />
             ) : open === 'sources' ? (
-              <AnswerSourcesView metadata={metadata} />
+              <AnswerSourcesView metadata={metadata} uiLocale={uiLocale} />
             ) : (
               <ExecutionView metadata={metadata} />
             )}

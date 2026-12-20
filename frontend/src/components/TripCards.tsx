@@ -1,11 +1,20 @@
 'use client';
 
-import type { GeoPoint, RiskLevel } from '@saagardrishti/shared';
+import {
+  durationText,
+  zoneStanding,
+  type GeoPoint,
+  type RiskLevel,
+  type TripAssessment,
+} from '@saagardrishti/shared';
 import { useState } from 'react';
 
+import { SpotLabels } from './SpotLabels';
+import { TripNote } from './TripNote';
 import { uiText, type UiKey } from '@/lib/i18n';
 import { tripHours, type RankedPfz } from '@/lib/pfzRanking';
-import { spotTags, whyText, type SpotTag } from '@/lib/spotText';
+import { whyText } from '@/lib/spotText';
+import { dayText, GAP_TEXT } from '@/lib/tripContext';
 
 const SEA_TEXT: Record<RiskLevel, UiKey> = {
   low: 'seasCalm',
@@ -13,22 +22,6 @@ const SEA_TEXT: Record<RiskLevel, UiKey> = {
   high: 'seasRough',
   severe: 'seasSevere',
   unknown: 'seasUnknown',
-};
-
-/** Tags are told apart by a sign as well as a colour, for sunlight and colour-blind eyes. */
-const TAG_STYLE: Record<SpotTag['tone'], string> = {
-  good: 'bg-ocean text-white',
-  info: 'bg-ocean-soft text-ocean-dark',
-  warn: 'bg-caution-soft text-caution-ink',
-  bad: 'bg-danger-soft text-danger-ink',
-  neutral: 'bg-surface-2 text-muted',
-};
-const TAG_SIGN: Record<SpotTag['tone'], string> = {
-  good: '★ ',
-  info: '',
-  warn: '! ',
-  bad: '⚠ ',
-  neutral: '',
 };
 
 /** Cards shown by default; the rest are one tap away. */
@@ -41,10 +34,14 @@ function formatDate(iso: string, locale: string): string {
     : date.toLocaleDateString(`${locale}-IN`, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-const hoursText = (hours: number) => (hours < 10 ? hours.toFixed(1) : hours.toFixed(0));
-
 interface TripCardsProps {
   zones: RankedPfz[];
+  /** The one judgement of the trip. Without it nothing is "Recommended". */
+  trip?: TripAssessment | null;
+  /** The route has been looked at since the answer was written. */
+  news?: boolean;
+  /** The day the answer is for, when that is not today. */
+  day?: string | null;
   /** The answer's own sea-state reading for the area, when it made one. */
   seaState: RiskLevel | null;
   canRoute: boolean;
@@ -54,6 +51,8 @@ interface TripCardsProps {
   locale?: string;
   /** The boat speed the user set in the route planner, if they did. */
   speedKmh?: number | null;
+  /** The checked way by sea that is drawn, and the zone it goes to. */
+  way?: { zoneId: string; km: number } | null;
 }
 
 /**
@@ -67,6 +66,9 @@ interface TripCardsProps {
  */
 export function TripCards({
   zones,
+  trip: assessed = null,
+  news = false,
+  day = null,
   seaState,
   canRoute,
   selectedPfzId,
@@ -74,6 +76,7 @@ export function TripCards({
   onCompare,
   locale = 'en',
   speedKmh = null,
+  way = null,
 }: TripCardsProps) {
   const t = uiText(locale);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -89,15 +92,25 @@ export function TripCards({
 
   return (
     <section className="space-y-2" aria-label={t('spotsHeading')}>
-      <h3 className="text-sm font-semibold text-ink">{t('spotsHeading')}</h3>
+      <h3 className="text-sm font-semibold text-ink">
+        {t('spotsHeading')}
+        {day ? (
+          <span className="font-normal text-muted">
+            {' '}
+            · {t('answerFor', { d: dayText(day, locale) })}
+          </span>
+        ) : null}
+      </h3>
+      {news ? <TripNote trip={assessed} t={t} /> : null}
       <ul className="space-y-2">
         {visible.map((zone) => {
           const id = zone.advisory.id;
           const expanded = expandedId === id;
           const selected = selectedPfzId === id;
           const { conditions } = zone.advisory;
-          const trip =
-            zone.distanceKm === null ? null : tripHours(zone.distanceKm, speedKmh ?? undefined);
+          const standing = zoneStanding(assessed, id);
+          // Hours only from a checked way by sea: nobody sails a straight line.
+          const trip = way?.zoneId === id ? tripHours(way.km, speedKmh) : null;
 
           return (
             <li
@@ -110,7 +123,9 @@ export function TripCards({
                 <span
                   aria-hidden
                   className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base font-bold ${
-                    zone.recommended ? 'bg-ocean text-white' : 'bg-ocean-soft text-ocean-dark'
+                    standing === 'recommended'
+                      ? 'bg-ocean text-white'
+                      : 'bg-ocean-soft text-ocean-dark'
                   }`}
                 >
                   {zone.rank}
@@ -128,16 +143,8 @@ export function TripCards({
                       <span className="text-sm text-muted">{t('distanceUnknown')}</span>
                     )}
                   </div>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {spotTags(zone).map((tag) => (
-                      <span
-                        key={tag.key}
-                        className={`rounded-full px-2 py-0.5 text-xs font-semibold ${TAG_STYLE[tag.tone]}`}
-                      >
-                        {TAG_SIGN[tag.tone]}
-                        {t(tag.key)}
-                      </span>
-                    ))}
+                  <div className="mt-1">
+                    <SpotLabels zone={zone} standing={standing} t={t} />
                   </div>
                 </div>
               </div>
@@ -156,6 +163,10 @@ export function TripCards({
                 ) : null}
               </div>
               <p className="mt-1 text-sm text-muted">{whyText(zone, t)}</p>
+              {/* Why the decision is what it is, unless it is said above already. */}
+              {!news && assessed?.gaps[0] && standing !== null && standing !== 'recommended' ? (
+                <p className="mt-1 text-sm text-caution-ink">{t(GAP_TEXT[assessed.gaps[0]])}</p>
+              ) : null}
               {/* The authority's own words, so quoted rather than translated. */}
               {conditions?.officialWarning ? (
                 <p className="mt-1 text-sm font-medium text-danger-ink">
@@ -169,8 +180,8 @@ export function TripCards({
                     <div>
                       <dd className="font-medium">
                         {t('spotTrip', {
-                          h: hoursText(trip.outHours),
-                          r: hoursText(trip.roundTripHours),
+                          h: durationText(trip.outHours, locale),
+                          r: durationText(trip.roundTripHours, locale),
                           s: trip.speedKmh,
                         })}
                       </dd>
@@ -276,7 +287,7 @@ export function TripCards({
                 <tr key={zone.advisory.id} className="border-t border-line">
                   <td className="px-3 py-2 font-semibold">
                     {zone.rank}
-                    {zone.recommended ? ' ★' : ''}
+                    {zoneStanding(assessed, zone.advisory.id) === 'recommended' ? ' ★' : ''}
                     {zone.usable ? '' : ` (${t('pfzOldBadge')})`}
                   </td>
                   <td className="px-3 py-2">{zone.distanceKm?.toFixed(0) ?? '—'}</td>

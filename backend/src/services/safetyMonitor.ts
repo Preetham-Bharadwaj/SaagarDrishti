@@ -3,6 +3,7 @@ import {
   type AlertFeedReport,
   type CycloneTrack,
   type GeoPoint,
+  type HighSeasReading,
   type MarineBulletin,
   type MonitoringEvidence,
   type SafetyAlert,
@@ -22,6 +23,7 @@ import {
   type StoredAlert,
 } from './alertLifecycle';
 import { alertFeedStatus, findAlertsNear } from './alertService';
+import { coastalBulletinCovers, highSeasAt } from './bulletinStanding';
 import { findReportsNear } from './communityService';
 import { findNearestFeature } from './geoService';
 import {
@@ -36,6 +38,7 @@ import { env } from '../config/env';
 import {
   fetchCoastalBulletins,
   fetchCyclonesWithFallback,
+  fetchHighSeasForecast,
   fetchMarineForecast,
   fetchPortWarnings,
   fetchSeaAreaBulletins,
@@ -256,10 +259,15 @@ async function readForecast(
   };
 }
 
-export async function readBulletins(): Promise<{
+export interface BulletinsRead {
+  /** Null when no feed answered. */
   bulletins: MarineBulletin[] | null;
+  /** All three feeds were read just now: a warning missing from them has ended. */
+  current: boolean;
   source: SafetySourceStatus;
-}> {
+}
+
+export async function readBulletins(): Promise<BulletinsRead> {
   const outcomes = await Promise.all([
     attempt('IMD sea bulletin', sharedRead('sea', fetchSeaAreaBulletins)),
     attempt('IMD coastal bulletin', sharedRead('coastal', fetchCoastalBulletins)),
@@ -268,8 +276,34 @@ export async function readBulletins(): Promise<{
   const read = outcomes.flatMap((outcome) => (outcome?.ok ? [outcome] : []));
   return {
     bulletins: read.length > 0 ? read.flatMap((outcome) => outcome.value) : null,
+    current:
+      read.length === outcomes.length && read.every(({ source }) => source.status === 'live'),
     source: fromRef('official_warnings', 'imd-marine-bulletin', read[0]?.source),
   };
+}
+
+/** The bulletins as a source, for one coast: read, but not for here, is only part. */
+export const bulletinSource = (
+  { bulletins, source }: BulletinsRead,
+  coast: string | null,
+  at: Date,
+): SafetySourceStatus =>
+  source.status === 'checked' && !coastalBulletinCovers(bulletins ?? [], coast, at)
+    ? { ...source, status: 'partial' }
+    : source;
+
+/** IMD's open-sea forecast for a point. Never counted as an official check. */
+export async function readHighSeas(
+  position: GeoPoint,
+  now: Date,
+): Promise<{ read: boolean; here: HighSeasReading | null }> {
+  const bulletin = valueOf(
+    await attempt(
+      'high-seas forecast',
+      sharedRead('high seas', () => fetchHighSeasForecast()),
+    ),
+  );
+  return { read: bulletin !== null, here: bulletin && highSeasAt(bulletin, position, now) };
 }
 
 export async function readCyclones(position: GeoPoint): Promise<{
@@ -320,33 +354,48 @@ async function gather(
   const { position } = request;
   const hours = request.forecastHours ?? (request.mode === 'sea' ? 12 : 24);
 
-  const [alerts, feed, bulletins, cyclones, here, destination, coast, survey, reports, crossings] =
-    await Promise.all([
-      attempt('official alerts', findAlertsNear(position, ALERT_RADIUS_KM, { limit: 20 })),
-      attempt('alert feed status', alertFeedStatus()),
-      readBulletins(),
-      readCyclones(position),
-      readForecast(position, now, hours),
-      request.destination ? readForecast(request.destination, now, hours) : null,
-      attempt('nearest harbour', findNearestFeature(position)),
-      status === 'unusable' ? null : attempt('boundaries', surveyZones(position)),
-      attempt(
-        'community reports',
-        findReportsNear(position, SAFETY_RULES.communityRadiusKm, {
-          limit: 50,
-          viewerId,
-          sinceHours: REPORT_WINDOW_HOURS,
-        }),
-      ),
-      request.route ? attempt('route check', restrictedAreasCrossed(request.route)) : [],
-    ]);
+  const [
+    alerts,
+    feed,
+    bulletins,
+    cyclones,
+    here,
+    destination,
+    nearest,
+    survey,
+    reports,
+    crossings,
+    highSeas,
+  ] = await Promise.all([
+    attempt('official alerts', findAlertsNear(position, ALERT_RADIUS_KM, { limit: 20 })),
+    attempt('alert feed status', alertFeedStatus()),
+    readBulletins(),
+    readCyclones(position),
+    readForecast(position, now, hours),
+    request.destination ? readForecast(request.destination, now, hours) : null,
+    attempt('nearest harbour', findNearestFeature(position)),
+    status === 'unusable' ? null : attempt('boundaries', surveyZones(position)),
+    attempt(
+      'community reports',
+      findReportsNear(position, SAFETY_RULES.communityRadiusKm, {
+        limit: 50,
+        viewerId,
+        sinceHours: REPORT_WINDOW_HOURS,
+      }),
+    ),
+    request.route ? attempt('route check', restrictedAreasCrossed(request.route)) : [],
+    readHighSeas(position, now),
+  ]);
 
+  const coast = nearest?.properties.state ?? null;
   const feedChecked = alerts !== null && feed?.status === 'checked';
   return {
     alerts,
     alertsCurrent: feedChecked,
     bulletins: bulletins.bulletins,
-    coast: coast?.properties.state ?? null,
+    bulletinsCurrent: bulletins.current && highSeas.read,
+    highSeas: highSeas.here,
+    coast,
     cyclones: cyclones.tracks,
     here: here.place,
     destination: request.destination ? (destination?.place ?? null) : 'not_asked',
@@ -358,7 +407,7 @@ async function gather(
     sources: [
       // Warnings that could not be looked up were not checked, whatever the feed says.
       feedSource(alerts === null ? null : feed),
-      bulletins.source,
+      bulletinSource(bulletins, coast, now),
       cyclones.source,
       ...here.sources,
       sourceStatus('saagardrishti-db', 'boundaries', {
@@ -390,10 +439,10 @@ function judgeGaps(
     gap('position_stale', true);
     return { limitations, missing };
   }
-  const bulletins = gathered.bulletins !== null;
-  const feedPartial = gathered.sources.some(
-    (source) => source.role === 'official_warnings' && source.status === 'partial',
-  );
+  const statusOf = (id: SourceId) => gathered.sources.find((source) => source.id === id)?.status;
+  // Read, in force and for this coast. A bulletin about another one checks nothing here.
+  const bulletins = statusOf('imd-marine-bulletin') === 'checked';
+  const feedPartial = statusOf('ndma-sachet') === 'partial';
   if (feedPartial) {
     // Something in the feed is a warning nobody here could read.
     gap('warnings_partial', true);

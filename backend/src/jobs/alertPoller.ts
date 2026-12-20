@@ -1,4 +1,10 @@
-import { cachePrune, fetchPfzAdvisories } from '../datasources';
+import {
+  cachePrune,
+  fetchGdacsCyclones,
+  fetchHighSeasForecast,
+  fetchMoreStorms,
+  fetchPfzAdvisories,
+} from '../datasources';
 import { env } from '../config/env';
 import { refreshAlerts } from '../services/alertService';
 import { purgeExpiredMonitors } from '../services/safetyMonitor';
@@ -26,13 +32,21 @@ async function tick(): Promise<void> {
   running = true;
 
   try {
+    // Costs a request only when the three-hour copy has run out. It means an
+    // answer rarely has to wait for INCOIS, and has a recent copy when it fails.
+    // Beside the alerts, not after them: storing those takes over a minute on a
+    // hosted database, and the first question after a start came before it.
+    const zones = fetchPfzAdvisories(null, { background: true });
+    const storms = fetchGdacsCyclones(null, { background: true });
+    const openSea = fetchHighSeasForecast({ background: true });
+    // IMD's outlook and storm bulletin, JTWC and NASA: kept warm, so that a
+    // cyclone question finds them read instead of waiting for four servers.
+    const moreStorms = fetchMoreStorms(null, { background: true });
     const result = await refreshAlerts();
     const log = result.status === 'failed' ? logger.warn.bind(logger) : logger.info.bind(logger);
     log({ fetched: result.fetched, stored: result.stored, status: result.status }, result.message);
 
-    // Costs a request only when the three-hour copy has run out. It means an
-    // answer rarely has to wait for INCOIS, and has a recent copy when it fails.
-    await fetchPfzAdvisories(null, { background: true });
+    await Promise.all([zones, storms, openSea, moreStorms]);
 
     await purgeExpiredMonitors();
     await purgeExpiredCredentials();

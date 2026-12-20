@@ -35,6 +35,9 @@ import {
   type RedesignKey,
 } from './i18nRedesign';
 import { AUTH_EN, AUTH_KEYS, AUTH_TRANSLATIONS, type AuthKey } from './i18nAuth';
+import { MAP_EN, MAP_KEYS, MAP_TRANSLATIONS, type MapKey } from './i18nMap';
+import { TRIP_EN, TRIP_KEYS, TRIP_TRANSLATIONS, type TripKey } from './i18nTrip';
+import { PLACE_EN, PLACE_KEYS, PLACE_TRANSLATIONS, type PlaceKey } from './i18nPlace';
 import { ROUTING_EN, ROUTING_KEYS, ROUTING_TRANSLATIONS, type RoutingKey } from './i18nRouting';
 import { SAFETY_EN, SAFETY_KEYS, SAFETY_TRANSLATIONS, type SafetyKey } from './i18nSafety';
 
@@ -134,6 +137,9 @@ export const UI_KEYS = [
   ...SAFETY_KEYS,
   ...ROUTING_KEYS,
   ...AUTH_KEYS,
+  ...MAP_KEYS,
+  ...TRIP_KEYS,
+  ...PLACE_KEYS,
 ] as const;
 
 export type UiKey = (typeof UI_KEYS)[number];
@@ -146,6 +152,9 @@ const EN: Record<UiKey, string> = {
   ...SAFETY_EN,
   ...ROUTING_EN,
   ...AUTH_EN,
+  ...MAP_EN,
+  ...TRIP_EN,
+  ...PLACE_EN,
   tagline: 'Agentic marine intelligence for the Indian coastline',
   ask: 'Ask SaagarDrishti',
   useMyLocation: 'Use my location',
@@ -209,10 +218,10 @@ const EN: Record<UiKey, string> = {
   seasSevere: 'Severe',
   seasUnknown: 'Unknown',
   metricDistance: 'Distance',
-  metricEta: 'ETA',
+  metricEta: 'Time',
   metricMaxWave: 'Max wave',
   routeAvoids: 'Avoids',
-  routeNextZone: 'Spread out → next zone',
+  routeNextZone: 'Compare another fishing spot',
   routeShareLocation:
     'Share your location to rank zones by how easily you can reach them and to plan a route.',
   routeNoZones:
@@ -314,7 +323,7 @@ const TRANSLATIONS: Readonly<Record<string, Partial<Record<UiKey, string>>>> = {
     metricEta: 'समय',
     metricMaxWave: 'अधिकतम लहर',
     routeAvoids: 'बचाया गया',
-    routeNextZone: 'फैलाएँ → अगला क्षेत्र',
+    routeNextZone: 'मछली की दूसरी जगह से तुलना करें',
     routeShareLocation:
       'अपना स्थान साझा करें, जिससे क्षेत्रों को सुरक्षित पहुँच के अनुसार क्रम दिया जा सके और रास्ता बनाया जा सके।',
     routeNoZones:
@@ -408,7 +417,7 @@ const TRANSLATIONS: Readonly<Record<string, Partial<Record<UiKey, string>>>> = {
     metricEta: 'वेळ',
     metricMaxWave: 'जास्तीत जास्त लाट',
     routeAvoids: 'टाळले',
-    routeNextZone: 'पसरा → पुढील क्षेत्र',
+    routeNextZone: 'मासेमारीच्या दुसऱ्या जागेशी तुलना करा',
     routeShareLocation:
       'तुमचे ठिकाण शेअर करा, म्हणजे क्षेत्रे सुरक्षित पोहोचीनुसार क्रमाने दाखवता येतील आणि मार्ग आखता येईल.',
     routeNoZones:
@@ -502,7 +511,7 @@ const TRANSLATIONS: Readonly<Record<string, Partial<Record<UiKey, string>>>> = {
     metricEta: 'সময়',
     metricMaxWave: 'সর্বোচ্চ ঢেউ',
     routeAvoids: 'এড়ানো হয়েছে',
-    routeNextZone: 'ছড়িয়ে পড়ুন → পরের এলাকা',
+    routeNextZone: 'মাছ ধরার আরেকটি জায়গা তুলনা করুন',
     routeShareLocation:
       'আপনার অবস্থান জানান, যাতে এলাকাগুলি নিরাপদে পৌঁছানোর ক্রমে সাজানো যায় এবং পথ তৈরি করা যায়।',
     routeNoZones:
@@ -596,7 +605,7 @@ const TRANSLATIONS: Readonly<Record<string, Partial<Record<UiKey, string>>>> = {
     metricEta: 'நேரம்',
     metricMaxWave: 'அதிக அலை',
     routeAvoids: 'தவிர்க்கப்பட்டது',
-    routeNextZone: 'பரவுங்கள் → அடுத்த மண்டலம்',
+    routeNextZone: 'மற்றொரு மீன்பிடி இடத்தை ஒப்பிடுங்கள்',
     routeShareLocation:
       'உங்கள் இடத்தைப் பகிருங்கள் — மண்டலங்களை பாதுகாப்பாக அடையும் வரிசையில் காட்டவும், பாதை அமைக்கவும் உதவும்.',
     routeNoZones:
@@ -690,7 +699,7 @@ const TRANSLATIONS: Readonly<Record<string, Partial<Record<UiKey, string>>>> = {
     metricEta: 'సమయం',
     metricMaxWave: 'గరిష్ఠ అల',
     routeAvoids: 'తప్పించినవి',
-    routeNextZone: 'విస్తరించండి → తదుపరి జోన్',
+    routeNextZone: 'మరో చేపల చోటుతో పోల్చండి',
     routeShareLocation:
       'మీ స్థానాన్ని పంచుకోండి — జోన్‌లను సురక్షితంగా చేరే క్రమంలో చూపడానికి, మార్గం సిద్ధం చేయడానికి ఉపయోగపడుతుంది.',
     routeNoZones:
@@ -784,7 +793,7 @@ const TRANSLATIONS: Readonly<Record<string, Partial<Record<UiKey, string>>>> = {
     metricEta: 'സമയം',
     metricMaxWave: 'പരമാവധി തിര',
     routeAvoids: 'ഒഴിവാക്കിയത്',
-    routeNextZone: 'വ്യാപിക്കുക → അടുത്ത മേഖല',
+    routeNextZone: 'മറ്റൊരു മീൻപിടിത്ത സ്ഥലം താരതമ്യം ചെയ്യുക',
     routeShareLocation:
       'നിങ്ങളുടെ സ്ഥലം പങ്കിടുക — മേഖലകൾ സുരക്ഷിതമായി എത്താവുന്ന ക്രമത്തിൽ കാണിക്കാനും വഴി തയ്യാറാക്കാനും സഹായിക്കും.',
     routeNoZones:
@@ -878,7 +887,7 @@ const TRANSLATIONS: Readonly<Record<string, Partial<Record<UiKey, string>>>> = {
     metricEta: 'ಸಮಯ',
     metricMaxWave: 'ಗರಿಷ್ಠ ಅಲೆ',
     routeAvoids: 'ತಪ್ಪಿಸಿದವು',
-    routeNextZone: 'ಹರಡಿ → ಮುಂದಿನ ವಲಯ',
+    routeNextZone: 'ಇನ್ನೊಂದು ಮೀನುಗಾರಿಕೆ ಸ್ಥಳವನ್ನು ಹೋಲಿಸಿ',
     routeShareLocation:
       'ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಹಂಚಿಕೊಳ್ಳಿ — ವಲಯಗಳನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ತಲುಪುವ ಕ್ರಮದಲ್ಲಿ ತೋರಿಸಲು ಮತ್ತು ಮಾರ್ಗ ರೂಪಿಸಲು ಸಹಾಯವಾಗುತ್ತದೆ.',
     routeNoZones: 'ಇಲ್ಲಿ ಈಗ INCOIS ಮೀನುಗಾರಿಕೆ ವಲಯ ಸಲಹೆ ಲಭ್ಯವಿಲ್ಲ. ಸಹಾಯಕರನ್ನು ಕೇಳಿ, ಅಥವಾ ಮುಂದಿನ ಸಲಹೆಯ ನಂತರ ನೋಡಿ.',
@@ -971,7 +980,7 @@ const TRANSLATIONS: Readonly<Record<string, Partial<Record<UiKey, string>>>> = {
     metricEta: 'સમય',
     metricMaxWave: 'મહત્તમ મોજું',
     routeAvoids: 'ટાળ્યું',
-    routeNextZone: 'ફેલાવો → આગળનો વિસ્તાર',
+    routeNextZone: 'માછીમારીની બીજી જગ્યા સરખાવો',
     routeShareLocation:
       'તમારું સ્થળ શેર કરો — વિસ્તારોને સુરક્ષિત પહોંચ પ્રમાણે ક્રમમાં બતાવવા અને માર્ગ બનાવવા મદદ થશે.',
     routeNoZones:
@@ -1065,7 +1074,7 @@ const TRANSLATIONS: Readonly<Record<string, Partial<Record<UiKey, string>>>> = {
     metricEta: 'ସମୟ',
     metricMaxWave: 'ସର୍ବାଧିକ ଲହଡ଼ି',
     routeAvoids: 'ଏଡ଼ାଯାଇଛି',
-    routeNextZone: 'ବିସ୍ତାର କର → ପରବର୍ତ୍ତୀ ଅଞ୍ଚଳ',
+    routeNextZone: 'ମାଛ ଧରିବାର ଅନ୍ୟ ଏକ ସ୍ଥାନ ତୁଳନା କରନ୍ତୁ',
     routeShareLocation:
       'ଆପଣଙ୍କ ସ୍ଥାନ ସେୟାର କରନ୍ତୁ — ଅଞ୍ଚଳଗୁଡ଼ିକୁ ସୁରକ୍ଷିତ ଭାବେ ପହଞ୍ଚିବା କ୍ରମରେ ଦେଖାଇବାକୁ ଓ ବାଟ ତିଆରି କରିବାକୁ ସାହାଯ୍ୟ କରିବ।',
     routeNoZones:
@@ -1116,6 +1125,9 @@ export function uiText(locale: string): Translate {
       SAFETY_TRANSLATIONS[locale]?.[key as SafetyKey] ??
       ROUTING_TRANSLATIONS[locale]?.[key as RoutingKey] ??
       AUTH_TRANSLATIONS[locale]?.[key as AuthKey] ??
+      MAP_TRANSLATIONS[locale]?.[key as MapKey] ??
+      TRIP_TRANSLATIONS[locale]?.[key as TripKey] ??
+      PLACE_TRANSLATIONS[locale]?.[key as PlaceKey] ??
       EN[key];
     if (!values) {
       return text;

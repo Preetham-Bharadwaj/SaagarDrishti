@@ -1,4 +1,10 @@
-import type { SourceRef, SourceStatus } from '@saagardrishti/shared';
+import {
+  GENERAL_BULLETIN_LINK,
+  OFFICIAL_PAGES,
+  type SourceReason,
+  type SourceRef,
+  type SourceStatus,
+} from '@saagardrishti/shared';
 
 /** Every external provider the platform may quote, declared in one place. */
 export const SOURCE_DEFINITIONS = {
@@ -12,15 +18,39 @@ export const SOURCE_DEFINITIONS = {
   },
   'imd-cyclone': {
     name: 'IMD Cyclone Warning',
-    url: 'https://mausam.imd.gov.in/',
+    url: 'https://rsmcnewdelhi.imd.gov.in/',
   },
   'imd-marine-bulletin': {
     name: 'IMD Sea Area & Coastal Bulletin',
-    url: 'https://mausam.imd.gov.in/',
+    url: GENERAL_BULLETIN_LINK.url,
   },
   'imd-port-warning': {
     name: 'IMD Port Warning',
-    url: 'https://mausam.imd.gov.in/',
+    url: OFFICIAL_PAGES.portWarnings,
+  },
+  // Open sea only. Never the coastal bulletin: see `highSeas.ts`.
+  'imd-high-seas': {
+    name: 'IMD High-Seas Forecast (open sea), via the US National Weather Service',
+    url: 'https://wwmiws.wmo.int/index.php/metareas/bulletinset/8N/html',
+  },
+  // An outlook, not a warning: never the coastal bulletin. See `imdOutlook.ts`.
+  'imd-outlook': {
+    name: 'IMD Tropical Weather Outlook (North Indian Ocean), via the US National Weather Service',
+    url: 'https://rsmcnewdelhi.imd.gov.in/',
+  },
+  // Only while it is in force; the file on the server is often an old one.
+  'imd-storm-bulletin': {
+    name: 'IMD special storm bulletin for ships (METAREA VIII), via the US National Weather Service',
+    url: 'https://rsmcnewdelhi.imd.gov.in/',
+  },
+  // Supplementary: a US military centre, not an Indian authority.
+  'jtwc-warning': {
+    name: 'Joint Typhoon Warning Center (US) cyclone warnings, via the US National Weather Service',
+    url: 'https://www.metoc.navy.mil/jtwc/jtwc.html',
+  },
+  'nasa-eonet': {
+    name: 'NASA EONET natural events (severe storms), for general information',
+    url: 'https://eonet.gsfc.nasa.gov/docs/v3',
   },
   'gdacs-cyclone': {
     name: 'GDACS Tropical Cyclone Alerts (UN/EU)',
@@ -68,6 +98,7 @@ export interface BuildSourceRefInput {
   status: SourceStatus;
   retrievedAt?: Date | string | null;
   note?: string;
+  reason?: SourceReason;
 }
 
 export function buildSourceRef(input: BuildSourceRefInput): SourceRef {
@@ -91,6 +122,7 @@ export function buildSourceRef(input: BuildSourceRefInput): SourceRef {
       ? Math.max(0, Math.round((Date.now() - retrieved.getTime()) / 1000))
       : null,
     ...(input.note === undefined ? {} : { note: input.note }),
+    ...(input.reason === undefined ? {} : { reason: input.reason }),
   };
 }
 

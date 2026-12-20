@@ -147,60 +147,38 @@ body {
 }
 
 /*
- * The map is light, deliberately, while the rest of the app is dark.
+ * The map.
  *
- * Standard OpenStreetMap is a general-purpose map: strong greens for landuse,
- * yellow and white road fills, dense labels. All of that competes with the
- * only thing on this map that matters — the fishing zones, the route, the
- * warnings. Washing the tiles out turns OSM into a quiet basemap in the
- * manner of Positron or Google's "light" style, with no second tile provider
- * and no API key: brightness up and contrast down so the labels and road
- * fills recede, saturation only slightly down.
+ * Every rule that must beat Leaflet's is scoped under `.marine-canvas`:
+ * `leaflet.css` is imported from `MarineMap.tsx`, so Next.js puts it AFTER this
+ * file and it wins every tie.
  *
- * Only slightly, and this is the whole balance of the thing. A filter cannot
- * pick out water, so saturation is shared between the land's greens and the
- * sea's blue. Taken far enough to quiet the landuse (0.4 or so) the Arabian
- * Sea goes the same grey as Karnataka, and on a map for fishermen the one
- * line that must never be ambiguous is the coast. So the land keeps a little
- * colour and the sea stays legibly blue.
- *
- * Applied to the base tile pane only. The chlorophyll raster lives in its own
- * pane above this one, so a satellite product's real ocean-colour palette is
- * never washed out — the honesty rule applies to colour too.
+ * `tiles-marine` is EOX Terrain Light: white land and a slate sea with the sea
+ * bed in relief. The filter drops the tiles' own colours, which are blocky
+ * once strengthened, and lays one blue over the relief; the land is bright
+ * enough to stay white. `tiles-standard`
+ * is OpenStreetMap quietened a little; below about 0.6 saturation its sea
+ * would go the same grey as its land, and on a fisherman's map the coast is
+ * the one line that must never be in doubt. Filters touch the base tiles only:
+ * a satellite product keeps its own colours.
  */
-.map-light-tiles .leaflet-tile-pane {
+.marine-canvas .tiles-marine {
+  filter: grayscale(1) sepia(1) hue-rotate(170deg) saturate(1.5) contrast(0.6) brightness(1.4);
+}
+.marine-canvas .tiles-standard {
   filter: saturate(0.85) brightness(1.07) contrast(0.88);
 }
+/* The sea under tiles still on their way, instead of Leaflet's grey. */
+.marine-canvas.leaflet-container {
+  background-color: #b4d9ea;
+}
 
-.leaflet-container {
+.marine-canvas.leaflet-container {
   font-family: var(--font-sans);
 }
 
-/*
- * The sea colour behind the tiles. Shown in the gaps while tiles load and
- * beyond the edge of the data, so it has to be the same family as OSM's own
- * water rather than Leaflet's default #ddd, which flashed grey on every pan.
- *
- * Doubled up on the container's own class deliberately. `leaflet.css` is
- * imported from `MarineMap.tsx`, so Next.js injects it AFTER this file and a
- * plain `.leaflet-container` rule loses the tie on source order — which is
- * exactly what happened: the background read back as #ddd until this selector
- * out-ranked it.
- */
-.map-light-tiles.leaflet-container {
-  background-color: #cfe4ef;
-}
-
-/*
- * Popups, controls and labels are the map's own furniture, so they follow the
- * map's light theme rather than the dark shell around it — white cards with a
- * soft shadow, the way every map app on a phone draws them.
- *
- * Scoped under the map's class for the source-order reason above: Leaflet's
- * own stylesheet lands later and would otherwise win every tie.
- */
-.map-light-tiles .leaflet-popup-content-wrapper,
-.map-light-tiles .leaflet-popup-tip {
+.marine-canvas .leaflet-popup-content-wrapper,
+.marine-canvas .leaflet-popup-tip {
   background-color: #ffffff;
   color: #0f172a;
   border-radius: 0.6rem;
@@ -209,7 +187,7 @@ body {
     0 8px 24px rgb(15 23 42 / 0.16);
 }
 
-.map-light-tiles .leaflet-popup-content {
+.marine-canvas .leaflet-popup-content {
   margin: 0.75rem 0.9rem;
   line-height: 1.4;
 }
@@ -219,7 +197,7 @@ body {
 }
 
 /* Tooltips carry the sampled numbers (SST, wave height) — small, legible, light. */
-.map-light-tiles .leaflet-tooltip {
+.marine-canvas .leaflet-tooltip {
   background-color: #ffffff;
   color: #0f172a;
   border: 1px solid rgb(15 23 42 / 0.1);
@@ -227,7 +205,7 @@ body {
   box-shadow: 0 4px 12px rgb(15 23 42 / 0.14);
   font-weight: 500;
 }
-.map-light-tiles .leaflet-tooltip-top::before {
+.marine-canvas .leaflet-tooltip-top::before {
   border-top-color: #ffffff;
 }
 
@@ -239,45 +217,6 @@ body {
 
 .leaflet-control-attribution a {
   color: #0369a1 !important;
-}
-
-.leaflet-bar {
-  border: none !important;
-  box-shadow:
-    0 1px 2px rgb(15 23 42 / 0.1),
-    0 4px 12px rgb(15 23 42 / 0.15) !important;
-}
-
-.leaflet-bar a {
-  background-color: #ffffff !important;
-  color: #334155 !important;
-  border-color: rgb(15 23 42 / 0.08) !important;
-}
-
-.leaflet-bar a:hover {
-  background-color: #f1f5f9 !important;
-  color: #0f172a !important;
-}
-
-/*
- * The zoom buttons move to the top right.
- *
- * Leaflet puts them top-left, which is exactly where the zone shortlist
- * opens; it covered them whenever a question returned fishing zones. Moving
- * the corner itself, rather than mounting react-leaflet's `<ZoomControl>` at
- * another position, keeps the control out of React's hands — under Strict
- * Mode's double-mount that component adds itself to a map that is mid-teardown
- * and throws. Nothing else of Leaflet's lives in this corner; the attribution
- * sits bottom-right.
- */
-.map-light-tiles .leaflet-top.leaflet-left {
-  right: 0;
-  left: auto;
-}
-
-.map-light-tiles .leaflet-top.leaflet-left .leaflet-control {
-  margin-right: 10px;
-  margin-left: 0;
 }
 
 /* Thin scrollbars in the shell's own border colour. */
@@ -303,99 +242,367 @@ body {
   display: none;
 }
 
-/*
- * PFZ zone chips drawn on the map as Leaflet divIcons. The marker origin sits on
- * the zone's representative point; the pill is centred on it via translate so it
- * reads like the map-app labels in the design mockup.
- */
-.pfz-chip {
+/* A phone with the conversation at full height: of the map only a strip is
+   left, and the edges of its cards and buttons there would look broken. */
+@media (max-width: 1023px) {
+  .map-section--strip .map-frame > :not(.marine-map),
+  .map-section--strip .map-controls,
+  .map-section--strip .leaflet-control-container {
+    visibility: hidden;
+  }
+}
+
+/* --- Marks on the map. Each is centred on its place by `.map-sign`. ------- */
+.map-sign > div > div {
+  position: absolute;
   transform: translate(-50%, -50%);
-  display: inline-flex;
+}
+
+/* A finger-sized target (40 px) around a small mark. */
+.zone-mark::before,
+.zone-group::before,
+.harbour-mark::before,
+.harbour-dot::before,
+.alert-mark::before {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+}
+
+.zone-mark,
+.zone-group {
+  display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 9999px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.zone-mark {
+  width: 28px;
+  height: 28px;
+  color: #0b5f57;
+  background: #ffffff;
+  border: 2.5px solid #0b7f74;
+  box-shadow: 0 2px 6px rgb(15 45 60 / 0.35);
+}
+.zone-mark i {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #ffffff;
+  color: #0b5f57;
+  font:
+    700 11px/16px system-ui,
+    sans-serif;
+  text-align: center;
+  box-shadow: 0 1px 3px rgb(15 45 60 / 0.35);
+}
+.zone-mark--pick {
+  color: #ffffff;
+  background: #0b7f74;
+  border-color: #ffffff;
+}
+.zone-mark--avoid {
+  border-color: #be123c;
+  color: #be123c;
+}
+.zone-mark--avoid i {
+  color: #be123c;
+}
+.zone-mark--selected {
+  width: 38px;
+  height: 38px;
+  font-size: 16px;
+  color: #ffffff;
+  background: #005f56;
+  border: 3px solid #ffffff;
+  box-shadow:
+    0 0 0 4px rgb(0 95 86 / 0.35),
+    0 4px 12px rgb(15 45 60 / 0.45);
+}
+.zone-mark--selected.zone-mark--avoid {
+  background: #be123c;
+}
+.zone-mark--dim {
+  opacity: 0.6;
+}
+/* A group is a pill with a fish and a count, never to be read as "zone 12". */
+.zone-group {
+  gap: 4px;
+  height: 32px;
+  padding: 0 10px;
+  color: #ffffff;
+  background: #0b7f74;
+  border: 2.5px solid #ffffff;
+  box-shadow:
+    0 0 0 3px rgb(11 127 116 / 0.25),
+    0 2px 8px rgb(15 45 60 / 0.35);
+}
+
+.harbour-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  color: #123e50;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgb(15 45 60 / 0.4);
+  cursor: pointer;
+}
+.harbour-mark--chosen {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: #ffffff;
+  background: #123e50;
+  border: 2.5px solid #ffffff;
+}
+.harbour-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #123e50;
+  border: 1.5px solid #ffffff;
+}
+
+/* Names and figures: ink with a white edge, so no box hides the map. */
+.map-word {
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #123e50;
+  text-shadow:
+    0 0 2px #fff,
+    0 0 2px #fff,
+    0 0 3px #fff,
+    0 0 4px #fff;
+}
+.map-word--strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+.map-sign > div > .map-word--right {
+  left: 15px;
+  transform: translate(0, -50%);
+}
+.map-sign > div > .map-word--left {
+  right: 15px;
+  transform: translate(0, -50%);
+}
+.map-sign > div > .map-word--below {
+  top: 17px;
+  transform: translate(-50%, 0);
+}
+.map-word--strong.map-word--right {
+  left: 19px;
+}
+.map-word--strong.map-word--left {
+  right: 19px;
+}
+.map-word--strong.map-word--below {
+  top: 24px;
+}
+
+.alert-mark {
+  filter: drop-shadow(0 2px 3px rgb(15 45 60 / 0.4));
+  cursor: pointer;
+}
+.alert-mark b {
+  position: absolute;
+  top: -7px;
+  right: -9px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9999px;
+  background: currentColor;
+  border: 2px solid #ffffff;
+  font-size: 11px;
+  line-height: 14px;
+  text-align: center;
+  -webkit-text-fill-color: #ffffff;
+}
+
+.route-label {
+  white-space: nowrap;
   padding: 6px 11px;
   border-radius: 9999px;
   font-size: 13px;
   font-weight: 700;
   line-height: 1;
-  white-space: nowrap;
+  color: #ffffff;
+  background: #1d4ed8;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgb(15 45 60 / 0.35);
   cursor: pointer;
-  color: #123e50;
-  background: rgb(255 255 255 / 0.97);
-  border: 1.5px solid rgb(18 62 80 / 0.16);
-  box-shadow:
-    0 1px 2px rgb(15 23 42 / 0.1),
-    0 6px 16px rgb(15 23 42 / 0.18);
-  transition:
-    border-color 0.15s ease,
-    transform 0.15s ease;
 }
-.pfz-chip:hover {
-  transform: translate(-50%, -50%) scale(1.05);
+.route-label--doubtful {
+  color: #5c3700;
+  background: #fdf3e2;
+  border-color: #e5a33d;
 }
-.pfz-chip__sign {
+.route-arrow {
+  display: flex;
+}
+.map-sign > div > .route-pin {
+  transform: translate(-50%, -100%);
+  filter: drop-shadow(0 2px 3px rgb(15 45 60 / 0.4));
+}
+
+.sea-value {
+  white-space: nowrap;
+  padding: 3px 7px;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.92);
   font-size: 12px;
+  font-weight: 700;
   line-height: 1;
 }
-.pfz-chip__meta {
-  font-weight: 500;
-  color: #64748b;
-}
-/*
- * The three states keep the app's own accent hues but in the darker step of
- * each, because the brand lime and teal are pitched for a navy background and
- * all but vanish against pale land.
- */
-.pfz-chip--recommended {
-  border-color: #087f98;
-  box-shadow:
-    0 0 0 3px rgb(8 127 152 / 0.18),
-    0 6px 16px rgb(15 23 42 / 0.2);
-}
-.pfz-chip--selected {
+/* On a dark picture the names turn light. */
+[data-view='satellite'] .map-word {
   color: #ffffff;
-  background: #087f98;
-  border-color: #066a7f;
-  box-shadow:
-    0 0 0 3px rgb(8 127 152 / 0.3),
-    0 6px 16px rgb(15 23 42 / 0.2);
-}
-.pfz-chip--avoid {
-  border-color: #e11d48;
-  box-shadow:
-    0 0 0 3px rgb(225 29 72 / 0.2),
-    0 6px 16px rgb(15 23 42 / 0.2);
+  text-shadow:
+    0 0 2px #0b2430,
+    0 0 3px #0b2430,
+    0 0 5px #0b2430;
 }
 
-/*
- * Touch-sized map controls. 44px is the smallest target a wet thumb on a
- * moving boat hits reliably; Leaflet's default 30px buttons were too small.
- * The recenter button sits under the zoom bar and matches it.
- */
-.leaflet-touch .leaflet-bar a,
-.leaflet-bar a {
-  width: 44px !important;
-  height: 44px !important;
-  line-height: 44px !important;
-  font-size: 22px !important;
+/* Asked about and not read: a ring with a dash, unlike any figure. */
+.sea-value--none {
+  padding: 2px 6px;
+  background: transparent;
+  border: 1.5px dashed #475569;
+  color: #334155;
 }
-
-.map-control-button {
+.flow-mark {
   display: flex;
-  width: 44px;
-  height: 44px;
+  flex-direction: column;
+  align-items: center;
+}
+.flow-mark b {
+  margin-top: -1px;
+  font-size: 11px;
+  line-height: 1;
+  text-shadow:
+    0 0 2px #fff,
+    0 0 3px #fff,
+    0 0 4px #fff;
+}
+.wind-particles {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+.boats-mark {
+  white-space: nowrap;
+  padding: 4px 9px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px dashed #7e22ce;
+  color: #7e22ce;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.report-mark {
+  display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
-  background-color: #ffffff;
-  color: #0f172a;
-  box-shadow:
-    0 1px 2px rgb(15 23 42 / 0.1),
-    0 4px 12px rgb(15 23 42 / 0.15);
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2.5px dashed #a21caf;
+  font-size: 15px;
+  line-height: 1;
+}
+.report-mark--hazard {
+  background: #fdf3e2;
 }
 
-.map-control-button:hover {
-  background-color: #f1f5f9;
+/* Lines drawn by INCOIS run smooth at every width. */
+.pfz-line--selected {
+  filter: drop-shadow(0 0 4px rgb(0 95 86 / 0.6));
+}
+
+/* --- Map furniture ---------------------------------------------------- */
+.map-control {
+  display: flex;
+  width: 46px;
+  height: 46px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  background-color: #ffffff;
+  color: var(--color-ink);
+  box-shadow:
+    0 2px 4px rgb(18 62 80 / 0.08),
+    0 8px 20px rgb(18 62 80 / 0.18);
+}
+.map-control--joined {
+  border-radius: 0;
+  box-shadow: none;
+}
+.map-control:hover {
+  background-color: var(--color-ocean-soft);
+}
+.map-control svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* With the sheet half up, the buttons that two fingers can replace give way. */
+.map-frame {
+  container: map / size;
+}
+@container map (max-height: 330px) {
+  .map-zoom {
+    display: none;
+  }
+}
+
+.view-sample {
+  display: block;
+  height: 34px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+}
+.view-sample--marine {
+  background: linear-gradient(115deg, #ffffff 38%, #9edcf3 39% 60%, #5f9cc0);
+}
+.view-sample--standard {
+  background: linear-gradient(115deg, #e6efd9 38%, #bcdde8 39%);
+}
+.view-sample--satellite {
+  background: linear-gradient(115deg, #6d7a4d 38%, #16384f 39%);
+}
+
+/* The phone's sheet overlaps the map by 20 px; the credits must stay readable. */
+@media (max-width: 1023px) {
+  .marine-canvas .leaflet-bottom {
+    bottom: 20px;
+  }
 }
 
 /* The halo around the user's position breathes, so it is found at a glance. */

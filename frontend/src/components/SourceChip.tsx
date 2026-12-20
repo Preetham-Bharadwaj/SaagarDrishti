@@ -2,6 +2,8 @@
 
 import type { SourceRef } from '@saagardrishti/shared';
 
+import { uiText } from '@/lib/i18n';
+
 const STATUS_STYLE: Record<SourceRef['status'], string> = {
   live: 'border-signal-lime/40 text-signal-lime',
   cached: 'border-signal-amber/40 text-signal-amber',
@@ -23,18 +25,23 @@ export function formatAge(ageSeconds: number | null): string {
   return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
 }
 
-export function SourceChip({ source }: { source: SourceRef }) {
+export function SourceChip({ source, locale = 'en' }: { source: SourceRef; locale?: string }) {
+  const unread = uiText(locale)('layerUnread');
   return (
     <a
       href={source.url}
       target="_blank"
       rel="noopener noreferrer"
       className={`inline-flex items-center gap-1.5 rounded-full border bg-abyss-900/60 px-2 py-0.5 text-[10px] transition hover:bg-abyss-800 ${STATUS_STYLE[source.status]}`}
-      title={source.note ?? `${source.name} — ${source.status}`}
+      title={
+        source.status === 'unavailable'
+          ? `${source.name} · ${unread}`
+          : (source.note ?? source.name)
+      }
     >
       {source.name}
       <span className="opacity-60">
-        · {source.status === 'unavailable' ? 'unavailable' : formatAge(source.ageSeconds)}
+        · {source.status === 'unavailable' ? unread : formatAge(source.ageSeconds)}
       </span>
     </a>
   );

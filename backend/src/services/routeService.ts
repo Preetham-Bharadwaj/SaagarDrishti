@@ -16,7 +16,7 @@ import {
   type DepartureChoice,
   type GeoPoint,
   type MarineAlert,
-  type MarineBulletin,
+  type HighSeasReading,
   type Position,
   type RouteAssessment,
   type RouteDataset,
@@ -55,10 +55,13 @@ import {
   attempt,
   FORECAST_MAX_AGE_S,
   fromRef,
+  bulletinSource,
   readBulletins,
+  readHighSeas,
   readCyclones,
   feedSource,
   sourceStatus,
+  type BulletinsRead,
 } from './safetyMonitor';
 import { hasInternationalBoundary } from './zoneService';
 import {
@@ -69,6 +72,7 @@ import {
   type FetchOutcome,
 } from '../datasources';
 import { bearingDeg, haversineKm, nearestPointOnLines, roundTo } from '../utils/geo';
+import { stage } from '../utils/turnTiming';
 import { HttpError } from '../utils/httpError';
 
 /**
@@ -359,7 +363,8 @@ async function calmerWeight(
 }
 
 interface SharedEvidence {
-  bulletins: MarineBulletin[] | null;
+  bulletins: BulletinsRead;
+  highSeas: HighSeasReading | null;
   tracks: CycloneTrack[] | null;
   feedChecked: boolean;
   boundaryLoaded: boolean;
@@ -374,7 +379,7 @@ async function gatherShared(
   viewerId: string | null,
 ): Promise<SharedEvidence> {
   const reach = Math.max(0, ...targets.map((target) => target.straightLineKm));
-  const [feed, bulletins, cyclones, boundary, reports] = await Promise.all([
+  const [feed, bulletins, cyclones, boundary, reports, highSeas] = await Promise.all([
     attempt('alert feed status', alertFeedStatus()),
     readBulletins(),
     readCyclones(origin),
@@ -387,10 +392,12 @@ async function gatherShared(
         sinceHours: REPORT_WINDOW_HOURS,
       }),
     ),
+    readHighSeas(origin, new Date()),
   ]);
   const held = new Map<string, Promise<MarineAlert[] | null>>();
   return {
-    bulletins: bulletins.bulletins,
+    bulletins,
+    highSeas: highSeas.here,
     tracks: cyclones.tracks,
     feedChecked: feed?.status === 'checked',
     boundaryLoaded: boundary === true,
@@ -405,7 +412,6 @@ async function gatherShared(
     },
     sources: [
       feedSource(feed),
-      bulletins.source,
       cyclones.source,
       sourceStatus('saagardrishti-community', 'community', {
         status: reports ? 'checked' : 'unavailable',
@@ -454,7 +460,9 @@ async function hazardsFor(
     {
       alerts: [...alerts.values()],
       alertsCurrent: shared.feedChecked,
-      bulletins: shared.bulletins,
+      bulletins: shared.bulletins.bulletins,
+      bulletinsCurrent: shared.bulletins.current,
+      highSeas: shared.highSeas,
       coast: target.state ?? coast,
       cyclones: tracks ?? null,
       here: null,
@@ -607,8 +615,10 @@ async function assess(
   now: Date,
 ): Promise<AssessResult> {
   const returning = request.mode === 'return';
-  const targets = await resolveTargets(request);
-  const departure = await resolveDeparture(request, targets[0]?.point ?? null);
+  const targets = await stage('route targets', () => resolveTargets(request));
+  const departure = await stage('route departure', () =>
+    resolveDeparture(request, targets[0]?.point ?? null),
+  );
   if (departure.kind === 'choose') return { departureChoices: departure.choices };
 
   const { origin, harbour, facts } = departure;
@@ -638,12 +648,14 @@ async function assess(
   const inside = facts.zones;
 
   const trace = (target: RouteDestination, weight?: (at: GeoPoint) => number) =>
-    tracePath({
-      origin,
-      destination: target.point,
-      insideZones: inside,
-      ...(weight ? { weight } : {}),
-    });
+    stage('route path', () =>
+      tracePath({
+        origin,
+        destination: target.point,
+        insideZones: inside,
+        ...(weight ? { weight } : {}),
+      }),
+    );
   const [found, shared] = await Promise.all([
     Promise.all(
       destinations.map((target) =>
@@ -652,7 +664,7 @@ async function assess(
           : trace(target),
       ),
     ),
-    gatherShared(origin, destinations, viewerId),
+    stage('route evidence', () => gatherShared(origin, destinations, viewerId)),
   ]);
 
   const excluded: RouteOption[] = [];
@@ -664,6 +676,8 @@ async function assess(
   });
 
   const coast = harbour?.properties.state ?? null;
+  const bulletinsHere = bulletinSource(shared.bulletins, coast, now);
+  const bulletinsRead = bulletinsHere.status === 'checked';
   const usable = positionUsable(request, now);
   const judge = async (
     traced: Traced,
@@ -676,7 +690,7 @@ async function assess(
       areas: traced.path.areas,
       outsideWaters: traced.path.outsideWaters,
       communityReports: hazards.reports,
-      warningsRead: hazards.alertsRead || shared.bulletins !== null,
+      warningsRead: hazards.alertsRead || bulletinsRead,
       positionUsable: usable,
       maxWaveHeightM: request.maxWaveHeightM ?? null,
       returning,
@@ -729,9 +743,11 @@ async function assess(
     { code: 'li_speed', params: { v: speed.kmh } },
   ];
 
-  const first = await sampleAll(direct, departAt, speed.kmh, days);
-  const judged = await Promise.all(
-    direct.map((traced, index) => judge(traced, first.samples[index] as RouteSample[])),
+  const first = await stage('route forecast', () => sampleAll(direct, departAt, speed.kmh, days));
+  const judged = await stage('route assessment', () =>
+    Promise.all(
+      direct.map((traced, index) => judge(traced, first.samples[index] as RouteSample[])),
+    ),
   );
 
   // A calmer path is looked for only where there is rough water to avoid, or
@@ -747,11 +763,8 @@ async function assess(
   const calmFor = worthAvoiding.find(({ option }) => option === best);
   if (calmFor) {
     const arrives = Date.parse(calmFor.option.samples.at(-1)?.at ?? '');
-    const weight = await calmerWeight(
-      calmFor.traced.path.points,
-      departAt.getTime(),
-      arrives + 3_600_000,
-      days,
+    const weight = await stage('route calmer field', () =>
+      calmerWeight(calmFor.traced.path.points, departAt.getTime(), arrives + 3_600_000, days),
     );
     const result = weight && (await trace(calmFor.traced.target, weight));
     if (result && result.ok) {
@@ -772,7 +785,7 @@ async function assess(
   const limitations: RouteNote[] = [
     ...generalNotes,
     ...(request.originSource === 'manual' ? [{ code: 'position_manual' as const }] : []),
-    ...(alertsRead !== (shared.bulletins !== null) ? [{ code: 'warnings_partial' as const }] : []),
+    ...(alertsRead !== bulletinsRead ? [{ code: 'warnings_partial' as const }] : []),
     ...(shared.tracks === null ? [{ code: 'cyclone_unverified' as const }] : []),
     ...(shared.boundaryLoaded ? [] : [{ code: 'boundary_not_loaded' as const }]),
     { code: 'no_lightning_feed' },
@@ -794,6 +807,7 @@ async function assess(
       limitations,
       sources: [
         ...shared.sources,
+        bulletinsHere,
         ...first.sources,
         sourceStatus('saagardrishti-db', 'boundaries', {
           status: 'checked',

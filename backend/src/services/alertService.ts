@@ -327,20 +327,68 @@ export async function refreshAlerts(): Promise<RefreshResult> {
 const ACTIVE_PREDICATE =
   '(a.superseded_by IS NULL AND (a.expires_at IS NULL OR a.expires_at > now()))';
 
-export async function listActiveAlerts(limit = 50): Promise<MarineAlert[]> {
-  const { rows } = await query<AlertRow>(
-    `SELECT ${ALERT_COLUMNS}, NULL::double precision AS distance_km
-       FROM alerts a
-      WHERE ${ACTIVE_PREDICATE}
-      ORDER BY
-        CASE a.severity
+const SEVERITY_ORDER = `CASE near.severity
           WHEN 'extreme' THEN 0 WHEN 'severe' THEN 1 WHEN 'moderate' THEN 2
-          WHEN 'minor' THEN 3 ELSE 4 END,
-        a.issued_at DESC NULLS LAST
-      LIMIT $1`,
-    [limit],
+          WHEN 'minor' THEN 3 ELSE 4 END`;
+
+/** What an alert says and covers. Any change of it makes another version. */
+const VERSION = `md5(concat_ws('|', a.id, a.kind, a.severity, a.headline, a.description,
+  a.areas::text, a.issued_by, a.issued_at, a.effective_from, a.expires_at, a.source_url,
+  md5(ST_AsBinary(a.area)), md5(ST_AsBinary(a.centroid))))`;
+
+/**
+ * Alert texts and outlines already read, by version. The database is still asked
+ * every time which warnings are in force and where; only a body it has sent
+ * before is not sent again. One question asks about seven places, and on a slow
+ * line the same outlines took two seconds each time.
+ */
+const bodies = new Map<string, AlertRow>();
+const BODIES_KEPT = 400;
+
+/** `near` selects id, severity, issued_at, version and distance_km of the alerts wanted. */
+async function readAlerts(
+  near: string,
+  order: string,
+  limit: number,
+  params: unknown[],
+): Promise<MarineAlert[]> {
+  const read = (known: string[]) =>
+    query<AlertRow & { near_id: string; version: string; near_km: number | null }>(
+      `WITH near AS MATERIALIZED (${near})
+       SELECT near.id AS near_id, near.version, near.distance_km AS near_km, body.*
+         FROM near
+         LEFT JOIN LATERAL (
+           SELECT ${ALERT_COLUMNS}, near.distance_km FROM alerts a
+            WHERE a.id = near.id AND near.version <> ALL($1::text[])
+         ) body ON true
+        ORDER BY ${order}
+        LIMIT ${limit}`,
+      [known, ...params],
+    );
+  let { rows } = await read([...bodies.keys()]);
+  // Dropped meanwhile to make room: a warning is read again, never left out.
+  if (rows.some((row) => !row.id && !bodies.has(row.version))) ({ rows } = await read([]));
+  return rows.flatMap((row) => {
+    if (row.id) {
+      if (row.version) bodies.set(row.version, row);
+      const oldest = bodies.keys().next().value;
+      if (bodies.size > BODIES_KEPT && oldest !== undefined) bodies.delete(oldest);
+      return [toAlert(row)];
+    }
+    const held = bodies.get(row.version);
+    return held ? [toAlert({ ...held, distance_km: row.near_km })] : [];
+  });
+}
+
+export async function listActiveAlerts(limit = 50): Promise<MarineAlert[]> {
+  return readAlerts(
+    `SELECT a.id, a.severity, a.issued_at, ${VERSION} AS version, NULL::double precision AS distance_km
+       FROM alerts a
+      WHERE ${ACTIVE_PREDICATE}`,
+    `${SEVERITY_ORDER}, near.issued_at DESC NULLS LAST`,
+    Math.trunc(limit),
+    [],
   );
-  return rows.map(toAlert);
 }
 
 /** Every state and territory, so "somewhere else" can be told from "unknown". */
@@ -452,30 +500,24 @@ export async function findAlertsNear(
 ): Promise<MarineAlert[]> {
   const { limit = 20, includeUnlocated = true } = options;
 
-  const { rows } = await query<AlertRow>(
-    `WITH origin AS (
-       SELECT ST_SetSRID(ST_MakePoint($1::double precision, $2::double precision), 4326)::geography AS g
-     )
-     SELECT ${ALERT_COLUMNS},
+  const alerts = await readAlerts(
+    `SELECT a.id, a.severity, a.issued_at, ${VERSION} AS version,
             ST_Distance(COALESCE(a.area, a.centroid), o.g) / 1000.0 AS distance_km
        FROM alerts a
-       CROSS JOIN origin o
+       CROSS JOIN (
+         SELECT ST_SetSRID(ST_MakePoint($2::double precision, $3::double precision), 4326)::geography AS g
+       ) o
       WHERE ${ACTIVE_PREDICATE}
         AND (
-          ST_DWithin(a.area, o.g, $3::double precision)
-          OR (a.area IS NULL AND ST_DWithin(a.centroid, o.g, $3::double precision))
-          OR ($4::boolean AND a.area IS NULL AND a.centroid IS NULL)
-        )
-      ORDER BY
-        CASE a.severity
-          WHEN 'extreme' THEN 0 WHEN 'severe' THEN 1 WHEN 'moderate' THEN 2
-          WHEN 'minor' THEN 3 ELSE 4 END,
-        distance_km ASC NULLS LAST
-      LIMIT 500`,
+          ST_DWithin(a.area, o.g, $4::double precision)
+          OR (a.area IS NULL AND ST_DWithin(a.centroid, o.g, $4::double precision))
+          OR ($5::boolean AND a.area IS NULL AND a.centroid IS NULL)
+        )`,
+    `${SEVERITY_ORDER}, near.distance_km ASC NULLS LAST`,
+    500,
     [location.longitude, location.latitude, radiusKm * 1000, includeUnlocated],
   );
 
-  const alerts = rows.map(toAlert);
   const unplaced = (alert: MarineAlert): boolean => !alert.polygon && !alert.centroid;
   // No idea which coast this is: keeping everything is the safe direction.
   const coast = alerts.some(unplaced)
@@ -520,7 +562,17 @@ const GAP_MATTERS = '24 hours';
  * every entry. When the feed has been failing, or part of it could not be
  * read, an empty result must be reported as unverified, never as an all-clear.
  */
-export async function alertFeedStatus(): Promise<AlertFeedReport> {
+let statusRead: Promise<AlertFeedReport> | null = null;
+
+/** Zones, risk and route ask this at the same moment: one reading serves all. */
+export function alertFeedStatus(): Promise<AlertFeedReport> {
+  statusRead ??= readFeedStatus().finally(() => {
+    statusRead = null;
+  });
+  return statusRead;
+}
+
+async function readFeedStatus(): Promise<AlertFeedReport> {
   const { rows } = await query<{
     checked_at: Date;
     retrieved: number;

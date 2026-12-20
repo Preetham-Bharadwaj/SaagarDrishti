@@ -6,11 +6,12 @@ import type {
   WeatherHour,
 } from '@saagardrishti/shared';
 
-import { cacheGet, cacheGetStale, cacheSet } from './cache';
+import { cacheGetMany, cacheGetStale, cacheSet } from './cache';
 import { buildUrl, fetchJson, type FetchOutcome } from './httpClient';
 import { buildSourceRef } from './sourceRegistry';
 import { env } from '../config/env';
 import { roundTo } from '../utils/geo';
+import { noteTiming } from '../utils/turnTiming';
 
 /**
  * Open-Meteo returns parallel arrays keyed by variable name, and genuinely
@@ -282,22 +283,15 @@ async function fetchMany<T>(
   const wanted = new Map(cells.map((cell) => [keyOf(cell), cell]));
   const read = new Map<string, FetchOutcome<T>>();
 
-  await Promise.all(
-    [...wanted.keys()].map(async (key) => {
-      const hit = await cacheGet<T>(key);
-      if (hit) {
-        read.set(key, {
-          ok: true,
-          value: hit.value,
-          source: buildSourceRef({
-            id: feed.sourceId,
-            status: 'live',
-            retrievedAt: hit.fetchedAt,
-          }),
-        });
-      }
-    }),
-  );
+  const lookedUp = Date.now();
+  for (const [key, hit] of await cacheGetMany<T>([...wanted.keys()])) {
+    noteTiming('provider', feed.sourceId, hit.tier ?? 'stored', lookedUp);
+    read.set(key, {
+      ok: true,
+      value: hit.value,
+      source: buildSourceRef({ id: feed.sourceId, status: 'live', retrievedAt: hit.fetchedAt }),
+    });
+  }
   const missing = [...wanted].filter(([key]) => !read.has(key));
   if (missing.length > 0) {
     const outcome = await fetchJson<T[]>({
@@ -323,7 +317,7 @@ async function fetchMany<T>(
         if (outcome.ok) {
           const value = outcome.value[index] as T;
           read.set(key, { ok: true, value, source: outcome.source });
-          await cacheSet(key, feed.sourceId, value, 1800);
+          void cacheSet(key, feed.sourceId, value, 1800);
           return;
         }
         const old = await cacheGetStale<T>(key);

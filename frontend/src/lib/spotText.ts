@@ -1,3 +1,5 @@
+import type { ZoneStanding } from '@saagardrishti/shared';
+
 import type { RankedPfz } from './pfzRanking';
 import type { Translate, UiKey } from './i18n';
 
@@ -37,25 +39,45 @@ export function whyText(zone: RankedPfz, t: Translate): string {
   return t(WHY_TEXT[zone.whyKind], { d: distanceText(zone, t) });
 }
 
-export type SpotTag = { key: UiKey; tone: 'good' | 'info' | 'warn' | 'bad' | 'neutral' };
+export type SpotTag = {
+  key: UiKey;
+  tone: 'good' | 'info' | 'warn' | 'bad' | 'neutral';
+  /** A fact to compare by, not a decision: shown as plain words, never a badge. */
+  quiet?: boolean;
+};
+
+const STANDING_TAG: Readonly<Record<Exclude<ZoneStanding, null>, SpotTag>> = {
+  recommended: { key: 'pfzRecommended', tone: 'good' },
+  route_not_verified: { key: 'tagNotYet', tone: 'warn' },
+  warnings_not_verified: { key: 'tagNotYet', tone: 'warn' },
+  route_checking: { key: 'tagRouteChecking', tone: 'neutral' },
+  not_suggested: { key: 'tagNotSuggested', tone: 'bad' },
+};
 
 /**
- * The few labels a spot card shows, most important first. `fewerBoats` is
+ * One decision, then the plain facts to compare by. "Nearest" is a distance, not
+ * advice, so it is never a badge beside the decision. `fewerBoats` is
  * set only from real community reports (`compareCrowding`); there is no
- * other way for a spot to be called less busy.
+ * other way for a spot to be called less busy. `standing` comes from the one
+ * judgement of the trip: a place in the list alone never says "Recommended".
  */
-export function spotTags(zone: RankedPfz, fewerBoats = false): SpotTag[] {
+export function spotTags(
+  zone: RankedPfz,
+  standing: ZoneStanding = null,
+  fewerBoats = false,
+): SpotTag[] {
   const tags: SpotTag[] = [];
   if (!zone.usable) return [{ key: 'pfzOldBadge', tone: 'warn' }];
   if (zone.advisory.geofenceWarning) tags.push({ key: 'pfzAvoidBadge', tone: 'bad' });
-  if (zone.recommended) tags.push({ key: 'pfzRecommended', tone: 'good' });
-  if (zone.nearest) tags.push({ key: 'tagNearest', tone: 'info' });
-  if (zone.lowerWaves) tags.push({ key: 'tagLowerWaves', tone: 'info' });
-  if (fewerBoats) tags.push({ key: 'tagFewerBoats', tone: 'info' });
-  if (zone.check !== 'full' && !zone.advisory.geofenceWarning) {
+  else if (standing) tags.push(STANDING_TAG[standing]);
+  if (zone.nearest) tags.push({ key: 'tagNearest', tone: 'info', quiet: true });
+  if (zone.lowerWaves) tags.push({ key: 'tagLowerWaves', tone: 'info', quiet: true });
+  if (fewerBoats) tags.push({ key: 'tagFewerBoats', tone: 'info', quiet: true });
+  if (zone.check !== 'full' && !zone.advisory.geofenceWarning && standing === null) {
     tags.push({ key: 'tagMoreInfo', tone: 'warn' });
   }
-  if (tags.length === 0) tags.push({ key: 'tagAlternative', tone: 'neutral' });
+  if (tags.length === 0 && !zone.recommended)
+    tags.push({ key: 'tagAlternative', tone: 'neutral', quiet: true });
   return tags;
 }
 

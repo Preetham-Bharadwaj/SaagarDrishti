@@ -123,7 +123,7 @@ export function AuthShell({
           </span>
         </Link>
         <div className="flex min-w-0 items-center gap-2">
-          <LanguageSelect value={locale} onChange={onLocaleChange} disabledReason={null} />
+          <LanguageSelect value={locale} onChange={onLocaleChange} englishOnly={false} />
           <Link
             href={home}
             className="inline-flex min-h-11 max-w-36 items-center rounded-2xl border border-abyss-700 bg-abyss-900 px-3 py-1 text-center text-xs leading-tight text-foam-300 transition hover:border-signal-teal/50 hover:text-signal-teal sm:max-w-none sm:rounded-full"

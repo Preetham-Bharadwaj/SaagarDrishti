@@ -1,6 +1,7 @@
 import type { AgentName, DashboardSummary, SourceHealth } from '@saagardrishti/shared';
 
 import { countAlertsBySeverity } from './alertService';
+import { whyUnread } from '../datasources';
 import { query } from '../db/pool';
 
 /**
@@ -75,7 +76,8 @@ export async function buildDashboard(): Promise<DashboardSummary> {
       status,
       lastSuccessAt: source.last_success_at?.toISOString() ?? null,
       lastErrorAt: source.last_error_at?.toISOString() ?? null,
-      lastError: source.last_error,
+      // In words for anyone: the dashboard is public, and the rest is in the log.
+      lastError: source.last_error && whyUnread(source.last_error).note,
       successRate: total === 0 ? null : Math.round((successes / total) * 100) / 100,
     };
   });
