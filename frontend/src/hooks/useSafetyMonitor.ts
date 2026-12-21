@@ -6,6 +6,7 @@ import {
   needsEarlyCheck,
   nextCheckDelayMs,
   SAFETY_RULES,
+  TRACK_FIXES,
   type GeoPoint,
   type MonitoringState,
   type Position,
@@ -13,6 +14,8 @@ import {
   type SafetyAlert,
   type SafetyCheckRequest,
   type SafetyCheckResult,
+  type SafetyLimitationCode,
+  type TrackFix,
 } from '@saagardrishti/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -28,6 +31,23 @@ const TICK_MS = 15_000;
 const WAIT_FOR_FIX_MS = 3_000;
 /** A request that hangs on a weak signal is given up on, and tried again. */
 const CHECK_TIMEOUT_MS = 45_000;
+
+/** Two fixes closer in time than this say nothing more than one. */
+const TRACK_GAP_MS = 15_000;
+/** What somebody listening has to hear, because they may think it is watched. */
+const SPOKEN_GAPS: ReadonlySet<SafetyLimitationCode> = new Set([
+  'position_inaccurate',
+  'zones_unavailable',
+  'boundary_unresolved',
+  'boundary_not_loaded',
+]);
+
+/** `track` with one more fix, and only as many as a check may carry. */
+function withFix(track: TrackFix[], { point, accuracyM, at }: PositionFix): TrackFix[] {
+  const last = track.at(-1);
+  if (last && Date.parse(at) - Date.parse(last.at) < TRACK_GAP_MS) return track;
+  return [...track, { ...point, accuracyM, at }].slice(-TRACK_FIXES);
+}
 
 export interface SafetyWatch {
   running: boolean;
@@ -48,8 +68,11 @@ interface Options {
   /** The fishing zone the user has open, and the route on the map. */
   destination: GeoPoint | null;
   route: Position[] | null;
-  /** Called with alerts the user has not been told about, worst first. */
-  onNews: (alerts: SafetyAlert[]) => void;
+  /**
+   * Called with alerts the user has not been told about, worst first, and with
+   * what the watch can no longer tell them about boundaries.
+   */
+  onNews: (alerts: SafetyAlert[], gaps: SafetyLimitationCode[]) => void;
 }
 
 /**
@@ -84,6 +107,10 @@ export function useSafetyMonitor(options: Options): SafetyWatch {
   const failuresRef = useRef(0);
   const intervalS = useRef(FALLBACK_INTERVAL_S);
   const told = useRef(new Map<string, number>());
+  const toldGaps = useRef(new Set<SafetyLimitationCode>());
+  // The last few fixes, to tell a crossing from a wild reading. Held here and
+  // sent with a check, never stored: gone when the watch stops or the page does.
+  const track = useRef<TrackFix[]>([]);
   const lastCheck = useRef<{
     point: GeoPoint;
     atMs: number;
@@ -154,10 +181,13 @@ export function useSafetyMonitor(options: Options): SafetyWatch {
               ...(fix.speedKmh === null ? {} : { speedKmh: fix.speedKmh }),
             }
           : {}),
+        ...(fix && track.current.length > 0 ? { track: track.current } : {}),
         ...(knownMode.current ? { mode: knownMode.current } : {}),
         ...(goal ? { destination: goal } : {}),
         ...(path && path.length >= 2 ? { route: path } : {}),
       };
+
+      if (fix) track.current = withFix(track.current, fix);
 
       const checked = await api.checkSafety(request, controller.signal);
       if (controller.signal.aborted) return;
@@ -171,7 +201,11 @@ export function useSafetyMonitor(options: Options): SafetyWatch {
 
       const news = alertsToAnnounce(checked.alerts, told.current);
       for (const alert of checked.alerts) told.current.set(alert.id, alert.revision);
-      if (news.length > 0) latest.current.onNews(news);
+      // Said once, and again only when it was known in between.
+      const gaps = checked.limitations.filter((code) => SPOKEN_GAPS.has(code));
+      const newGaps = gaps.filter((code) => !toldGaps.current.has(code));
+      toldGaps.current = new Set(gaps);
+      if (news.length > 0 || newGaps.length > 0) latest.current.onNews(news, newGaps);
       next(nextCheckDelayMs(checked.nextCheckSeconds, 0));
     } catch (error) {
       if (controller.signal.aborted && !timedOut) return;
@@ -195,6 +229,8 @@ export function useSafetyMonitor(options: Options): SafetyWatch {
 
   const start = useCallback(() => {
     told.current.clear();
+    toldGaps.current.clear();
+    track.current = [];
     lastCheck.current = null;
     failuresRef.current = 0;
     setFailures(0);
@@ -206,6 +242,7 @@ export function useSafetyMonitor(options: Options): SafetyWatch {
   const stop = useCallback(() => {
     const id = monitorId.current;
     monitorId.current = null;
+    track.current = [];
     setRunning(false);
     setResult(null);
     setChecking(false);

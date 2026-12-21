@@ -61,7 +61,7 @@ install or Supabase (see `docs/SETUP.md`); the project does not use containers.
 frontend/         # @saagardrishti/frontend — Next.js 16 (App Router), React 19, Tailwind v4, Leaflet
 backend/          # @saagardrishti/backend — Express + TypeScript, PostgreSQL/PostGIS, LangGraph.js agents
 packages/shared   # @saagardrishti/shared — TS types + constants shared by frontend & backend
-docs/             # ARCHITECTURE.md, DATA_SOURCES.md, DEPLOYMENT.md, SETUP.md
+docs/             # ARCHITECTURE.md, DATA_SOURCES.md, DEPLOYMENT.md, SETUP.md, GEOFENCING.md, BOUNDARY_DATA_REGISTER.md
 ```
 
 Each side is installable and runnable on its own (`cd backend && npm install && npm run dev`);
@@ -98,12 +98,16 @@ npm run typecheck      # tsc --noEmit across workspaces
 npm run test           # vitest in backend/ (with supertest) and frontend/ (jsdom)
 npm run lint           # ESLint: correctness and safety rules only
 npm run format         # prettier write
-# Database tests: opt-in, set TEST_DATABASE_URL to a test database, never the live one
+# Database tests: set DATABASE_URL and TEST_DATABASE_URL to a local database named
+# *test*; `npm run db:assert-test` checks it. REQUIRE_DATABASE_TESTS=true (CI) fails a skip.
+# NEXT_DIST_DIR=.next-demo runs a second web app beside `npm run dev`.
+# Geofencing demo: scripts/geofence-demo.ps1 (local test database only).
 
 # Database (PostgreSQL + PostGIS, local or Supabase; DATABASE_URL in backend/.env)
 npm run db:migrate
 npm run db:seed        # reference data (harbours, zones)
 npm run db:seed:geo    # geospatial seed (land mask etc.)
+npm run db:boundaries -- --list   # boundary datasets; <id> [--dry-run|--rollback]
 # On a server, after a build: npm run db:deploy -w @saagardrishti/backend
 ```
 
@@ -562,6 +566,24 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
 - **Emergencies** — `soundsLikeEmergency` (shared) shows the rescue numbers in
   `EmergencyBanner.tsx` before anything is sent, and answers the turn without
   the graph or a model. A position is read out only from a recent fix.
+- **Boundaries and geofencing** — `docs/GEOFENCING.md`, `docs/BOUNDARY_DATA_REGISTER.md`.
+  Datasets in `db/boundarySources.ts`, import `npm run db:boundaries` (dry run, staged,
+  rollback), one view in `db/boundaryTables.ts`. Rules to keep: lines (`maritime_lines`)
+  give a distance, never a side; authority (`DataClass`) is separate from capability
+  flags, all off by default, and none is on today beyond drawing and proximity; a
+  crossing is only ever "may have" and needs a clean track (`services/track.ts`), never
+  one fix; GPS error over the distance is "uncertain"; "not loaded" (Maldives) and
+  "unresolved" (Pakistan, Sir Creek) are never safe and never get a line; sea-floor
+  lines never divide the water; a protected area has no rule until a notification
+  gives one; a way out across a mapped line gets no suggestion, a way home only a
+  caution; `boundaryVersion` change marks a route outdated. Thresholds 10/5/2 km are
+  demonstration values. The `/simulation` page and API are development only, write
+  only into a rolled-back sandbox, and always show `SIMULATION_LABEL`. Never type in
+  a treaty coordinate that is not in the source text.
+- **Approximate areas** — an outline that is not official is only ever "may be": never
+  inside, never passed through. A band (12/24/200 nm) gets no distance on its card.
+  A safety alert is re-announced when it becomes crossed or uncertain (`materialKey`).
+  "Protected/restricted fishing areas" are rules, not fishing zones to go to.
 - **Execution view** — `ExecutionView.tsx`, under an answer with `?dev=1`.
 
 Keep the chat-driven behaviour working; add interactivity alongside it.

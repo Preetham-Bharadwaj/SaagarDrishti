@@ -2,6 +2,8 @@ import type { PfzAdvisory } from '@saagardrishti/shared';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { testDatabaseUrl } from './helpers/testDatabase';
+
 /**
  * The spatial half of the safety watch, on a real PostGIS. Test shapes are
  * added inside one transaction that is always rolled back, so nothing here
@@ -21,7 +23,7 @@ const { tracePath, placeFacts } = await import('../src/services/routeNetwork');
 
 const { withSeaDistance } = await import('../src/services/seaReach');
 
-const url = process.env.TEST_DATABASE_URL;
+const url = testDatabaseUrl('safetyPostgis');
 // Asked for but unreachable is a failure, not a skip.
 const client = url ? new pg.Client({ connectionString: url }) : null;
 await client?.connect();
@@ -78,15 +80,26 @@ describe.skipIf(client === null)('on PostGIS', () => {
   });
 
   it('does not count a derived line as a real international boundary', async () => {
+    // Since migration 015 a boundary is an official area or a line some source
+    // published (a treaty, an award, research data); never one this app derived.
     const count = async (): Promise<number> =>
       Number(
         (
           await client?.query(
-            `SELECT count(*) FROM maritime_zones WHERE kind = 'international_boundary' AND official`,
+            `SELECT (SELECT count(*) FROM maritime_zones
+                      WHERE kind = 'international_boundary' AND official)
+                  + (SELECT count(*) FROM maritime_lines l JOIN geo_datasets d ON d.id = l.dataset_id
+                      WHERE l.kind = 'international_boundary' AND d.can_warn_proximity
+                        AND d.authority <> 'derived_approximation') AS count`,
           )
         )?.rows[0].count,
       );
     expect(await hasInternationalBoundary()).toBe((await count()) > 0);
+    // Only the derived bands of the coastline: they alone are never a boundary.
+    const derived = await client?.query(
+      `SELECT count(*) FROM maritime_zones WHERE dataset_id = 'derived-coastline' AND official`,
+    );
+    expect(Number(derived?.rows[0].count)).toBe(0);
   });
 
   it('sees a route cross the area between its points', async () => {
@@ -134,7 +147,9 @@ describe.skipIf(client === null)('on PostGIS', () => {
     expect(andaman.get('west')).not.toBeUndefined();
     const west = andaman.get('west');
     if (west !== null) expect(west).toBeGreaterThan(50);
-  });
+    // A real search round the real coastline: about a second alone, far more when
+    // every database suite runs at once on a small CI machine.
+  }, 30_000);
 
   it('plans around the area, and still lets a boat inside it leave', async () => {
     const at = (latitude: number, longitude: number) => ({ latitude, longitude });

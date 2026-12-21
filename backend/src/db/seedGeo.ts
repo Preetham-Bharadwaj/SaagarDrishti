@@ -34,7 +34,8 @@ import * as topojson from 'topojson-client';
 import type { PoolClient } from 'pg';
 
 import { closePool, pool, query } from './pool';
-import { zoneFileProblem, type ZoneProperties } from './zoneFile';
+import { importBuiltIn } from './importBoundaries';
+import { zoneFileProblem, zoneRules, type ZoneProperties } from './zoneFile';
 import { logger } from '../utils/logger';
 
 const ZONES_DIR = resolve(__dirname, '../../data/zones');
@@ -202,7 +203,7 @@ async function insertDerivedZones(
   await client.query('CREATE INDEX ON _seed_geo USING GIST (geom)');
   await client.query('ANALYZE _seed_geo');
 
-  await client.query(`DELETE FROM maritime_zones WHERE official = false`);
+  await client.query(`DELETE FROM maritime_zones WHERE dataset_id = 'derived-coastline'`);
 
   // --- Territorial waters and contiguous zone -----------------------------
   const bands: Array<{ name: string; kind: string; nm: number; description: string }> = [
@@ -226,8 +227,8 @@ async function insertDerivedZones(
 
   for (const band of bands) {
     await client.query(
-      `INSERT INTO maritime_zones (name, kind, authority, description, official, geom)
-       SELECT $1, $2, NULL, $3, false,
+      `INSERT INTO maritime_zones (dataset_id, name, kind, authority, description, official, geom)
+       SELECT 'derived-coastline', $1, $2, NULL, $3, false,
               ST_Multi(
                 ST_CollectionExtract(
                   ST_MakeValid(
@@ -254,7 +255,7 @@ async function insertDerivedZones(
   // claiming water that plainly belongs to Sri Lanka.
   const started = Date.now();
   await client.query(
-    `INSERT INTO maritime_zones (name, kind, authority, description, official, geom)
+    `INSERT INTO maritime_zones (dataset_id, name, kind, authority, description, official, geom)
      WITH cells AS (
        SELECT ST_SetSRID(ST_MakePoint(lon, lat), 4326) AS pt
          FROM generate_series($1::numeric, $2::numeric, 0.15) AS lon,
@@ -279,7 +280,8 @@ async function insertDerivedZones(
            OR ST_Distance(i.geom::geography, s.pt::geography)
               < ST_Distance(o.geom::geography, s.pt::geography)
      )
-     SELECT 'Indian EEZ (approx. 200 nm, median-line trimmed)',
+     SELECT 'derived-coastline',
+            'Indian EEZ (approx. 200 nm, median-line trimmed)',
             'eez',
             NULL,
             'Approximate exclusive economic zone: the 200 nautical mile band around India, ' ||
@@ -317,8 +319,8 @@ async function insertDerivedZones(
 
   for (const area of protectedAreas) {
     await client.query(
-      `INSERT INTO maritime_zones (name, kind, authority, description, official, geom)
-       VALUES ($1, 'marine_protected_area', NULL,
+      `INSERT INTO maritime_zones (dataset_id, name, kind, authority, description, official, geom)
+       VALUES ('derived-coastline', $1, 'marine_protected_area', NULL,
                'Approximate extent of a real protected area, drawn as a circle around its published centre. Confirm the legal boundary with the state forest or fisheries department.',
                false,
                ST_Multi(
@@ -347,7 +349,7 @@ async function loadOfficialZones(): Promise<number> {
     return 0;
   }
 
-  await query('DELETE FROM maritime_zones WHERE official = true');
+  await query(`DELETE FROM maritime_zones WHERE dataset_id = 'official-zone-files'`);
   let loaded = 0;
 
   for (const file of files) {
@@ -364,22 +366,13 @@ async function loadOfficialZones(): Promise<number> {
           continue;
         }
         await query(
-          `INSERT INTO maritime_zones (name, kind, authority, description, official, geom,
-                                       source, source_version, source_updated_at, restrictions, usage_note)
-           VALUES ($1, $2, $3, $4, true,
-                   ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($5), 4326)), 3))::geography,
-                   $6, $7, $8::date, $9, $10)
-           ON CONFLICT (name) DO UPDATE
-             SET kind = EXCLUDED.kind,
-                 authority = EXCLUDED.authority,
-                 description = EXCLUDED.description,
-                 official = true,
-                 geom = EXCLUDED.geom,
-                 source = EXCLUDED.source,
-                 source_version = EXCLUDED.source_version,
-                 source_updated_at = EXCLUDED.source_updated_at,
-                 restrictions = EXCLUDED.restrictions,
-                 usage_note = EXCLUDED.usage_note`,
+          `INSERT INTO maritime_zones (dataset_id, name, kind, authority, description, official, geom,
+                                       source, source_version, source_updated_at, restrictions, usage_note,
+                                       fishing_rule, transit_rule, valid_from, valid_to,
+                                       season_from, season_to)
+           VALUES ('official-zone-files', $1, $2, $3, $4, true,
+                   ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($5), 4326))::geography,
+                   $6, $7, $8::date, $9, $10, $11, $12, $13::date, $14::date, $15, $16)`,
           [
             properties.name,
             properties.kind,
@@ -391,6 +384,7 @@ async function loadOfficialZones(): Promise<number> {
             properties.updated ?? null,
             properties.restrictions ?? null,
             properties.usage ?? null,
+            ...zoneRules(properties),
           ],
         );
         loaded += 1;
@@ -426,13 +420,17 @@ async function main(): Promise<void> {
       client.release();
     }
 
+    for (const { dataset, lines, unchanged } of await importBuiltIn()) {
+      logger.info({ dataset, lines, unchanged }, 'Maritime boundary agreements ready');
+    }
+
     const official = await loadOfficialZones();
     if (official > 0) {
       logger.info({ zones: official }, 'Loaded official zone geometry from data/zones');
     } else {
       logger.warn(
-        'No official zone files found in backend/data/zones — all boundaries are derived ' +
-          'approximations and are labelled as such wherever they reach the user.',
+        'No official zone files found in backend/data/zones. Boundaries are treaty texts, ' +
+          'research data or approximations, and are labelled as such wherever they reach the user.',
       );
     }
 

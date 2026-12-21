@@ -1,6 +1,13 @@
 import type { AlertFeedReport } from '@saagardrishti/shared';
 
-import { emptyOutput, makeEvidence, type Agent, type AgentOutput } from './types';
+import {
+  emptyOutput,
+  istDay,
+  makeEvidence,
+  windowFor,
+  type Agent,
+  type AgentOutput,
+} from './types';
 import { buildSourceRef } from '../datasources';
 import { alertFeedStatus, findAlertsNear } from '../services/alertService';
 import { assessRisk } from '../services/riskService';
@@ -11,6 +18,8 @@ const feedNote = (feed: AlertFeedReport): string =>
   feed.status === 'partial'
     ? 'Part of the official alert feed could not be read'
     : 'The official alert feed has not been read recently';
+
+const ASKED_REACH_KM = 500;
 
 /**
  * GIS & Risk Agent.
@@ -40,13 +49,16 @@ export const gisRiskAgent: Agent = {
     };
 
     const degraded: string[] = [];
+    const aboutBoundary = context.plan.capabilities.includes('CHECK_BOUNDARY');
 
     // Asked together: each is a round trip, and none needs another's answer.
     const asked = {
-      geofence: checkGeofence(context.location),
-      boundary: context.plan.capabilities.includes('CHECK_BOUNDARY')
-        ? hasInternationalBoundary()
-        : null,
+      geofence: checkGeofence(context.location, undefined, {
+        // "How far is the boundary?" deserves a figure from any harbour on the coast.
+        ...(aboutBoundary ? { lineRadiusKm: ASKED_REACH_KM } : {}),
+        day: istDay(windowFor(context.plan).fromIso),
+      }),
+      boundary: aboutBoundary ? hasInternationalBoundary() : null,
       alerts: findAlertsNear(context.location, 250, { limit: 10 }),
       feed: alertFeedStatus(),
     };

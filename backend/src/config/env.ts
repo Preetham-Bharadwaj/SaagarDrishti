@@ -208,12 +208,13 @@ const EnvSchema = z.object({
   SAFETY_CHECK_INTERVAL_SECONDS: z.coerce.number().int().min(30).max(600).default(45),
   /*
    * When a boundary is mentioned, in km. NOTIFICATION settings, not legal
-   * buffers: "notice" is the first mention, "close" raises it. The outer two
-   * are for international boundaries and the EEZ limit, the inner two for
-   * restricted and protected areas.
+   * buffers and not anybody's safety limits; a fast boat needs more. "Notice"
+   * is the first mention, "close" raises it, "urgent" is as loud as a mapped
+   * line gets. BOUNDARY is for lines, AREA for restricted and protected areas.
    */
-  SAFETY_BOUNDARY_NOTICE_KM: z.coerce.number().positive().max(50).default(20),
-  SAFETY_BOUNDARY_CLOSE_KM: z.coerce.number().positive().max(50).default(7),
+  SAFETY_BOUNDARY_NOTICE_KM: z.coerce.number().positive().max(50).default(10),
+  SAFETY_BOUNDARY_CLOSE_KM: z.coerce.number().positive().max(50).default(5),
+  SAFETY_BOUNDARY_URGENT_KM: z.coerce.number().positive().max(50).default(2),
   SAFETY_AREA_NOTICE_KM: z.coerce.number().positive().max(50).default(5),
   SAFETY_AREA_CLOSE_KM: z.coerce.number().positive().max(50).default(2),
 });
@@ -371,7 +372,11 @@ export const env = {
 
   safety: {
     checkIntervalSeconds: raw.SAFETY_CHECK_INTERVAL_SECONDS,
-    boundary: { noticeKm: raw.SAFETY_BOUNDARY_NOTICE_KM, closeKm: raw.SAFETY_BOUNDARY_CLOSE_KM },
+    boundary: {
+      noticeKm: raw.SAFETY_BOUNDARY_NOTICE_KM,
+      closeKm: raw.SAFETY_BOUNDARY_CLOSE_KM,
+      urgentKm: raw.SAFETY_BOUNDARY_URGENT_KM,
+    },
     area: { noticeKm: raw.SAFETY_AREA_NOTICE_KM, closeKm: raw.SAFETY_AREA_CLOSE_KM },
   },
 } as const;

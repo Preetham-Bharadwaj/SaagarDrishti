@@ -195,6 +195,11 @@ export interface MapDirectives {
   /** Layers worth switching on. Never a request to switch one off. */
   layers: string[];
   focus: GeoPoint | null;
+  /**
+   * The boundary line a question was about, and the spot of it that is nearest.
+   * The map frames that stretch; it is no place to go to.
+   */
+  boundary?: { neighbour: string; nearest: GeoPoint } | null;
 }
 
 /** Which evidence each spoken part of the answer rests on. */

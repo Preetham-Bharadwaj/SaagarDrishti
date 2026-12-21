@@ -1,4 +1,5 @@
 import type { GeoPoint, Position } from './geo';
+import type { BoundaryReading, DataClass, ZoneRule } from './geofence';
 
 export type RiskLevel = 'low' | 'moderate' | 'high' | 'severe' | 'unknown';
 
@@ -39,8 +40,13 @@ export type ZoneKind =
   | 'territorial_waters'
   | 'contiguous_zone'
   | 'international_boundary'
+  /** A boundary of the sea floor: it does not divide the water or the fish in it. */
+  | 'seabed_boundary'
   | 'restricted_area'
-  | 'marine_protected_area';
+  | 'marine_protected_area'
+  | 'port_restriction'
+  | 'ecologically_sensitive'
+  | 'disputed_area';
 
 export interface MaritimeZone {
   id: string;
@@ -48,6 +54,11 @@ export interface MaritimeZone {
   kind: ZoneKind;
   authority: string | null;
   description: string | null;
+  /** ISO code of the country on the other side of a line. */
+  neighbour?: string | null;
+  dataClass?: DataClass;
+  fishing?: ZoneRule;
+  transit?: ZoneRule;
 }
 
 export interface ZoneCheck {
@@ -67,6 +78,8 @@ export interface GeofenceReport {
   requiresAttention: boolean;
   /** False when no real international boundary is in the data, so none can be near. */
   internationalBoundaryLoaded?: boolean;
+  /** The lines near here, what is not known about them, and how the boat moves. */
+  boundary?: BoundaryReading;
 }
 
 // --- Routing ----------------------------------------------------------------

@@ -133,7 +133,8 @@ function gazetteer(): Gazetteer {
 
   const native = [...index.keys()]
     .filter((key) => !isLatin(key) && !key.includes(' '))
-    .map((key) => ({ key, stem: key.replace(/[\p{Mn}\p{Mc}]+$/u, '') }))
+    // Tamil drops a final ம் before a case ending: ராமேஸ்வரம், ராமேஸ்வரத்தில்.
+    .map((key) => ({ key, stem: key.replace(/ம்$/u, '').replace(/[\p{Mn}\p{Mc}]+$/u, '') }))
     // A short stem is the beginning of too many other words.
     .filter(({ stem }) => [...stem].length >= 4)
     .sort((a, b) => b.stem.length - a.stem.length);
@@ -153,6 +154,9 @@ interface Hit {
 }
 
 /** The longest name in the text that the gazetteer knows. */
+/** Tamil's case endings run long: "-த்திலிருந்து" ("from") alone is twelve characters. */
+const endingRoom = (token: string): number => (/[\u0B80-\u0BFF]/u.test(token) ? 13 : 8);
+
 function findName(text: string): Hit | null {
   const { index, native, longest } = gazetteer();
   const written = text
@@ -187,7 +191,7 @@ function findName(text: string): Hit | null {
     if (isLatin(token)) continue;
     // "ಕಾರವಾರದಲ್ಲಿ": the case ending is part of the word.
     const match = native.find(
-      ({ stem }) => token.startsWith(stem) && token.length <= stem.length + 8,
+      ({ stem }) => token.startsWith(stem) && token.length <= stem.length + endingRoom(token),
     );
     if (match) {
       return { key: match.key, spoken: match.key, entries: index.get(match.key) ?? [] };
@@ -239,7 +243,10 @@ function readHit(hit: Hit): PlaceReading {
     .map((entry) => entry.place)
     .sort((a, b) => b.population - a.population);
   const [first, ...others] = ranked as [GazetteerPlace, ...GazetteerPlace[]];
-  const rivals = others.filter(
+  // But a town far away that people still call this is asked about, never
+  // passed over: "Kovalam" is in Kerala and, listed as Covelong, near Chennai.
+  const alsoCalled = places.map((entry) => entry.place).filter((place) => !ranked.includes(place));
+  const rivals = [...others, ...alsoCalled].filter(
     (other) =>
       other.population * 10 > first.population &&
       haversineKm(toPoint(first), toPoint(other)) > SAME_WATER_KM,

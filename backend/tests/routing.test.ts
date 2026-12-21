@@ -8,6 +8,7 @@ import {
   routeSentence,
   routeTrigger,
   soundsLikeEmergency,
+  SUPPORTED_LOCALES,
   type GeoPoint,
   type MarineForecast,
   type Position,
@@ -528,6 +529,23 @@ describe('judging a way', () => {
       status: 'caution',
       reasons: [{ code: 'ca_community', params: { n: 2 } }],
     });
+  });
+
+  it('says only "may pass through" an area whose outline is approximate', () => {
+    // Found in Phase 8C.1: a route was said to pass through Gulf of Mannar Marine
+    // National Park, drawn here as a circle round its published centre.
+    const park = 'Gulf of Mannar Marine National Park';
+    expect(judge({ areas: [park], approximateAreas: [park] }).reasons).toEqual([
+      { code: 'ca_zone_approx', params: { name: park } },
+    ]);
+    expect(judge({ areas: [park] }).reasons).toEqual([{ code: 'ca_zone', params: { name: park } }]);
+    for (const locale of SUPPORTED_LOCALES) {
+      const said = routeSentence({ code: 'ca_zone_approx', params: { name: park } }, locale);
+      expect(said, locale).toContain(park);
+      expect(said, locale).not.toBe(
+        routeSentence({ code: 'ca_zone', params: { name: park } }, locale),
+      );
+    }
   });
 
   it('keeps to the user’s own wave limit', () => {

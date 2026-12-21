@@ -71,6 +71,10 @@ export function emptyOutput(summary: string, status: AgentStatus = 'skipped'): A
 /** India Standard Time offset in minutes; all user-facing times are IST. */
 export const IST_OFFSET_MINUTES = 330;
 
+/** The Indian calendar day of an instant, YYYY-MM-DD. */
+export const istDay = (iso: string): string =>
+  new Date(Date.parse(iso) + IST_OFFSET_MINUTES * 60_000).toISOString().slice(0, 10);
+
 /**
  * Resolves a timeframe into an absolute window in IST.
  *

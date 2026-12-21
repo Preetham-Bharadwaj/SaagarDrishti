@@ -13,6 +13,7 @@ import { SpotLabels } from './SpotLabels';
 import { TripNote } from './TripNote';
 import { uiText, type UiKey } from '@/lib/i18n';
 import { tripHours, type RankedPfz } from '@/lib/pfzRanking';
+import { restrictionReason } from '@/lib/boundaryLook';
 import { whyText } from '@/lib/spotText';
 import { dayText, GAP_TEXT } from '@/lib/tripContext';
 
@@ -162,7 +163,7 @@ export function TripCards({
                   <span className="text-caution-ink">{t('spotWarningsUnread')}</span>
                 ) : null}
               </div>
-              <p className="mt-1 text-sm text-muted">{whyText(zone, t)}</p>
+              <p className="mt-1 text-sm text-muted">{whyText(zone, t, locale)}</p>
               {/* Why the decision is what it is, unless it is said above already. */}
               {!news && assessed?.gaps[0] && standing !== null && standing !== 'recommended' ? (
                 <p className="mt-1 text-sm text-caution-ink">{t(GAP_TEXT[assessed.gaps[0]])}</p>
@@ -211,7 +212,11 @@ export function TripCards({
                   </div>
                   {zone.advisory.geofenceWarning ? (
                     <div>
-                      <dd className="text-danger-ink">⚠ {zone.advisory.geofenceWarning}</dd>
+                      <dd className="text-danger-ink">
+                        ⚠{' '}
+                        {restrictionReason(zone.advisory.restriction, t, locale) ??
+                          zone.advisory.geofenceWarning}
+                      </dd>
                     </div>
                   ) : null}
                   <div>

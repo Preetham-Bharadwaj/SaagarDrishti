@@ -1,3 +1,4 @@
+import type { PfzRestriction } from './geofence';
 import type { GeoPoint, Position } from './geo';
 import type { RiskLevel } from './risk';
 
@@ -266,13 +267,14 @@ export interface PfzAdvisory {
   bearingDeg: number | null;
   description: string | null;
   /**
-   * Set when this advisory's own point falls inside a restricted area or
-   * marine protected area, or close to a maritime boundary — computed by
-   * checking the advisory's point against the same geofence used for the
-   * user's own position. Null when no concern was found. Never guessed: this
+   * Set when any part of this advisory's published line touches an area that
+   * is closed or whose rules are not known, or comes close to a maritime
+   * boundary, or lies beyond one. Null when no concern was found. Never guessed: this
    * only ever reflects a real PostGIS containment/distance check.
    */
   geofenceWarning: string | null;
+  /** The same concern as data, so that it can be said in the user's own language. */
+  restriction?: PfzRestriction;
   /** Conditions at the zone itself, when an answer compared zones. */
   conditions?: ZoneConditions;
 }

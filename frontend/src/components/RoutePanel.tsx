@@ -220,7 +220,7 @@ export function RoutePanel(props: RoutePanelProps) {
                         {/* The reason, unless it would only say the tags and the distance again. */}
                         {geofenceWarning !== null || !zone.usable ? (
                           <span className="mt-1 block text-xs text-foam-300">
-                            {whyText(zone, t)}
+                            {whyText(zone, t, locale)}
                           </span>
                         ) : null}
                       </button>

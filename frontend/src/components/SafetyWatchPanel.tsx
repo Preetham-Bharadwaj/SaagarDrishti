@@ -52,6 +52,8 @@ const ZONE_TITLE: Readonly<Record<string, UiKey>> = {
   international_boundary: 'titleBoundary',
   restricted_area: 'titleRestricted',
   marine_protected_area: 'titleProtected',
+  ecologically_sensitive: 'titleProtected',
+  port_restriction: 'titleRestricted',
 };
 
 export function safetyAlertTitle(alert: SafetyAlert, t: Translate): string {

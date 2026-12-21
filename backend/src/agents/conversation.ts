@@ -16,6 +16,7 @@ import {
   describeSafetyAlert,
   durationText,
   byPfzWay,
+  countryName,
   pfzInReach,
   pfzUsable,
   routeSentence,
@@ -30,12 +31,20 @@ import {
   WIND_THRESHOLDS_KMH,
 } from '@saagardrishti/shared';
 
+import { boundaryTalk, zoneRestrictionLine } from './boundaryTalk';
 import { satelliteDates } from './oceanDataAgent';
 import { genesisAhead } from '../datasources/imdOutlook';
 import { windowFor, type AgentContext } from './types';
 import { THUNDERSTORM_CODE } from './weatherAgent';
 import { quoteExternal } from '../llm/grounding';
-import { asksAboutOpenSeaWarnings, asksAboutPortWarnings, asksEffectOn } from '../llm/capabilities';
+import {
+  asksAboutOpenSeaWarnings,
+  asksAboutPortWarnings,
+  asksAboutRouteCrossing,
+  asksEffectOn,
+  asksToFishHere,
+  asksWhyBlocked,
+} from '../llm/capabilities';
 import { localText } from '../llm/localText';
 import { plainVerdict, talk, type TalkKey } from '../llm/talkText';
 import { matchShownZone } from '../services/conversationContext';
@@ -774,26 +783,14 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
   }
 
   // --- Boundaries ------------------------------------------------------------------------------
-  const near = (findings.geofence?.checks ?? []).filter(
-    (check) =>
-      check.warning !== null &&
-      // The 12 nm line is a jurisdiction, not something to keep clear of.
-      (check.zone.kind !== 'territorial_waters' || asked.has('CHECK_BOUNDARY')),
-  );
-  for (const { zone, inside, distanceToBoundaryKm } of near.slice(0, 3)) {
-    const values = { name: quoteExternal(zone.name), d: distanceToBoundaryKm.toFixed(0) };
-    const area = zone.kind === 'restricted_area' || zone.kind === 'marine_protected_area';
-    const twelve = zone.kind === 'territorial_waters';
-    const line = area
-      ? say(inside ? 'areaInside' : 'areaNear', values)
-      : twelve && zone.authority?.startsWith('Derived')
-        ? say('lineTwelve', values)
-        : say(zone.authority?.startsWith('Derived') ? 'lineNear' : 'lineNearOfficial', values);
-    (asked.has('CHECK_BOUNDARY') ? answer : notes).push(line);
-  }
-  if (asked.has('CHECK_BOUNDARY') && findings.geofence) {
-    if (near.length === 0) answer.push(say('noBoundary'));
-    if (findings.geofence.internationalBoundaryLoaded === false) {
+  const borders = boundaryTalk(context, findings, say);
+  notes.push(...borders.notes);
+  // Before the sea: "can I fish here?" is first about whether it is allowed.
+  answer.splice(asksToFishHere(context.question) ? 0 : answer.length, 0, ...borders.answer);
+  if (asked.has('CHECK_BOUNDARY')) {
+    // Unread is never "none near you".
+    if (!findings.geofence) keep.push(safetyLimitation('zones_unavailable', locale));
+    else if (findings.geofence.internationalBoundaryLoaded === false) {
       answer.push(safetyLimitation('boundary_not_loaded', locale));
     }
   }
@@ -816,13 +813,15 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     dir: direction(locale, zone.bearingDeg),
   });
   const against = ({ zone, rank }: Zone): string | null =>
-    zone.geofenceWarning !== null
-      ? say('avoidArea', { n: rank })
-      : zone.conditions?.officialWarning
-        ? say('avoidWarning', { n: rank })
-        : isRough(zone.conditions?.level)
-          ? say('avoidRough', { n: rank })
-          : null;
+    zone.restriction
+      ? zoneRestrictionLine(zone.restriction, rank, locale)
+      : zone.geofenceWarning !== null
+        ? say('avoidArea', { n: rank })
+        : zone.conditions?.officialWarning
+          ? say('avoidWarning', { n: rank })
+          : isRough(zone.conditions?.level)
+            ? say('avoidRough', { n: rank })
+            : null;
   // `none`: waves or wind not read. `partial`: both read, warnings not. Only
   // `full` can be a pick, but `partial` still has real figures to say.
   const readAt = ({ zone }: Zone): 'full' | 'partial' | 'none' =>
@@ -908,9 +907,14 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
   const aboutZones =
     // "Can I go, and where?" is told where in one sentence, after whether.
     (!fishing && asksAny(['FIND_PFZ', 'COMPARE_PFZ'])) ||
+    // "What about the second zone?" after a question about the border.
+    (asked.has('CHECK_BOUNDARY') && context.shownZone != null) ||
     // Where the fish may be now helps more than why they left.
     (asked.has('ANALYZE_FISH_PRODUCTIVITY') && zones.length > 0);
   const explainsChoice = asked.has('EXPLAIN_PREVIOUS_RESULT');
+  // "Is this zone restricted?", "why is it blocked?"
+  const aboutRestriction =
+    asked.has('CHECK_BOUNDARY') || (explainsChoice && asksWhyBlocked(context.question));
   // Nobody told to stay ashore needs a place to go.
   if (aboutZones || explainsChoice || (trip && plan.fishingTrip && !stayAshore)) {
     if (zones.length === 0 && seaSaid && !zonesRead && !aboutZones && !explainsChoice) {
@@ -933,7 +937,12 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
         else answer.push(...checkLine(nearest));
       };
       answer.push(...origin());
-      const pick = explainsChoice ? (target ?? best ?? zones[0]) : target;
+      const blockedZone = aboutRestriction
+        ? zones.find((entry) => entry.zone.restriction != null)
+        : undefined;
+      const pick = explainsChoice
+        ? (target ?? blockedZone ?? best ?? zones[0])
+        : (target ?? (plan.zoneReference?.kind === 'selected' ? blockedZone : undefined));
       if (context.shownZone && !target) answer.push(say('zoneGone'));
       else if (plan.zoneReference?.kind === 'rank' && !context.shownZone) {
         answer.push(say('zoneNoNumber'));
@@ -942,6 +951,7 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
         answer.push(say('zoneAbout', zoneValues(pick)));
         const why = against(pick);
         if (why) keep.push(why);
+        else if (aboutRestriction) answer.push(say('banNotKnown'));
         else answer.push(...waterThere(pick), ...tripLength(pick));
       } else if (trip && !aboutZones) {
         spotsFrom = answer.length;
@@ -1111,6 +1121,21 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
   let routeShown = false;
   if (wantsRoute) {
     const routes = findings.routeAssessment;
+    if (asksAboutRouteCrossing(context.question) && routes?.options.length) {
+      const first =
+        routes.options.find((entry) => entry.id === routes.selectedId) ?? routes.options[0];
+      const crossing = [...(first?.reasons ?? []), ...(first?.limitations ?? [])].find(
+        ({ code }) => code === 'in_boundary' || code === 'ca_boundary',
+      );
+      const neighbour = crossing?.params?.neighbour;
+      if (typeof neighbour === 'string') {
+        keep.push(say('routeBorder', { country: countryName(neighbour, locale) }));
+      } else if (first?.plan && findings.geofence?.internationalBoundaryLoaded) {
+        answer.push(say('routeNoBorder'), say('borderApprox'));
+      } else if (first?.plan) {
+        answer.push(safetyLimitation('boundary_not_loaded', locale));
+      }
+    }
     const option =
       routes?.options.find((entry) => entry.id === routes.selectedId) ??
       (trip ? undefined : routes?.options.find((entry) => entry.plan !== null));
@@ -1215,12 +1240,20 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     !context.assumedPlace &&
     Date.now() - Date.parse(watch.checkedAt) <= SAFETY_RULES.checkStaleMs
   ) {
-    const said = new Set(near.map(({ zone }) => zone.name));
+    // The boundary section has said these, from the same measurements.
+    const said = new Set(
+      (findings.geofence?.checks ?? [])
+        .filter(({ warning, zone }) => warning !== null && zone.kind !== 'territorial_waters')
+        .map(({ zone }) => zone.name),
+    );
+    const aboutBorder = asked.has('CHECK_BOUNDARY');
     notes.push(
       ...watch.alerts
         .filter(
           (alert) =>
-            (alert.hazardClass === 'boundary' && !said.has(String(alert.params.name))) ||
+            (alert.hazardClass === 'boundary' &&
+              !said.has(String(alert.params.name)) &&
+              !(aboutBorder && alert.params.neighbour)) ||
             alert.hazardClass === 'route' ||
             alert.params.destination,
         )

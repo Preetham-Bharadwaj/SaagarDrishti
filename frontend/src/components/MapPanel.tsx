@@ -1,7 +1,11 @@
 'use client';
 
 import {
+  countryName,
+  coverageGap,
   PFZ_REACH_KM,
+  safetyLimitation,
+  safetySentence,
   seaOfPoint,
   type CoastalFeature,
   type CommunityLayer,
@@ -58,6 +62,8 @@ interface MapPanelProps {
   alerts: MarineAlert[];
   alertStatus: AlertFeedStatus;
   zones: ZoneGeometry[];
+  /** The boundary the answer is about, if it is about one. */
+  askedBoundary?: { neighbour: string; nearest: GeoPoint } | null;
   cyclones: CycloneTrack[];
   /** The answer is about a whole sea: the map frames it and says which outlook it read. */
   region?: RegionAnswer | null;
@@ -129,6 +135,7 @@ export function MapPanel(props: MapPanelProps) {
     alerts,
     alertStatus,
     zones,
+    askedBoundary = null,
     cyclones,
     region = null,
     oceanField,
@@ -259,6 +266,21 @@ export function MapPanel(props: MapPanelProps) {
     wind: windField,
     chlorophyllRead,
   });
+  // What the lines on the map do not say about the water being looked at.
+  const boundaryGap = useMemo(() => {
+    const at = viewPoint ?? userLocation;
+    if (!at || zones.length === 0) return null;
+    const loaded = zones.flatMap(({ kind, neighbour }) =>
+      kind === 'international_boundary' && neighbour ? [neighbour] : [],
+    );
+    const gap = coverageGap(at, loaded);
+    if (gap?.reason === 'unresolved') {
+      return safetySentence(locale, 'boundary_unresolved', {
+        country: countryName(gap.neighbour, locale),
+      });
+    }
+    return gap ? safetyLimitation('boundary_not_loaded', locale) : null;
+  }, [viewPoint, userLocation, zones, locale]);
   const seaLayer = MAP_LAYERS.find(
     ({ id }) => SEA_LAYERS.includes(id) && visibleLayers.includes(id),
   );
@@ -311,6 +333,7 @@ export function MapPanel(props: MapPanelProps) {
           onSelectPfz={pick}
           alerts={alerts}
           zones={zones}
+          askedBoundary={askedBoundary}
           cyclones={regionStorms}
           region={region ?? null}
           oceanField={oceanField}
@@ -432,6 +455,8 @@ export function MapPanel(props: MapPanelProps) {
             field={oceanField}
             wind={windField}
             hour={hour}
+            limits={zones}
+            boundaryGap={boundaryGap}
             zonesNear={
               rankedPfz.filter(
                 ({ usable, wayKm }) => usable && wayKm !== null && wayKm <= PFZ_REACH_KM,

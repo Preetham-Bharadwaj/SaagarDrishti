@@ -8,7 +8,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import * as geoService from '../services/geoService';
-import { checkGeofence, listZoneGeometries } from '../services/zoneService';
+import { checkGeofence, listDatasets, listZoneGeometries } from '../services/zoneService';
 import { asyncRoute } from '../utils/asyncRoute';
 import { HttpError } from '../utils/httpError';
 import { parseOrThrow } from '../utils/validate';
@@ -122,7 +122,24 @@ const ZoneQuery = z.object({
       'international_boundary',
       'restricted_area',
       'marine_protected_area',
+      'seabed_boundary',
+      'port_restriction',
+      'ecologically_sensitive',
+      'disputed_area',
     ])
+    .optional(),
+  /** West, south, east, north: only what may touch this box. */
+  bbox: z
+    .string()
+    .transform((value) => value.split(',').map(Number))
+    .refine(
+      (box): box is [number, number, number, number] =>
+        box.length === 4 &&
+        box.every(Number.isFinite) &&
+        (box[0] as number) < (box[2] as number) &&
+        (box[1] as number) < (box[3] as number),
+      'bbox is west,south,east,north',
+    )
     .optional(),
   /** Douglas-Peucker tolerance in degrees; larger means a lighter payload. */
   simplify: z.coerce.number().min(0).max(0.5).default(0.02),
@@ -132,10 +149,22 @@ const ZoneQuery = z.object({
 geoRouter.get(
   '/zones',
   asyncRoute(async (req, res) => {
-    const { kind, simplify } = parseOrThrow(ZoneQuery, req.query);
+    const { kind, simplify, bbox } = parseOrThrow(ZoneQuery, req.query);
     try {
-      const zones = await listZoneGeometries(kind ? [kind] : undefined, simplify);
+      const zones = await listZoneGeometries(kind ? [kind] : undefined, simplify, bbox);
       res.json({ zones });
+    } catch (error) {
+      assertMigrated(error);
+    }
+  }),
+);
+
+/** Where the boundary data comes from and what each source may be used for. */
+geoRouter.get(
+  '/datasets',
+  asyncRoute(async (_req, res) => {
+    try {
+      res.json({ datasets: await listDatasets() });
     } catch (error) {
       assertMigrated(error);
     }

@@ -433,23 +433,24 @@ evidence, as a dashed outline on the map, and as a caveat in the answer.
 | EEZ (200 nm)               | 200 nm band, kept only where it is closer to India than to any neighbouring country | A median-line approximation. Far better than a plain buffer near Sri Lanka, but **not** the negotiated boundary.  |
 | Marine protected areas     | Circles around published centres of four real parks                                 | Shows roughly where they are, not their legal outline.                                                            |
 
-**The India–Sri Lanka IMBL is not shipped.** The Palk Bay boundary is where a
-wrong line has real consequences for Tamil Nadu fishermen, and no authoritative
-geometry was available to this build. The platform says nothing about it rather
-than drawing a guess. The safety watch says in every result at sea that it
-cannot warn about crossing it. No restricted area is shipped either. No
-answer draws a legal conclusion ("you have crossed") from an approximate line.
-
-**The best candidate found** is Marine Regions (Flanders Marine Institute,
-VLIZ): maritime boundaries version 12, <https://marineregions.org>, CC BY 4.0,
-with a public WFS. It holds the India–Sri Lanka treaty lines of 1974 and 1976,
-the Maldives treaty line and the 2014 Bangladesh award. The line with Pakistan
-is only a median line there, as none is agreed. It is **not imported**: its terms
-say it has no legal standing and is not for navigation. It is the right dataset
-to check an official line against. Legal geometry has to come from the Ministry
-of External Affairs or the National Hydrographic Office.
+**Maritime boundary lines (Phase 8C).** India's published agreements with Sri
+Lanka (1974, 1976), Myanmar (1986), Indonesia (1974/1977, sea floor) and Thailand
+(1978, sea floor), and the 2014 Bangladesh award, are held in the repository as
+**official documentary reference** lines: the agreed text, not an operational chart.
+Their datum is unstated and their accuracy unknown. They give an advisory distance
+only and can never establish that anybody crossed a border. Marine Regions v12
+(VLIZ, CC BY 4.0, research only) and OpenStreetMap protected-area outlines (ODbL)
+can be downloaded at import time and are **research grade**. No line is drawn with
+Pakistan (none is agreed, Sir Creek is unresolved) or the Maldives (no primary text
+held): those waters say so instead. Full register, licences and capabilities:
+[BOUNDARY_DATA_REGISTER.md](BOUNDARY_DATA_REGISTER.md); rules:
+[GEOFENCING.md](GEOFENCING.md). No restricted area with an enforceable rule is
+shipped, and no answer draws a legal conclusion from any line.
 
 ### Loading authoritative boundaries
+
+Boundary **lines** are imported with `npm run db:boundaries` (see
+[GEOFENCING.md](GEOFENCING.md#migration-and-import)). Areas:
 
 Drop GeoJSON into `backend/data/zones/` and re-run `npm run db:seed:geo`.
 A zone is loaded with `official = true`, and starts producing crossing
@@ -536,3 +537,6 @@ None needs a key or a payment, and none is a nautical chart.
 
 If a view cannot be loaded the map changes to the other one and says so. Between wind
 points the moving streaks are filled in by interpolation; beyond the grid nothing is drawn.
+
+The treaty positions were compared with the printed UN texts on 2026-12-21; see
+[PHASE_8C1_VERIFICATION.md](PHASE_8C1_VERIFICATION.md).

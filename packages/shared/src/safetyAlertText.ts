@@ -1,3 +1,4 @@
+import { countryName, isAreaKind } from './geofence';
 import type {
   SafetyActionCode,
   SafetyAlert,
@@ -24,8 +25,20 @@ type SentenceKey =
   | 'at_destination'
   /** Added when the boundary is a derived line. */
   | 'approximate'
+  /** The same for an area: an outline, not a line. */
+  | 'area_approximate'
+  /** Inside an outline nobody vouches for: "may be", never "you are". */
+  | 'area_maybe_inside'
   /** Added when the source could not be read again. */
   | 'not_rechecked'
+  /** A boundary line is spoken of by the country behind it, not by a dataset's name. */
+  | 'line_near'
+  | 'line_approaching'
+  | 'line_leaving'
+  | 'line_uncertain'
+  | 'seabed_near'
+  /** Two sources put the line in different places. */
+  | 'conflict'
   | `act_${SafetyActionCode}`
   | `limit_${SafetyLimitationCode}`
   | `assess_${SafetyAssessment['status']}`;
@@ -40,10 +53,35 @@ const EN: Sentences = {
   thunderstorm: 'Thunderstorms are in the forecast from {time}. This is not observed lightning.',
   visibility_low: 'Visibility may fall to {v} km, lowest {time}.',
   zone_inside: 'You are inside {name}. Fishing may be restricted here.',
+  area_maybe_inside:
+    'By our approximate map you may be inside {name}. Fishing may be restricted there. Check with your harbour.',
+  area_approximate: 'Our outline of this area is approximate, not its legal limit.',
   zone_near: '{name} is about {d} km away.',
   zone_approaching: 'You are moving towards {name}: about {d} km, {m} minutes.',
   zone_uncertain:
     'Your GPS is only accurate to {a} m, and {name} is {d} km away. You may already be at it or across it.',
+  line_near: 'The mapped sea boundary with {country} is about {d} km away.',
+  line_approaching:
+    'You seem to be moving towards the mapped sea boundary with {country}: about {d} km, roughly {m} minutes at this pace.',
+  line_leaving:
+    'The mapped sea boundary with {country} is about {d} km away, and you seem to be moving away from it.',
+  line_uncertain:
+    'Your GPS is only accurate to {a} m, and the mapped sea boundary with {country} is {d} km away. Which side of it you are on cannot be confirmed.',
+  boundary_crossing:
+    'You may have crossed the mapped sea boundary with {country}. This app cannot confirm it. Check your position and call the Coast Guard if you are unsure.',
+  seabed_near:
+    'The sea-floor boundary with {country} is about {d} km away. It does not divide the water above it.',
+  boundary_unresolved:
+    'India and {country} have no agreed sea boundary in this water, so this app cannot say how near the border is. Stay well inside and ask the Coast Guard.',
+  zone_leaving: '{name} is about {d} km away, and you seem to be moving away from it.',
+  entry_prohibited: 'You are inside {name}. Boats may not enter it.',
+  fishing_prohibited: 'You are inside {name}. Fishing is not allowed there.',
+  conflict: 'Our sources do not agree on where this line is, so the nearer one was used.',
+  limit_boundary_unresolved:
+    'No agreed sea boundary exists in this water, so we cannot warn you near one.',
+  limit_boundary_out_of_date:
+    'Some boundary data here is past its last day. Check with the authority.',
+  limit_position_jump: 'Your GPS position jumped, so movement could not be judged.',
   zone_outside: 'You appear to be outside {name}.',
   community_hazard: 'Reported by fishermen about {d} km away ({n}). Not verified.',
   route_restricted: 'Your planned route crosses {name}.',
@@ -87,10 +125,33 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     thunderstorm: '{time} से गरज-चमक का अनुमान है। यह देखी गई बिजली नहीं है।',
     visibility_low: 'दृश्यता घटकर {v} km हो सकती है, सबसे कम {time}।',
     zone_inside: 'आप {name} के अंदर हैं। यहाँ मछली पकड़ने पर रोक हो सकती है।',
+    area_maybe_inside:
+      'हमारे अनुमानित नक्शे के अनुसार आप {name} के अंदर हो सकते हैं। वहाँ मछली पकड़ने पर रोक हो सकती है। अपने बंदरगाह से पूछें।',
+    area_approximate: 'इस क्षेत्र की हमारी रूपरेखा अनुमानित है, उसकी कानूनी सीमा नहीं।',
     zone_near: '{name} लगभग {d} km दूर है।',
     zone_approaching: 'आप {name} की ओर बढ़ रहे हैं: लगभग {d} km, {m} मिनट।',
     zone_uncertain:
       'आपका GPS केवल {a} m तक सही है और {name} {d} km दूर है। हो सकता है आप वहाँ पहुँच चुके हों या पार कर चुके हों।',
+    line_near: '{country} के साथ की नक्शे वाली समुद्री सीमा लगभग {d} km दूर है।',
+    line_approaching:
+      'आप {country} के साथ की नक्शे वाली समुद्री सीमा की ओर बढ़ते लग रहे हैं: लगभग {d} km, इस गति से करीब {m} मिनट।',
+    line_leaving:
+      '{country} के साथ की नक्शे वाली समुद्री सीमा लगभग {d} km दूर है, और आप उससे दूर जाते लग रहे हैं।',
+    line_uncertain:
+      'आपका GPS केवल {a} m तक सही है और {country} के साथ की नक्शे वाली समुद्री सीमा {d} km दूर है। आप उसके किस तरफ़ हैं, यह पक्का नहीं कहा जा सकता।',
+    boundary_crossing:
+      'हो सकता है आप {country} के साथ की नक्शे वाली समुद्री सीमा पार कर चुके हों। यह ऐप इसकी पुष्टि नहीं कर सकता। अपनी जगह जाँचें और पक्का न हो तो तटरक्षक बल को फ़ोन करें।',
+    seabed_near: '{country} के साथ की समुद्र-तल की सीमा लगभग {d} km दूर है। वह ऊपर के पानी को नहीं बाँटती।',
+    boundary_unresolved:
+      'इस समुद्र में भारत और {country} के बीच कोई तय सीमा नहीं है, इसलिए यह ऐप नहीं बता सकता कि सीमा कितनी पास है। काफ़ी अंदर ही रहें और तटरक्षक बल से पूछें।',
+    zone_leaving: '{name} लगभग {d} km दूर है, और आप उससे दूर जाते लग रहे हैं।',
+    entry_prohibited: 'आप {name} के अंदर हैं। वहाँ नावों का जाना मना है।',
+    fishing_prohibited: 'आप {name} के अंदर हैं। वहाँ मछली पकड़ना मना है।',
+    conflict: 'यह रेखा कहाँ है, इस पर हमारे स्रोत एकमत नहीं हैं, इसलिए पास वाली ली गई है।',
+    limit_boundary_unresolved:
+      'इस समुद्र में कोई तय समुद्री सीमा नहीं है, इसलिए हम उसके पास चेतावनी नहीं दे सकते।',
+    limit_boundary_out_of_date: 'यहाँ का कुछ सीमा डेटा अपनी आख़िरी तारीख़ पार कर चुका है। विभाग से पूछें।',
+    limit_position_jump: 'आपकी GPS स्थिति अचानक बदल गई, इसलिए चाल का पता नहीं चल सका।',
     zone_outside: 'आप {name} के बाहर लगते हैं।',
     community_hazard: 'मछुआरों ने लगभग {d} km दूर इसकी सूचना दी ({n})। जाँचा नहीं गया।',
     route_restricted: 'आपका रास्ता {name} से होकर जाता है।',
@@ -130,10 +191,34 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     thunderstorm: '{time} पासून गडगडाटी वादळाचा अंदाज आहे. ही प्रत्यक्ष दिसलेली वीज नाही.',
     visibility_low: 'दृश्यता {v} km पर्यंत कमी होऊ शकते, सर्वात कमी {time}.',
     zone_inside: 'तुम्ही {name} च्या आत आहात. इथे मासेमारीवर निर्बंध असू शकतात.',
+    area_maybe_inside:
+      'आमच्या अंदाजे नकाशानुसार तुम्ही {name} च्या आत असू शकता. तिथे मासेमारीवर बंदी असू शकते. तुमच्या बंदरात विचारा.',
+    area_approximate: 'या क्षेत्राची आमची रूपरेषा अंदाजे आहे, तिची कायदेशीर सीमा नाही.',
     zone_near: '{name} सुमारे {d} km दूर आहे.',
     zone_approaching: 'तुम्ही {name} कडे जात आहात: सुमारे {d} km, {m} मिनिटे.',
     zone_uncertain:
       'तुमचे GPS फक्त {a} m पर्यंत अचूक आहे आणि {name} {d} km दूर आहे. तुम्ही तिथे पोहोचला असाल किंवा ते ओलांडले असेल.',
+    line_near: '{country} सोबतची नकाशावरील सागरी सीमा सुमारे {d} km दूर आहे.',
+    line_approaching:
+      'तुम्ही {country} सोबतच्या नकाशावरील सागरी सीमेकडे जात आहात असे दिसते: सुमारे {d} km, या वेगाने साधारण {m} मिनिटे.',
+    line_leaving:
+      '{country} सोबतची नकाशावरील सागरी सीमा सुमारे {d} km दूर आहे, आणि तुम्ही तिच्यापासून दूर जात आहात असे दिसते.',
+    line_uncertain:
+      'तुमचा GPS फक्त {a} m पर्यंत अचूक आहे आणि {country} सोबतची नकाशावरील सागरी सीमा {d} km दूर आहे. तुम्ही तिच्या कोणत्या बाजूला आहात हे नक्की सांगता येत नाही.',
+    boundary_crossing:
+      'तुम्ही {country} सोबतची नकाशावरील सागरी सीमा ओलांडली असू शकते. हे अ‍ॅप त्याची खात्री करू शकत नाही. तुमची जागा तपासा आणि खात्री नसेल तर तटरक्षक दलाला फोन करा.',
+    seabed_near:
+      '{country} सोबतची समुद्रतळाची सीमा सुमारे {d} km दूर आहे. ती वरच्या पाण्याची वाटणी करत नाही.',
+    boundary_unresolved:
+      'या समुद्रात भारत आणि {country} यांच्यात ठरलेली सीमा नाही, म्हणून सीमा किती जवळ आहे हे हे अ‍ॅप सांगू शकत नाही. बरेच आतच रहा आणि तटरक्षक दलाला विचारा.',
+    zone_leaving: '{name} सुमारे {d} km दूर आहे, आणि तुम्ही त्यापासून दूर जात आहात असे दिसते.',
+    entry_prohibited: 'तुम्ही {name} च्या आत आहात. तिथे बोटींना प्रवेश मनाई आहे.',
+    fishing_prohibited: 'तुम्ही {name} च्या आत आहात. तिथे मासेमारीला मनाई आहे.',
+    conflict: 'ही रेषा कुठे आहे याबद्दल आमचे स्रोत एकमत नाहीत, म्हणून जवळची रेषा घेतली आहे.',
+    limit_boundary_unresolved:
+      'या समुद्रात ठरलेली सागरी सीमा नाही, म्हणून तिच्याजवळ आम्ही इशारा देऊ शकत नाही.',
+    limit_boundary_out_of_date: 'इथल्या काही सीमा माहितीची मुदत संपली आहे. विभागाकडे विचारा.',
+    limit_position_jump: 'तुमचे GPS स्थान अचानक बदलले, म्हणून हालचाल ठरवता आली नाही.',
     zone_outside: 'तुम्ही {name} च्या बाहेर असल्याचे दिसते.',
     community_hazard: 'मच्छिमारांनी सुमारे {d} km दूर हे कळवले ({n}). पडताळलेले नाही.',
     route_restricted: 'तुमचा मार्ग {name} मधून जातो.',
@@ -172,10 +257,33 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     thunderstorm: '{time} থেকে বজ্রঝড়ের পূর্বাভাস আছে। এটি দেখা যাওয়া বজ্রপাত নয়।',
     visibility_low: 'দৃশ্যমানতা কমে {v} km হতে পারে, সবচেয়ে কম {time}।',
     zone_inside: 'আপনি {name}-এর ভিতরে আছেন। এখানে মাছ ধরায় নিষেধ থাকতে পারে।',
+    area_maybe_inside:
+      'আমাদের আনুমানিক মানচিত্র অনুযায়ী আপনি {name}-এর ভিতরে থাকতে পারেন। সেখানে মাছ ধরায় নিষেধ থাকতে পারে। আপনার বন্দরে জিজ্ঞাসা করুন।',
+    area_approximate: 'এই এলাকার আমাদের রূপরেখা আনুমানিক, এর আইনি সীমানা নয়।',
     zone_near: '{name} প্রায় {d} km দূরে।',
     zone_approaching: 'আপনি {name}-এর দিকে যাচ্ছেন: প্রায় {d} km, {m} মিনিট।',
     zone_uncertain:
       'আপনার GPS মাত্র {a} m পর্যন্ত সঠিক, আর {name} {d} km দূরে। আপনি হয়তো সেখানে পৌঁছে গেছেন বা পার হয়ে গেছেন।',
+    line_near: '{country}-এর সঙ্গে মানচিত্রের সমুদ্রসীমা প্রায় {d} km দূরে।',
+    line_approaching:
+      'আপনি {country}-এর সঙ্গে মানচিত্রের সমুদ্রসীমার দিকে এগোচ্ছেন মনে হচ্ছে: প্রায় {d} km, এই গতিতে মোটামুটি {m} মিনিট।',
+    line_leaving:
+      '{country}-এর সঙ্গে মানচিত্রের সমুদ্রসীমা প্রায় {d} km দূরে, আর আপনি তা থেকে দূরে যাচ্ছেন মনে হচ্ছে।',
+    line_uncertain:
+      'আপনার GPS মাত্র {a} m পর্যন্ত সঠিক, আর {country}-এর সঙ্গে মানচিত্রের সমুদ্রসীমা {d} km দূরে। আপনি তার কোন দিকে আছেন, নিশ্চিত বলা যায় না।',
+    boundary_crossing:
+      'আপনি হয়তো {country}-এর সঙ্গে মানচিত্রের সমুদ্রসীমা পার হয়েছেন। এই অ্যাপ তা নিশ্চিত করতে পারে না। নিজের অবস্থান দেখুন, নিশ্চিত না হলে উপকূলরক্ষীকে ফোন করুন।',
+    seabed_near: '{country}-এর সঙ্গে সমুদ্রতলের সীমা প্রায় {d} km দূরে। এটি উপরের জল ভাগ করে না।',
+    boundary_unresolved:
+      'এই সমুদ্রে ভারত ও {country}-এর মধ্যে কোনো স্থির করা সীমা নেই, তাই সীমা কত কাছে এই অ্যাপ বলতে পারে না। অনেকটা ভিতরে থাকুন এবং উপকূলরক্ষীকে জিজ্ঞাসা করুন।',
+    zone_leaving: '{name} প্রায় {d} km দূরে, আর আপনি তা থেকে দূরে যাচ্ছেন মনে হচ্ছে।',
+    entry_prohibited: 'আপনি {name}-এর ভিতরে আছেন। সেখানে নৌকার প্রবেশ নিষেধ।',
+    fishing_prohibited: 'আপনি {name}-এর ভিতরে আছেন। সেখানে মাছ ধরা নিষেধ।',
+    conflict: 'রেখাটি কোথায়, তা নিয়ে আমাদের উৎসগুলি একমত নয়, তাই কাছেরটি নেওয়া হয়েছে।',
+    limit_boundary_unresolved:
+      'এই সমুদ্রে কোনো স্থির করা সমুদ্রসীমা নেই, তাই তার কাছে আমরা সতর্ক করতে পারি না।',
+    limit_boundary_out_of_date: 'এখানকার কিছু সীমা-তথ্যের মেয়াদ শেষ। কর্তৃপক্ষকে জিজ্ঞাসা করুন।',
+    limit_position_jump: 'আপনার GPS অবস্থান হঠাৎ লাফিয়েছে, তাই চলাচল বোঝা যায়নি।',
     zone_outside: 'মনে হচ্ছে আপনি {name}-এর বাইরে আছেন।',
     community_hazard: 'জেলেরা প্রায় {d} km দূরে এটি জানিয়েছেন ({n})। যাচাই করা হয়নি।',
     route_restricted: 'আপনার পথ {name} পার হয়ে যায়।',
@@ -214,10 +322,35 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     thunderstorm: '{time} முதல் இடியுடன் கூடிய மழை எதிர்பார்க்கப்படுகிறது. இது நேரில் காணப்பட்ட மின்னல் அல்ல.',
     visibility_low: 'பார்வைத் தூரம் {v} km ஆகக் குறையலாம், மிகக் குறைவு {time}.',
     zone_inside: 'நீங்கள் {name} பகுதிக்குள் இருக்கிறீர்கள். இங்கு மீன்பிடிக்கத் தடை இருக்கலாம்.',
+    area_maybe_inside:
+      'எங்கள் தோராயமான வரைபடப்படி நீங்கள் {name} உள்ளே இருக்கலாம். அங்கே மீன்பிடிக்கத் தடை இருக்கலாம். உங்கள் துறைமுகத்தில் கேளுங்கள்.',
+    area_approximate: 'இந்தப் பகுதிக்கான எங்கள் வரைவு தோராயமானது, அதன் சட்டப்பூர்வ எல்லை அல்ல.',
     zone_near: '{name} சுமார் {d} km தொலைவில் உள்ளது.',
     zone_approaching: 'நீங்கள் {name} நோக்கிச் செல்கிறீர்கள்: சுமார் {d} km, {m} நிமிடம்.',
     zone_uncertain:
       'உங்கள் GPS {a} m வரை மட்டுமே துல்லியம், {name} {d} km தொலைவில் உள்ளது. நீங்கள் ஏற்கனவே அங்கு இருக்கலாம் அல்லது கடந்திருக்கலாம்.',
+    line_near: '{country} உடனான வரைபடக் கடல் எல்லை சுமார் {d} km தூரத்தில் உள்ளது.',
+    line_approaching:
+      'நீங்கள் {country} உடனான வரைபடக் கடல் எல்லையை நோக்கிப் போவதாகத் தெரிகிறது: சுமார் {d} km, இந்த வேகத்தில் ஏறக்குறைய {m} நிமிடம்.',
+    line_leaving:
+      '{country} உடனான வரைபடக் கடல் எல்லை சுமார் {d} km தூரத்தில் உள்ளது, நீங்கள் அதிலிருந்து விலகிப் போவதாகத் தெரிகிறது.',
+    line_uncertain:
+      'உங்கள் GPS {a} m வரை மட்டுமே சரியானது, {country} உடனான வரைபடக் கடல் எல்லை {d} km தூரத்தில் உள்ளது. அதன் எந்தப் பக்கம் இருக்கிறீர்கள் என்று உறுதியாகச் சொல்ல முடியாது.',
+    boundary_crossing:
+      '{country} உடனான வரைபடக் கடல் எல்லையை நீங்கள் தாண்டியிருக்கலாம். இந்தச் செயலியால் அதை உறுதி செய்ய முடியாது. உங்கள் இடத்தைச் சரிபாருங்கள், சந்தேகம் என்றால் கடலோரக் காவல்படையை அழையுங்கள்.',
+    seabed_near:
+      '{country} உடனான கடல் தரை எல்லை சுமார் {d} km தூரத்தில் உள்ளது. அது மேலே உள்ள நீரைப் பிரிப்பதில்லை.',
+    boundary_unresolved:
+      'இந்தக் கடலில் இந்தியாவுக்கும் {country}-க்கும் இடையே ஒப்புக்கொண்ட எல்லை இல்லை, எனவே எல்லை எவ்வளவு அருகில் என்று இந்தச் செயலியால் சொல்ல முடியாது. நன்றாக உள்ளேயே இருங்கள், கடலோரக் காவல்படையிடம் கேளுங்கள்.',
+    zone_leaving: '{name} சுமார் {d} km தூரத்தில் உள்ளது, நீங்கள் அதிலிருந்து விலகிப் போவதாகத் தெரிகிறது.',
+    entry_prohibited: 'நீங்கள் {name} உள்ளே இருக்கிறீர்கள். அங்கே படகுகள் நுழையத் தடை.',
+    fishing_prohibited: 'நீங்கள் {name} உள்ளே இருக்கிறீர்கள். அங்கே மீன்பிடிக்கத் தடை.',
+    conflict: 'இந்தக் கோடு எங்கே என்பதில் எங்கள் ஆதாரங்கள் ஒத்துப்போகவில்லை, எனவே அருகில் உள்ளதை எடுத்தோம்.',
+    limit_boundary_unresolved:
+      'இந்தக் கடலில் ஒப்புக்கொண்ட எல்லை இல்லை, எனவே அதன் அருகே எங்களால் எச்சரிக்க முடியாது.',
+    limit_boundary_out_of_date:
+      'இங்குள்ள சில எல்லைத் தகவல்களின் காலம் முடிந்துவிட்டது. அதிகாரிகளிடம் கேளுங்கள்.',
+    limit_position_jump: 'உங்கள் GPS இடம் திடீரென்று தாவியது, எனவே நகர்வைக் கணிக்க முடியவில்லை.',
     zone_outside: 'நீங்கள் {name} பகுதிக்கு வெளியே இருப்பதாகத் தெரிகிறது.',
     community_hazard: 'சுமார் {d} km தொலைவில் மீனவர்கள் தெரிவித்தது ({n}). சரிபார்க்கப்படவில்லை.',
     route_restricted: 'உங்கள் வழி {name} பகுதியைக் கடக்கிறது.',
@@ -258,10 +391,32 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     thunderstorm: '{time} నుండి ఉరుములతో వాన అంచనా ఉంది. ఇది కళ్లారా చూసిన పిడుగు కాదు.',
     visibility_low: 'కనిపించే దూరం {v} km కి తగ్గవచ్చు, అత్యల్పం {time}.',
     zone_inside: 'మీరు {name} లోపల ఉన్నారు. ఇక్కడ చేపల వేటపై నిషేధం ఉండవచ్చు.',
+    area_maybe_inside:
+      'మా అంచనా మ్యాప్ ప్రకారం మీరు {name} లోపల ఉండవచ్చు. అక్కడ చేపలు పట్టడంపై నిషేధం ఉండవచ్చు. మీ ఓడరేవులో అడగండి.',
+    area_approximate: 'ఈ ప్రాంతం గురించి మా రూపురేఖ అంచనా మాత్రమే, దాని చట్టబద్ధమైన హద్దు కాదు.',
     zone_near: '{name} సుమారు {d} km దూరంలో ఉంది.',
     zone_approaching: 'మీరు {name} వైపు వెళ్తున్నారు: సుమారు {d} km, {m} నిమిషాలు.',
     zone_uncertain:
       'మీ GPS {a} m వరకే ఖచ్చితం, {name} {d} km దూరంలో ఉంది. మీరు ఇప్పటికే అక్కడ ఉండవచ్చు లేదా దాటి ఉండవచ్చు.',
+    line_near: '{country}తో మ్యాప్‌లోని సముద్ర సరిహద్దు సుమారు {d} km దూరంలో ఉంది.',
+    line_approaching:
+      'మీరు {country}తో మ్యాప్‌లోని సముద్ర సరిహద్దు వైపు వెళ్తున్నట్లు ఉంది: సుమారు {d} km, ఈ వేగంతో దాదాపు {m} నిమిషాలు.',
+    line_leaving:
+      '{country}తో మ్యాప్‌లోని సముద్ర సరిహద్దు సుమారు {d} km దూరంలో ఉంది, మీరు దాని నుండి దూరంగా వెళ్తున్నట్లు ఉంది.',
+    line_uncertain:
+      'మీ GPS {a} m వరకు మాత్రమే కచ్చితం, {country}తో మ్యాప్‌లోని సముద్ర సరిహద్దు {d} km దూరంలో ఉంది. మీరు దానికి ఏ వైపు ఉన్నారో ఖచ్చితంగా చెప్పలేము.',
+    boundary_crossing:
+      'మీరు {country}తో మ్యాప్‌లోని సముద్ర సరిహద్దును దాటి ఉండవచ్చు. ఈ యాప్ దాన్ని నిర్ధారించలేదు. మీ స్థానం చూసుకోండి, సందేహం ఉంటే కోస్ట్ గార్డ్‌కు ఫోన్ చేయండి.',
+    seabed_near: '{country}తో సముద్ర గర్భ సరిహద్దు సుమారు {d} km దూరంలో ఉంది. అది పైనున్న నీటిని విభజించదు.',
+    boundary_unresolved:
+      'ఈ సముద్రంలో భారత్, {country} మధ్య ఒప్పుకున్న సరిహద్దు లేదు, కాబట్టి సరిహద్దు ఎంత దగ్గరో ఈ యాప్ చెప్పలేదు. బాగా లోపలే ఉండండి, కోస్ట్ గార్డ్‌ను అడగండి.',
+    zone_leaving: '{name} సుమారు {d} km దూరంలో ఉంది, మీరు దాని నుండి దూరంగా వెళ్తున్నట్లు ఉంది.',
+    entry_prohibited: 'మీరు {name} లోపల ఉన్నారు. అక్కడికి పడవలు వెళ్లకూడదు.',
+    fishing_prohibited: 'మీరు {name} లోపల ఉన్నారు. అక్కడ చేపలు పట్టకూడదు.',
+    conflict: 'ఈ రేఖ ఎక్కడ అన్నదానిపై మా ఆధారాలు ఏకీభవించడం లేదు, కాబట్టి దగ్గరిది తీసుకున్నాం.',
+    limit_boundary_unresolved: 'ఈ సముద్రంలో ఒప్పుకున్న సరిహద్దు లేదు, కాబట్టి దాని దగ్గర మేము హెచ్చరించలేము.',
+    limit_boundary_out_of_date: 'ఇక్కడి కొంత సరిహద్దు సమాచారం గడువు దాటింది. అధికారులను అడగండి.',
+    limit_position_jump: 'మీ GPS స్థానం ఒక్కసారిగా మారింది, కాబట్టి కదలికను అంచనా వేయలేకపోయాం.',
     zone_outside: 'మీరు {name} బయట ఉన్నట్లు కనిపిస్తోంది.',
     community_hazard: 'సుమారు {d} km దూరంలో మత్స్యకారులు తెలిపారు ({n}). ధృవీకరించలేదు.',
     route_restricted: 'మీ మార్గం {name} గుండా వెళ్తుంది.',
@@ -299,10 +454,34 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     thunderstorm: '{time} മുതൽ ഇടിമിന്നൽ പ്രവചിക്കുന്നു. ഇത് നേരിട്ട് കണ്ട മിന്നലല്ല.',
     visibility_low: 'കാഴ്ചദൂരം {v} km ആയി കുറഞ്ഞേക്കാം, ഏറ്റവും കുറവ് {time}.',
     zone_inside: 'നിങ്ങൾ {name} ഉള്ളിലാണ്. ഇവിടെ മീൻപിടിത്തത്തിന് നിയന്ത്രണം ഉണ്ടാകാം.',
+    area_maybe_inside:
+      'ഞങ്ങളുടെ ഏകദേശ മാപ്പ് പ്രകാരം നിങ്ങൾ {name} ഉള്ളിലായിരിക്കാം. അവിടെ മീൻപിടിത്തത്തിന് നിയന്ത്രണം ഉണ്ടാകാം. നിങ്ങളുടെ തുറമുഖത്ത് ചോദിക്കുക.',
+    area_approximate: 'ഈ പ്രദേശത്തിന്റെ ഞങ്ങളുടെ രൂപരേഖ ഏകദേശമാണ്, അതിന്റെ നിയമപരമായ അതിരല്ല.',
     zone_near: '{name} ഏകദേശം {d} km അകലെയാണ്.',
     zone_approaching: 'നിങ്ങൾ {name} ഭാഗത്തേക്ക് നീങ്ങുന്നു: ഏകദേശം {d} km, {m} മിനിറ്റ്.',
     zone_uncertain:
       'നിങ്ങളുടെ GPS {a} m വരെ മാത്രമേ കൃത്യമുള്ളൂ, {name} {d} km അകലെയാണ്. നിങ്ങൾ ഇതിനകം അവിടെ എത്തിയിരിക്കാം, അല്ലെങ്കിൽ കടന്നിരിക്കാം.',
+    line_near: '{country}-യുമായുള്ള മാപ്പിലെ കടൽ അതിർത്തി ഏകദേശം {d} km അകലെയാണ്.',
+    line_approaching:
+      'നിങ്ങൾ {country}-യുമായുള്ള മാപ്പിലെ കടൽ അതിർത്തിയിലേക്ക് നീങ്ങുന്നതായി തോന്നുന്നു: ഏകദേശം {d} km, ഈ വേഗത്തിൽ ഏതാണ്ട് {m} മിനിറ്റ്.',
+    line_leaving:
+      '{country}-യുമായുള്ള മാപ്പിലെ കടൽ അതിർത്തി ഏകദേശം {d} km അകലെയാണ്, നിങ്ങൾ അതിൽ നിന്ന് അകന്നുപോകുന്നതായി തോന്നുന്നു.',
+    line_uncertain:
+      'നിങ്ങളുടെ GPS {a} m വരെ മാത്രമേ കൃത്യമുള്ളൂ, {country}-യുമായുള്ള മാപ്പിലെ കടൽ അതിർത്തി {d} km അകലെയാണ്. നിങ്ങൾ അതിന്റെ ഏത് വശത്താണെന്ന് ഉറപ്പിക്കാനാവില്ല.',
+    boundary_crossing:
+      '{country}-യുമായുള്ള മാപ്പിലെ കടൽ അതിർത്തി നിങ്ങൾ കടന്നിരിക്കാം. ഈ ആപ്പിന് അത് ഉറപ്പിക്കാനാവില്ല. നിങ്ങളുടെ സ്ഥാനം പരിശോധിക്കുക, സംശയമുണ്ടെങ്കിൽ കോസ്റ്റ് ഗാർഡിനെ വിളിക്കുക.',
+    seabed_near:
+      '{country}-യുമായുള്ള കടൽത്തട്ട് അതിർത്തി ഏകദേശം {d} km അകലെയാണ്. അത് മുകളിലെ വെള്ളത്തെ വിഭജിക്കുന്നില്ല.',
+    boundary_unresolved:
+      'ഈ കടലിൽ ഇന്ത്യയും {country}-ഉം തമ്മിൽ സമ്മതിച്ച അതിർത്തിയില്ല, അതിനാൽ അതിർത്തി എത്ര അടുത്താണെന്ന് ഈ ആപ്പിന് പറയാനാവില്ല. നന്നായി ഉള്ളിൽ തന്നെ നിൽക്കുക, കോസ്റ്റ് ഗാർഡിനോട് ചോദിക്കുക.',
+    zone_leaving: '{name} ഏകദേശം {d} km അകലെയാണ്, നിങ്ങൾ അതിൽ നിന്ന് അകന്നുപോകുന്നതായി തോന്നുന്നു.',
+    entry_prohibited: 'നിങ്ങൾ {name} ഉള്ളിലാണ്. അവിടെ ബോട്ടുകൾക്ക് പ്രവേശനമില്ല.',
+    fishing_prohibited: 'നിങ്ങൾ {name} ഉള്ളിലാണ്. അവിടെ മീൻപിടിത്തം പാടില്ല.',
+    conflict: 'ഈ രേഖ എവിടെയാണെന്നതിൽ ഞങ്ങളുടെ ഉറവിടങ്ങൾ യോജിക്കുന്നില്ല, അതിനാൽ അടുത്തുള്ളത് എടുത്തു.',
+    limit_boundary_unresolved:
+      'ഈ കടലിൽ സമ്മതിച്ച അതിർത്തിയില്ല, അതിനാൽ അതിനടുത്ത് ഞങ്ങൾക്ക് മുന്നറിയിപ്പ് നൽകാനാവില്ല.',
+    limit_boundary_out_of_date: 'ഇവിടത്തെ ചില അതിർത്തി വിവരങ്ങളുടെ കാലാവധി കഴിഞ്ഞു. അധികൃതരോട് ചോദിക്കുക.',
+    limit_position_jump: 'നിങ്ങളുടെ GPS സ്ഥാനം പെട്ടെന്ന് മാറി, അതിനാൽ നീക്കം വിലയിരുത്താനായില്ല.',
     zone_outside: 'നിങ്ങൾ {name} പുറത്താണെന്ന് തോന്നുന്നു.',
     community_hazard: 'ഏകദേശം {d} km അകലെ മത്സ്യത്തൊഴിലാളികൾ അറിയിച്ചത് ({n}). സ്ഥിരീകരിച്ചിട്ടില്ല.',
     route_restricted: 'നിങ്ങളുടെ വഴി {name} കടന്നുപോകുന്നു.',
@@ -343,10 +522,32 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     thunderstorm: '{time} ರಿಂದ ಗುಡುಗು ಸಹಿತ ಮಳೆಯ ಮುನ್ಸೂಚನೆ ಇದೆ. ಇದು ಕಣ್ಣಾರೆ ಕಂಡ ಮಿಂಚಲ್ಲ.',
     visibility_low: 'ಗೋಚರತೆ {v} km ಗೆ ಇಳಿಯಬಹುದು, ಅತಿ ಕಡಿಮೆ {time}.',
     zone_inside: 'ನೀವು {name} ಒಳಗೆ ಇದ್ದೀರಿ. ಇಲ್ಲಿ ಮೀನುಗಾರಿಕೆಗೆ ನಿರ್ಬಂಧ ಇರಬಹುದು.',
+    area_maybe_inside:
+      'ನಮ್ಮ ಅಂದಾಜು ನಕ್ಷೆಯ ಪ್ರಕಾರ ನೀವು {name} ಒಳಗೆ ಇರಬಹುದು. ಅಲ್ಲಿ ಮೀನುಗಾರಿಕೆಗೆ ನಿರ್ಬಂಧ ಇರಬಹುದು. ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.',
+    area_approximate: 'ಈ ಪ್ರದೇಶದ ನಮ್ಮ ರೂಪರೇಖೆ ಅಂದಾಜು ಮಾತ್ರ, ಅದರ ಕಾನೂನುಬದ್ಧ ಗಡಿ ಅಲ್ಲ.',
     zone_near: '{name} ಸುಮಾರು {d} km ದೂರದಲ್ಲಿದೆ.',
     zone_approaching: 'ನೀವು {name} ಕಡೆಗೆ ಹೋಗುತ್ತಿದ್ದೀರಿ: ಸುಮಾರು {d} km, {m} ನಿಮಿಷ.',
     zone_uncertain:
       'ನಿಮ್ಮ GPS {a} m ವರೆಗೆ ಮಾತ್ರ ನಿಖರ, {name} {d} km ದೂರದಲ್ಲಿದೆ. ನೀವು ಈಗಾಗಲೇ ಅಲ್ಲಿರಬಹುದು ಅಥವಾ ದಾಟಿರಬಹುದು.',
+    line_near: '{country} ಜೊತೆಗಿನ ನಕ್ಷೆಯ ಸಮುದ್ರ ಗಡಿ ಸುಮಾರು {d} km ದೂರದಲ್ಲಿದೆ.',
+    line_approaching:
+      'ನೀವು {country} ಜೊತೆಗಿನ ನಕ್ಷೆಯ ಸಮುದ್ರ ಗಡಿಯ ಕಡೆಗೆ ಹೋಗುತ್ತಿರುವಂತೆ ಕಾಣುತ್ತದೆ: ಸುಮಾರು {d} km, ಈ ವೇಗದಲ್ಲಿ ಅಂದಾಜು {m} ನಿಮಿಷ.',
+    line_leaving:
+      '{country} ಜೊತೆಗಿನ ನಕ್ಷೆಯ ಸಮುದ್ರ ಗಡಿ ಸುಮಾರು {d} km ದೂರದಲ್ಲಿದೆ, ನೀವು ಅದರಿಂದ ದೂರ ಹೋಗುತ್ತಿರುವಂತೆ ಕಾಣುತ್ತದೆ.',
+    line_uncertain:
+      'ನಿಮ್ಮ GPS {a} m ವರೆಗೆ ಮಾತ್ರ ನಿಖರ, {country} ಜೊತೆಗಿನ ನಕ್ಷೆಯ ಸಮುದ್ರ ಗಡಿ {d} km ದೂರದಲ್ಲಿದೆ. ನೀವು ಅದರ ಯಾವ ಕಡೆ ಇದ್ದೀರಿ ಎಂದು ಖಚಿತವಾಗಿ ಹೇಳಲಾಗದು.',
+    boundary_crossing:
+      'ನೀವು {country} ಜೊತೆಗಿನ ನಕ್ಷೆಯ ಸಮುದ್ರ ಗಡಿ ದಾಟಿರಬಹುದು. ಈ ಆ್ಯಪ್ ಅದನ್ನು ಖಚಿತಪಡಿಸಲಾರದು. ನಿಮ್ಮ ಸ್ಥಳ ಪರಿಶೀಲಿಸಿ, ಅನುಮಾನವಿದ್ದರೆ ಕೋಸ್ಟ್ ಗಾರ್ಡ್‌ಗೆ ಕರೆ ಮಾಡಿ.',
+    seabed_near: '{country} ಜೊತೆಗಿನ ಸಮುದ್ರ ತಳದ ಗಡಿ ಸುಮಾರು {d} km ದೂರದಲ್ಲಿದೆ. ಅದು ಮೇಲಿನ ನೀರನ್ನು ವಿಭಜಿಸುವುದಿಲ್ಲ.',
+    boundary_unresolved:
+      'ಈ ಸಮುದ್ರದಲ್ಲಿ ಭಾರತ ಮತ್ತು {country} ನಡುವೆ ಒಪ್ಪಿದ ಗಡಿ ಇಲ್ಲ, ಹಾಗಾಗಿ ಗಡಿ ಎಷ್ಟು ಹತ್ತಿರ ಎಂದು ಈ ಆ್ಯಪ್ ಹೇಳಲಾರದು. ಸಾಕಷ್ಟು ಒಳಗೇ ಇರಿ, ಕೋಸ್ಟ್ ಗಾರ್ಡ್ ಅನ್ನು ಕೇಳಿ.',
+    zone_leaving: '{name} ಸುಮಾರು {d} km ದೂರದಲ್ಲಿದೆ, ನೀವು ಅದರಿಂದ ದೂರ ಹೋಗುತ್ತಿರುವಂತೆ ಕಾಣುತ್ತದೆ.',
+    entry_prohibited: 'ನೀವು {name} ಒಳಗಿದ್ದೀರಿ. ಅಲ್ಲಿಗೆ ದೋಣಿಗಳು ಹೋಗುವಂತಿಲ್ಲ.',
+    fishing_prohibited: 'ನೀವು {name} ಒಳಗಿದ್ದೀರಿ. ಅಲ್ಲಿ ಮೀನು ಹಿಡಿಯುವಂತಿಲ್ಲ.',
+    conflict: 'ಈ ರೇಖೆ ಎಲ್ಲಿದೆ ಎಂಬುದರಲ್ಲಿ ನಮ್ಮ ಮೂಲಗಳು ಒಪ್ಪುವುದಿಲ್ಲ, ಹಾಗಾಗಿ ಹತ್ತಿರದ್ದನ್ನು ತೆಗೆದುಕೊಂಡಿದ್ದೇವೆ.',
+    limit_boundary_unresolved: 'ಈ ಸಮುದ್ರದಲ್ಲಿ ಒಪ್ಪಿದ ಗಡಿ ಇಲ್ಲ, ಹಾಗಾಗಿ ಅದರ ಹತ್ತಿರ ನಾವು ಎಚ್ಚರಿಸಲಾರೆವು.',
+    limit_boundary_out_of_date: 'ಇಲ್ಲಿನ ಕೆಲವು ಗಡಿ ಮಾಹಿತಿಯ ಅವಧಿ ಮುಗಿದಿದೆ. ಇಲಾಖೆಯನ್ನು ಕೇಳಿ.',
+    limit_position_jump: 'ನಿಮ್ಮ GPS ಸ್ಥಳ ಒಮ್ಮೆಲೇ ಜಿಗಿಯಿತು, ಹಾಗಾಗಿ ಚಲನೆ ತಿಳಿಯಲಾಗಲಿಲ್ಲ.',
     zone_outside: 'ನೀವು {name} ಹೊರಗೆ ಇರುವಂತೆ ಕಾಣುತ್ತದೆ.',
     community_hazard: 'ಸುಮಾರು {d} km ದೂರದಲ್ಲಿ ಮೀನುಗಾರರು ತಿಳಿಸಿದ್ದಾರೆ ({n}). ಪರಿಶೀಲಿಸಿಲ್ಲ.',
     route_restricted: 'ನಿಮ್ಮ ದಾರಿ {name} ಮೂಲಕ ಹೋಗುತ್ತದೆ.',
@@ -385,10 +586,32 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     thunderstorm: '{time} થી ગાજવીજની આગાહી છે. આ નજરે જોયેલી વીજળી નથી.',
     visibility_low: 'દૃશ્યતા ઘટીને {v} km થઈ શકે, સૌથી ઓછી {time}.',
     zone_inside: 'તમે {name} ની અંદર છો. અહીં માછીમારી પર પ્રતિબંધ હોઈ શકે.',
+    area_maybe_inside:
+      'અમારા અંદાજિત નકશા મુજબ તમે {name} ની અંદર હોઈ શકો. ત્યાં માછીમારી પર પ્રતિબંધ હોઈ શકે. તમારા બંદરે પૂછો.',
+    area_approximate: 'આ વિસ્તારની અમારી રૂપરેખા અંદાજિત છે, તેની કાયદેસર હદ નથી.',
     zone_near: '{name} આશરે {d} km દૂર છે.',
     zone_approaching: 'તમે {name} તરફ જઈ રહ્યા છો: આશરે {d} km, {m} મિનિટ.',
     zone_uncertain:
       'તમારું GPS ફક્ત {a} m સુધી ચોક્કસ છે અને {name} {d} km દૂર છે. તમે કદાચ ત્યાં પહોંચી ગયા હો અથવા પાર કરી ગયા હો.',
+    line_near: '{country} સાથેની નકશાની દરિયાઈ સીમા લગભગ {d} km દૂર છે.',
+    line_approaching:
+      'તમે {country} સાથેની નકશાની દરિયાઈ સીમા તરફ જતા હો એવું લાગે છે: લગભગ {d} km, આ ઝડપે આશરે {m} મિનિટ.',
+    line_leaving:
+      '{country} સાથેની નકશાની દરિયાઈ સીમા લગભગ {d} km દૂર છે, અને તમે તેનાથી દૂર જતા હો એવું લાગે છે.',
+    line_uncertain:
+      'તમારું GPS ફક્ત {a} m સુધી ચોક્કસ છે અને {country} સાથેની નકશાની દરિયાઈ સીમા {d} km દૂર છે. તમે તેની કઈ બાજુ છો તે ચોક્કસ કહી શકાતું નથી.',
+    boundary_crossing:
+      'તમે {country} સાથેની નકશાની દરિયાઈ સીમા ઓળંગી હોઈ શકે છે. આ ઍપ તેની ખાતરી કરી શકતી નથી. તમારી જગ્યા તપાસો અને ખાતરી ન હોય તો કોસ્ટ ગાર્ડને ફોન કરો.',
+    seabed_near: '{country} સાથેની દરિયાના તળની સીમા લગભગ {d} km દૂર છે. તે ઉપરના પાણીને વહેંચતી નથી.',
+    boundary_unresolved:
+      'આ દરિયામાં ભારત અને {country} વચ્ચે નક્કી થયેલી સીમા નથી, એટલે સીમા કેટલી નજીક છે તે આ ઍપ કહી શકતી નથી. ઘણા અંદર જ રહો અને તટરક્ષક દળને પૂછો.',
+    zone_leaving: '{name} લગભગ {d} km દૂર છે, અને તમે તેનાથી દૂર જતા હો એવું લાગે છે.',
+    entry_prohibited: 'તમે {name} ની અંદર છો. ત્યાં હોડીઓને પ્રવેશની મનાઈ છે.',
+    fishing_prohibited: 'તમે {name} ની અંદર છો. ત્યાં માછીમારીની મનાઈ છે.',
+    conflict: 'આ રેખા ક્યાં છે તે અંગે અમારા સ્રોતો એકમત નથી, એટલે નજીકની લીધી છે.',
+    limit_boundary_unresolved: 'આ દરિયામાં નક્કી થયેલી સીમા નથી, એટલે તેની નજીક અમે ચેતવણી આપી શકતા નથી.',
+    limit_boundary_out_of_date: 'અહીંની કેટલીક સીમા માહિતીની મુદત પૂરી થઈ છે. વિભાગને પૂછો.',
+    limit_position_jump: 'તમારું GPS સ્થાન અચાનક બદલાયું, એટલે હલનચલન નક્કી થઈ શક્યું નહીં.',
     zone_outside: 'તમે {name} ની બહાર હો તેમ લાગે છે.',
     community_hazard: 'માછીમારોએ આશરે {d} km દૂર આ જણાવ્યું છે ({n}). ચકાસાયેલું નથી.',
     route_restricted: 'તમારો રસ્તો {name} માંથી પસાર થાય છે.',
@@ -427,10 +650,33 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     thunderstorm: '{time} ରୁ ଘଡ଼ଘଡ଼ି ବର୍ଷାର ପୂର୍ବାନୁମାନ ଅଛି। ଏହା ଦେଖାଯାଇଥିବା ବିଜୁଳି ନୁହେଁ।',
     visibility_low: 'ଦୃଶ୍ୟମାନତା {v} km କୁ କମିପାରେ, ସବୁଠାରୁ କମ୍ {time}।',
     zone_inside: 'ଆପଣ {name} ଭିତରେ ଅଛନ୍ତି। ଏଠାରେ ମାଛ ଧରିବାରେ କଟକଣା ଥାଇପାରେ।',
+    area_maybe_inside:
+      'ଆମ ଆନୁମାନିକ ମାନଚିତ୍ର ଅନୁସାରେ ଆପଣ {name} ଭିତରେ ଥାଇପାରନ୍ତି। ସେଠାରେ ମାଛ ଧରିବାରେ କଟକଣା ଥାଇପାରେ। ଆପଣଙ୍କ ବନ୍ଦରରେ ପଚାରନ୍ତୁ।',
+    area_approximate: 'ଏହି ଅଞ୍ଚଳର ଆମ ରୂପରେଖା ଆନୁମାନିକ, ଏହାର ଆଇନଗତ ସୀମା ନୁହେଁ।',
     zone_near: '{name} ପ୍ରାୟ {d} km ଦୂରରେ ଅଛି।',
     zone_approaching: 'ଆପଣ {name} ଆଡ଼କୁ ଯାଉଛନ୍ତି: ପ୍ରାୟ {d} km, {m} ମିନିଟ୍।',
     zone_uncertain:
       'ଆପଣଙ୍କ GPS କେବଳ {a} m ପର୍ଯ୍ୟନ୍ତ ସଠିକ୍, ଏବଂ {name} {d} km ଦୂରରେ ଅଛି। ଆପଣ ହୁଏତ ସେଠାରେ ପହଞ୍ଚିସାରିଛନ୍ତି କିମ୍ବା ପାର ହୋଇସାରିଛନ୍ତି।',
+    line_near: '{country} ସହ ମାନଚିତ୍ରର ସମୁଦ୍ର ସୀମା ପ୍ରାୟ {d} km ଦୂରରେ ଅଛି।',
+    line_approaching:
+      'ଆପଣ {country} ସହ ମାନଚିତ୍ରର ସମୁଦ୍ର ସୀମା ଆଡ଼କୁ ଯାଉଥିବା ପରି ଲାଗୁଛି: ପ୍ରାୟ {d} km, ଏହି ବେଗରେ ପାଖାପାଖି {m} ମିନିଟ୍।',
+    line_leaving:
+      '{country} ସହ ମାନଚିତ୍ରର ସମୁଦ୍ର ସୀମା ପ୍ରାୟ {d} km ଦୂରରେ ଅଛି, ଏବଂ ଆପଣ ସେଠାରୁ ଦୂରକୁ ଯାଉଥିବା ପରି ଲାଗୁଛି।',
+    line_uncertain:
+      'ଆପଣଙ୍କ GPS କେବଳ {a} m ପର୍ଯ୍ୟନ୍ତ ସଠିକ୍, ଏବଂ {country} ସହ ମାନଚିତ୍ରର ସମୁଦ୍ର ସୀମା {d} km ଦୂରରେ ଅଛି। ଆପଣ ତାହାର କେଉଁ ପଟେ ଅଛନ୍ତି, ନିଶ୍ଚିତ କହିହେବ ନାହିଁ।',
+    boundary_crossing:
+      'ଆପଣ ହୁଏତ {country} ସହ ମାନଚିତ୍ରର ସମୁଦ୍ର ସୀମା ପାର ହୋଇଯାଇଛନ୍ତି। ଏହି ଆପ୍ ତାହା ନିଶ୍ଚିତ କରିପାରିବ ନାହିଁ। ନିଜ ସ୍ଥାନ ଦେଖନ୍ତୁ, ସନ୍ଦେହ ଥିଲେ କୋଷ୍ଟ ଗାର୍ଡକୁ ଫୋନ୍ କରନ୍ତୁ।',
+    seabed_near: '{country} ସହ ସମୁଦ୍ର ତଳର ସୀମା ପ୍ରାୟ {d} km ଦୂରରେ ଅଛି। ଏହା ଉପର ପାଣିକୁ ଭାଗ କରେ ନାହିଁ।',
+    boundary_unresolved:
+      'ଏହି ସମୁଦ୍ରରେ ଭାରତ ଓ {country} ମଧ୍ୟରେ କୌଣସି ସ୍ଥିର ସୀମା ନାହିଁ, ତେଣୁ ସୀମା କେତେ ପାଖରେ ଏହି ଆପ୍ କହିପାରିବ ନାହିଁ। ବହୁତ ଭିତରେ ରୁହନ୍ତୁ ଏବଂ କୋଷ୍ଟ ଗାର୍ଡକୁ ପଚାରନ୍ତୁ।',
+    zone_leaving: '{name} ପ୍ରାୟ {d} km ଦୂରରେ ଅଛି, ଏବଂ ଆପଣ ସେଠାରୁ ଦୂରକୁ ଯାଉଥିବା ପରି ଲାଗୁଛି।',
+    entry_prohibited: 'ଆପଣ {name} ଭିତରେ ଅଛନ୍ତି। ସେଠାକୁ ଡଙ୍ଗା ଯିବା ମନା।',
+    fishing_prohibited: 'ଆପଣ {name} ଭିତରେ ଅଛନ୍ତି। ସେଠାରେ ମାଛ ଧରିବା ମନା।',
+    conflict: 'ଏହି ରେଖା କେଉଁଠି, ସେ ବିଷୟରେ ଆମ ଉତ୍ସଗୁଡ଼ିକ ଏକମତ ନୁହଁନ୍ତି, ତେଣୁ ପାଖଟି ନିଆଗଲା।',
+    limit_boundary_unresolved:
+      'ଏହି ସମୁଦ୍ରରେ କୌଣସି ସ୍ଥିର ସୀମା ନାହିଁ, ତେଣୁ ତାହା ପାଖରେ ଆମେ ଚେତାବନୀ ଦେଇପାରିବୁ ନାହିଁ।',
+    limit_boundary_out_of_date: 'ଏଠାକାର କିଛି ସୀମା ତଥ୍ୟର ଅବଧି ସରିଯାଇଛି। ବିଭାଗକୁ ପଚାରନ୍ତୁ।',
+    limit_position_jump: 'ଆପଣଙ୍କ GPS ସ୍ଥାନ ହଠାତ୍ ବଦଳିଗଲା, ତେଣୁ ଗତି ଜାଣିହେଲା ନାହିଁ।',
     zone_outside: 'ଆପଣ {name} ବାହାରେ ଥିବା ପରି ଲାଗୁଛି।',
     community_hazard: 'ମତ୍ସ୍ୟଜୀବୀମାନେ ପ୍ରାୟ {d} km ଦୂରରେ ଏହା ଜଣାଇଛନ୍ତି ({n})। ଯାଞ୍ଚ ହୋଇନାହିଁ।',
     route_restricted: 'ଆପଣଙ୍କ ବାଟ {name} ଦେଇ ଯାଉଛି।',
@@ -498,21 +744,45 @@ export type AlertWording = Pick<SafetyAlert, 'code' | 'params' | 'description'> 
   verified?: boolean;
 };
 
+const LINE_SENTENCES: Partial<Record<SafetyAlertCode, SentenceKey>> = {
+  zone_near: 'line_near',
+  zone_approaching: 'line_approaching',
+  zone_leaving: 'line_leaving',
+  zone_uncertain: 'line_uncertain',
+};
+
+function sentenceFor(alert: AlertWording): Exclude<SentenceKey, 'official_warning'> {
+  const code = alert.code as Exclude<SafetyAlertCode, 'official_warning'>;
+  // Inside an outline nobody vouches for is "may be", never "you are".
+  if (code === 'zone_inside' && alert.params.approximate) return 'area_maybe_inside';
+  if (!alert.params.neighbour) return code;
+  return alert.params.zoneKind === 'seabed_boundary'
+    ? 'seabed_near'
+    : (LINE_SENTENCES[code] ?? code);
+}
+
 /** The alert in one language, with every figure as it was measured. */
 export function describeSafetyAlert(alert: AlertWording, locale: string): string {
   // The issuer's own words, never re-worded or machine-translated here.
+  const { neighbour } = alert.params;
   const main =
     alert.code === 'official_warning'
       ? alert.description
-      : safetySentence(locale, alert.code, {
+      : safetySentence(locale, sentenceFor(alert), {
           ...alert.params,
+          ...(typeof neighbour === 'string' ? { country: countryName(neighbour, locale) } : {}),
           ...(typeof alert.params.time === 'string'
             ? { time: localTime(alert.params.time, locale) }
             : {}),
         });
   const notes: string[] = [];
   if (alert.params.destination) notes.push(safetySentence(locale, 'at_destination'));
-  if (alert.params.approximate) notes.push(safetySentence(locale, 'approximate'));
+  if (alert.params.conflict) notes.push(safetySentence(locale, 'conflict'));
+  if (alert.params.approximate) {
+    // "This line is approximate" said of a park was wrong twice: it is an area.
+    const area = typeof alert.params.zoneKind === 'string' && isAreaKind(alert.params.zoneKind);
+    notes.push(safetySentence(locale, area ? 'area_approximate' : 'approximate'));
+  }
   if (alert.verified === false) notes.push(safetySentence(locale, 'not_rechecked'));
   return [main, ...notes].join(' ');
 }

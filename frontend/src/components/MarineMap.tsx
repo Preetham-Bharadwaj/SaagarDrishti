@@ -12,6 +12,7 @@ import {
   type GeoPoint,
   type MarineAlert,
   type OceanField,
+  type Position,
   type RegionAnswer,
   type RouteOption,
   type SafetyAlert,
@@ -62,6 +63,8 @@ export interface MarineMapProps {
   onSelectPfz: (advisoryId: string, point: GeoPoint) => void;
   alerts: MarineAlert[];
   zones: ZoneGeometry[];
+  /** The boundary the answer is about: framed and drawn stronger. */
+  askedBoundary?: { neighbour: string; nearest: GeoPoint } | null;
   cyclones: CycloneTrack[];
   /** A whole-sea answer: the map frames the sea and the storms over it, nothing else. */
   region?: RegionAnswer | null;
@@ -126,6 +129,7 @@ export default memo(function MarineMap(props: MarineMapProps) {
     onSelectPfz,
     alerts,
     zones,
+    askedBoundary = null,
     cyclones,
     region = null,
     oceanField,
@@ -214,35 +218,50 @@ export default memo(function MarineMap(props: MarineMapProps) {
   );
 
   const origin = viewPoint ?? userLocation;
+  // A harbour or a named place is said by its name: it is not where somebody is.
+  const measuredFrom = useMemo(
+    () =>
+      userLocation && (!locationIsAssumed || assumedLocationLabel)
+        ? { point: userLocation, name: locationIsAssumed ? assumedLocationLabel : null }
+        : null,
+    [userLocation, locationIsAssumed, assumedLocationLabel],
+  );
   const harbourFirst = atHarbour !== null && !answerKey && !selectedId && routeOptions.length === 0;
   const results = useMemo(
     () =>
       region
         ? regionPoints(region, visibleLayers.includes('cyclones') ? cyclones : [])
-        : harbourFirst
-          ? []
-          : resultPoints({
-              routes: showRoute
-                ? routeOptions.flatMap(({ plan }) => (plan ? [plan.path] : []))
-                : [],
-              zones: current.map(({ advisory, wayKm, usable }) => ({
-                id: advisory.id,
-                lines: advisory.lines,
-                distanceKm: wayKm,
-                usable,
-              })),
-              selectedId,
-              origin,
-              reachKm: PFZ_REACH_KM,
-              storms: visibleLayers.includes('cyclones')
-                ? cyclones.flatMap(({ observed, forecast }) => {
-                    const latest = observed.at(-1) ?? forecast[0];
-                    return latest ? [[latest.position.longitude, latest.position.latitude]] : [];
-                  })
-                : [],
-            }),
+        : askedBoundary && origin
+          ? // Both ends of the distance that was asked for.
+            [origin, askedBoundary.nearest].map(({ longitude, latitude }): Position => [
+              longitude,
+              latitude,
+            ])
+          : harbourFirst
+            ? []
+            : resultPoints({
+                routes: showRoute
+                  ? routeOptions.flatMap(({ plan }) => (plan ? [plan.path] : []))
+                  : [],
+                zones: current.map(({ advisory, wayKm, usable }) => ({
+                  id: advisory.id,
+                  lines: advisory.lines,
+                  distanceKm: wayKm,
+                  usable,
+                })),
+                selectedId,
+                origin,
+                reachKm: PFZ_REACH_KM,
+                storms: visibleLayers.includes('cyclones')
+                  ? cyclones.flatMap(({ observed, forecast }) => {
+                      const latest = observed.at(-1) ?? forecast[0];
+                      return latest ? [[latest.position.longitude, latest.position.latitude]] : [];
+                    })
+                  : [],
+              }),
     [
       region,
+      askedBoundary,
       harbourFirst,
       showRoute,
       routeOptions,
@@ -300,6 +319,8 @@ export default memo(function MarineMap(props: MarineMapProps) {
           zones={shows('zones') ? zones : NO_LIMITS}
           alerts={shows('alerts') ? alerts : NO_ALERTS}
           cyclones={shows('cyclones') ? cyclones : NO_CYCLONES}
+          from={measuredFrom}
+          asked={shows('zones') ? askedBoundary : null}
           locale={locale}
           t={t}
         />

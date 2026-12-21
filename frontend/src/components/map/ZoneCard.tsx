@@ -122,7 +122,7 @@ export function ZoneCard({
         <p className="mt-1 text-sm font-medium text-danger-ink">⚠ {conditions.officialWarning}</p>
       ) : null}
       {geofenceWarning ? (
-        <p className="mt-1 text-sm font-medium text-danger-ink">{whyText(zone, t)}</p>
+        <p className="mt-1 text-sm font-medium text-danger-ink">{whyText(zone, t, locale)}</p>
       ) : null}
 
       <div aria-live="polite" className={`mt-1 text-sm ${extra}`}>

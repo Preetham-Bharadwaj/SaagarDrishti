@@ -3,10 +3,12 @@
 import type { OceanField, WindField } from '@saagardrishti/shared';
 import type { ReactNode } from 'react';
 
+import { BoundaryKeyList } from './BoundaryKey';
 import { BASEMAPS, type BasemapId } from './basemaps';
 import { CHL_LEGEND, chlorophyllDate, SEA_SCALE, type SampledLayer } from './seaScale';
 import { MAP_LAYERS, SEA_LAYERS, type MapLayerId } from '../mapLayers';
 import type { AlertFeedStatus } from '../SafetyAlerts';
+import type { ZoneGeometry } from '@/lib/api';
 import { uiText, type Translate, type UiKey } from '@/lib/i18n';
 import { dayText, forThatHour } from '@/lib/tripContext';
 
@@ -241,6 +243,10 @@ interface LayerPanelProps {
   hour?: string | null;
   /** Zones close enough to go to; the rest of the list is elsewhere in India. */
   zonesNear?: number;
+  /** The boundaries held, for the key to how they are drawn. */
+  limits?: ZoneGeometry[];
+  /** What they do not cover here, in words. */
+  boundaryGap?: string | null;
   windMoving: boolean;
   onWindMoving: (moving: boolean) => void;
   onClose: () => void;
@@ -259,6 +265,8 @@ export function LayerPanel({
   wind,
   hour = null,
   zonesNear = 0,
+  limits = [],
+  boundaryGap = null,
   windMoving,
   onWindMoving,
   onClose,
@@ -268,7 +276,17 @@ export function LayerPanel({
 
   const keyFor = (id: MapLayerId): ReactNode => {
     if (id === 'pfz') return <p className="text-xs text-muted">{t('mapZoneNote')}</p>;
-    if (id === 'zones') return <p className="text-xs text-muted">{t('mapApproxLine')}</p>;
+    if (id === 'zones') {
+      return (
+        <div className="space-y-1.5">
+          <BoundaryKeyList zones={limits} t={t} />
+          <p className="text-xs text-muted">{t('mapApproxLine')}</p>
+          {boundaryGap ? (
+            <p className="text-xs font-medium text-caution-ink">{boundaryGap}</p>
+          ) : null}
+        </div>
+      );
+    }
     if (id === 'community') return <p className="text-xs text-muted">{t('activityNote')}</p>;
     if (id === 'route') return <p className="text-xs text-muted">{t('routeUnsure')}</p>;
     if (!SEA_LAYERS.includes(id)) return null;

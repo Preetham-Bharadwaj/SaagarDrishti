@@ -41,6 +41,7 @@ import {
   satelliteDates,
   tideLines,
 } from './oceanDataAgent';
+import { boundaryFacts } from './boundaryTalk';
 import { buildTalk, everythingChecked, sayIt, spokenLevel } from './conversation';
 import { THUNDERSTORM_CODE } from './weatherAgent';
 import { asksAboutPortWarnings } from '../llm/capabilities';
@@ -489,6 +490,7 @@ function checkedLines(context: AgentContext, findings: AgentFindings, label: str
   ) {
     lines.push('Boundary: no mapped boundary or restricted area is within 20 km of this position.');
   }
+  if (asked.has('CHECK_BOUNDARY')) lines.push(...boundaryFacts(findings.geofence?.boundary));
   if (asked.has('CHECK_BOUNDARY') && findings.geofence?.internationalBoundaryLoaded === false) {
     lines.push(safetyLimitation('boundary_not_loaded', 'en'));
   }

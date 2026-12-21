@@ -301,6 +301,20 @@ need review by IMD, INCOIS or the Coast Guard before operational use.
 locked phone, so the watch shows "Paused" there. Continuous background watching
 needs a native app.
 
+## Geofencing and boundaries
+
+Lines and areas are stored apart: `maritime_lines` (treaty and award lines, research
+lines) and `maritime_zones` (areas, with separate `fishing_rule` and `transit_rule`),
+both tied to a `geo_datasets` row that says who published it and what it may decide
+(migration 015). `db/boundaryTables.ts` is the one view every query reads, and it
+reads an unmigrated database as before. A line gives a distance; only an area can
+contain a boat; no dataset loaded today may enforce, decide a route or PFZ, or
+classify a position legally. The safety watch, PFZ agent, route checks and answers
+all go through it; the movement test (`services/track.ts`) uses fixes the phone
+sends for one check and never stores. A dev-only simulation runs the real queries
+over invented shapes in a rolled-back sandbox (`db/sandbox.ts`). Details:
+[GEOFENCING.md](GEOFENCING.md), [BOUNDARY_DATA_REGISTER.md](BOUNDARY_DATA_REGISTER.md).
+
 ## Data flow into the map
 
 The newest assistant message carries a `layers` payload in its metadata — PFZ
@@ -449,3 +463,9 @@ filled in, because no response carries the data:
 - **Navigable water.** There is no depth, channel, traffic or harbour-access
   data, and no real international boundary is loaded, so a path can only be
   compared, never called navigable.
+
+## Database test isolation
+
+Database suites run only against a database whose name contains "test"
+(`tests/helpers/testDatabase.ts`, `db/assertTestDatabase.ts`). CI requires them and fails
+on any skipped test. Record: [PHASE_8C1_VERIFICATION.md](PHASE_8C1_VERIFICATION.md).

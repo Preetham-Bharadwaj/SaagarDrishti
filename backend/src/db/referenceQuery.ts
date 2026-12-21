@@ -1,6 +1,7 @@
 import type { QueryResultRow } from 'pg';
 
 import { query } from './pool';
+import { sandbox } from './sandbox';
 import { noteTiming } from '../utils/turnTiming';
 
 /**
@@ -37,6 +38,8 @@ export async function referenceQuery<T extends QueryResultRow>(
   params: ReadonlyArray<unknown> = [],
   keptMs = KEPT_MS,
 ): Promise<{ rows: T[] }> {
+  // Invented areas are never kept, and the kept ones are not the invented ones.
+  if (sandbox()) return query<T>(text, params);
   const key = `${text}\n${JSON.stringify(params)}`;
   const known = held.get(key);
   if (known && known.until > Date.now()) {

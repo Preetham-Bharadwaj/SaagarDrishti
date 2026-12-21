@@ -628,3 +628,14 @@ body {
     animation: none;
   }
 }
+
+/* Hatching for areas with rules: defined in map/Boundaries.tsx. */
+.marine-canvas .zone-fill--closed {
+  fill: url('#zone-closed');
+}
+.marine-canvas .zone-fill--caution {
+  fill: url('#zone-caution');
+}
+.marine-canvas .zone-fill--protected {
+  fill: url('#zone-protected');
+}

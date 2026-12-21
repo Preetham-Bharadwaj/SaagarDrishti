@@ -2,6 +2,9 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // A second copy of the app (the local geofencing demonstration) builds into its
+  // own folder, so it never writes over the .next of one already running.
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   // The shared workspace package is consumed straight from its build output.
   transpilePackages: ['@saagardrishti/shared'],
   poweredByHeader: false,

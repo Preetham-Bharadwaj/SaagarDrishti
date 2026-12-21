@@ -143,6 +143,8 @@ interface Options {
   harbours: CoastalFeature[];
   /** What the safety watch knows, or null while it is not running. */
   watched: SafetyAlert[] | null;
+  /** The boundary data the last safety check used. */
+  boundaryVersion?: string | null;
 }
 
 /**
@@ -155,7 +157,7 @@ interface Options {
  * often than `ROUTE_RULES.cooldownMs`.
  */
 export function useRoutePlanner(options: Options) {
-  const { geolocation, watched } = options;
+  const { geolocation, watched, boundaryVersion = null } = options;
   const { live } = geolocation;
 
   const [held, setHeld] = useState<Held | null>(null);
@@ -467,6 +469,7 @@ export function useRoutePlanner(options: Options) {
           fix,
           alerts: alerts ?? [],
           known: snapshot ?? {},
+          boundaryVersion,
           nowMs: Date.now(),
         });
       const found = ask(held, known.current);
@@ -490,7 +493,7 @@ export function useRoutePlanner(options: Options) {
     look();
     const timer = window.setInterval(look, TICK_MS);
     return () => window.clearInterval(timer);
-  }, [held, live, path, watched, run, startOf, tripNow]);
+  }, [held, live, path, watched, boundaryVersion, run, startOf, tripNow]);
 
   return {
     assessment: held?.assessment ?? null,

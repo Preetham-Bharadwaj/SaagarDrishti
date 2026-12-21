@@ -32,7 +32,8 @@ import {
   type GatheredEvidence,
   type PlaceForecast,
 } from './safetyEvaluation';
-import { restrictedAreasCrossed, surveyZones, type ZoneSurvey } from './zoneService';
+import { readTrack, type Track, type TrackLeg } from './track';
+import { measureTrack, restrictedAreasCrossed, surveyZones, type ZoneSurvey } from './zoneService';
 import { evaluateZones, type ZoneEvaluation, type ZoneMemory } from './zoneProximity';
 import { env } from '../config/env';
 import {
@@ -48,7 +49,9 @@ import {
   type FetchOutcome,
   type SourceId,
 } from '../datasources';
+import { boundaryVersion } from '../db/boundaryTables';
 import { query, withTransaction } from '../db/pool';
+import { roundTo } from '../utils/geo';
 import { HttpError } from '../utils/httpError';
 import { logger } from '../utils/logger';
 
@@ -80,6 +83,7 @@ interface MonitorState {
     assessment: SafetyAssessment;
     limitations: SafetyLimitationCode[];
     sources: SafetySourceStatus[];
+    boundary?: MonitoringEvidence['boundary'];
   } | null;
 }
 
@@ -341,6 +345,9 @@ const NO_ZONES: ZoneEvaluation = { hazards: [], findings: [], memory: {}, approx
 
 type Gathered = Omit<GatheredEvidence, 'zones'> & {
   survey: ZoneSurvey | null;
+  track: Track;
+  legs: TrackLeg[];
+  boundaryVersion: string | null;
   feedChecked: boolean;
   sources: SafetySourceStatus[];
 };
@@ -352,6 +359,17 @@ async function gather(
   now: Date,
 ): Promise<Gathered> {
   const { position } = request;
+  // Without a usable fix there is nothing for the earlier ones to lead up to.
+  const track = readTrack(
+    request.track ?? [],
+    status === 'ok' && request.locatedAt
+      ? {
+          point: position,
+          accuracyKm: (request.accuracyM ?? 0) / 1000,
+          atMs: Date.parse(request.locatedAt),
+        }
+      : null,
+  );
   const hours = request.forecastHours ?? (request.mode === 'sea' ? 12 : 24);
 
   const [
@@ -366,6 +384,8 @@ async function gather(
     reports,
     crossings,
     highSeas,
+    legs,
+    version,
   ] = await Promise.all([
     attempt('official alerts', findAlertsNear(position, ALERT_RADIUS_KM, { limit: 20 })),
     attempt('alert feed status', alertFeedStatus()),
@@ -385,6 +405,8 @@ async function gather(
     ),
     request.route ? attempt('route check', restrictedAreasCrossed(request.route)) : [],
     readHighSeas(position, now),
+    attempt('boundaries along the track', measureTrack(track.fixes)),
+    attempt('boundary data version', boundaryVersion()),
   ]);
 
   const coast = nearest?.properties.state ?? null;
@@ -403,6 +425,9 @@ async function gather(
     community: reports && reports.filter((report) => !report.mine),
     routeCrossings: crossings,
     survey,
+    track,
+    legs: legs ?? [],
+    boundaryVersion: version,
     feedChecked,
     sources: [
       // Warnings that could not be looked up were not checked, whatever the feed says.
@@ -420,6 +445,23 @@ async function gather(
       }),
     ],
   };
+}
+
+/** What the boundary data could not say about a position. */
+export function boundaryGaps(
+  survey: ZoneSurvey | null,
+  track: Track,
+  zones: ZoneEvaluation,
+): SafetyLimitationCode[] {
+  const gaps: SafetyLimitationCode[] = [];
+  if (survey && !survey.onLand) {
+    if (survey.gap?.reason === 'unresolved') gaps.push('boundary_unresolved');
+    else if (!survey.internationalBoundaryLoaded || survey.gap) gaps.push('boundary_not_loaded');
+  }
+  if (survey?.zones.some((zone) => zone.outOfDate)) gaps.push('boundary_out_of_date');
+  if (track.jumped) gaps.push('position_jump');
+  if (zones.approximate) gaps.push('zones_approximate');
+  return gaps;
 }
 
 /** What was not known, and how much of it the user cannot do without. */
@@ -460,11 +502,7 @@ function judgeGaps(
     if (status === 'inaccurate') gap('position_inaccurate', false);
     if (!zones) gap('zones_unavailable', true);
     else {
-      const { survey } = gathered;
-      if (survey && !survey.internationalBoundaryLoaded && !survey.onLand) {
-        gap('boundary_not_loaded', false);
-      }
-      if (zones.approximate) gap('zones_approximate', false);
+      for (const code of boundaryGaps(gathered.survey, gathered.track, zones)) gap(code, false);
     }
   }
   if (!gathered.community) gap('community_unavailable', false);
@@ -511,8 +549,14 @@ export async function runSafetyCheck(
         survey: gathered.survey,
         position: request.position,
         accuracyKm: (request.accuracyM ?? 0) / 1000,
-        headingDeg: request.headingDeg ?? null,
-        speedKmh: request.speedKmh ?? null,
+        // After a jump the course and speed come from the same bad fix.
+        ...(gathered.track.jumped
+          ? { headingDeg: null, speedKmh: null }
+          : {
+              headingDeg: request.headingDeg ?? null,
+              speedKmh: request.speedKmh ?? null,
+            }),
+        track: { fixes: gathered.track.fixes, legs: gathered.legs },
         memory: state.zones,
         distances: env.safety,
         now,
@@ -540,7 +584,7 @@ export async function runSafetyCheck(
     const nextState: MonitorState = {
       alerts: withoutPositions(stored),
       zones: zones?.memory ?? state.zones,
-      last: { assessment, limitations, sources },
+      last: { assessment, limitations, sources, boundary: nearestBoundary(zones) },
     };
     const values = [JSON.stringify(nextState), now, new Date(now.getTime() + MONITOR_TTL_MS)];
     const { rows } = monitor
@@ -586,8 +630,26 @@ export async function runSafetyCheck(
       sources,
       mapFeatures: evaluation.mapFeatures,
       limitations,
+      boundaryVersion: gathered?.boundaryVersion ?? null,
     };
   });
+}
+
+/** What a question may be told about the boundary later: a distance, never a place. */
+function nearestBoundary(zones: ZoneEvaluation | null): MonitoringEvidence['boundary'] {
+  const line = zones?.findings.find(
+    (finding) =>
+      finding.kind === 'international_boundary' && finding.possibleCrossing !== undefined,
+  );
+  return line
+    ? {
+        neighbour: line.neighbour ?? null,
+        distanceKm: roundTo(line.distanceKm, 1),
+        movement: line.movement ?? 'unknown',
+        uncertain: line.uncertain,
+        possibleCrossing: line.possibleCrossing === true,
+      }
+    : null;
 }
 
 // --- Reading, acknowledging, stopping ---------------------------------------------------
@@ -678,6 +740,7 @@ export async function monitoringEvidence(
       assessment: state.last.assessment,
       alerts: publicAlerts(state.alerts),
       limitations: state.last.limitations,
+      boundary: state.last.boundary ?? null,
     };
   } catch (error) {
     if (!(error instanceof HttpError)) {

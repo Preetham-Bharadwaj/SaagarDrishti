@@ -17,7 +17,9 @@ import {
   type ProgressStep,
   SAFETY_RULES,
   soundsLikeEmergency,
+  safetyLimitation,
   type SafetyAlert,
+  type SafetyLimitationCode,
   type SafetyMapFeature,
   type SeaReading,
   type TurnFinding,
@@ -245,6 +247,8 @@ export default function HomePage() {
   // What the safety watch found, kept here because the route planner reads it
   // and the watch in turn checks the planned route.
   const [watchedAlerts, setWatchedAlerts] = useState<SafetyAlert[] | null>(null);
+  // Which boundary data that check used: a route checked against other data is old.
+  const [watchedBoundaries, setWatchedBoundaries] = useState<string | null>(null);
 
   // Keyed on the attempt number so StrictMode's double mount creates one session.
   const bootedAttemptRef = useRef(-1);
@@ -602,6 +606,7 @@ export default function HomePage() {
     fallbackOrigin: effectiveOrigin,
     harbours: features,
     watched: watchedAlerts,
+    boundaryVersion: watchedBoundaries,
   });
   // Asked about again in the chat, or planned again by hand: either way what is
   // on the map is the old trip until the new one arrives.
@@ -723,7 +728,7 @@ export default function HomePage() {
   // --- Safety watch ---------------------------------------------------------
   const [speakWarnings, setSpeakWarnings] = useState(false);
   const handleNews = useCallback(
-    (news: SafetyAlert[]) => {
+    (news: SafetyAlert[], gaps: SafetyLimitationCode[]) => {
       const wanted: MapLayerId[] = [];
       if (news.some((alert) => alert.hazardClass === 'boundary')) wanted.push('zones');
       if (news.some((alert) => alert.hazardClass === 'community')) wanted.push('community');
@@ -733,7 +738,13 @@ export default function HomePage() {
       }
       // Each alert is read once; it is spoken again only when it is news again.
       if (speakWarnings) {
-        speakText(news.map((alert) => spokenAlert(alert, locale)).join(' '), locale);
+        speakText(
+          [
+            ...news.map((alert) => spokenAlert(alert, locale)),
+            ...gaps.map((code) => safetyLimitation(code, locale)),
+          ].join(' '),
+          locale,
+        );
       }
     },
     [locale, speakWarnings],
@@ -749,6 +760,8 @@ export default function HomePage() {
   const monitorId = watch.result?.monitorId ?? null;
   const watchAlerts = watch.running ? (watch.result?.alerts ?? null) : null;
   useEffect(() => setWatchedAlerts(watchAlerts), [watchAlerts]);
+  const watchBoundaries = watch.result?.boundaryVersion ?? null;
+  useEffect(() => setWatchedBoundaries(watchBoundaries), [watchBoundaries]);
   useEffect(() => {
     watchingRef.current = watch.running;
   }, [watch.running]);
@@ -1198,9 +1211,7 @@ export default function HomePage() {
     : alertStatus === 'ok' || (alertStatus !== 'loading' && groupedWarnings > 0)
       ? groupedWarnings
       : null;
-  const hasOfficialBoundary = zones.some(
-    (zone) => zone.official && zone.kind === 'international_boundary',
-  );
+  const hasOfficialBoundary = zones.some((zone) => zone.kind === 'international_boundary');
   const watchControls = {
     watch,
     manualLabel: geolocation.manualLabel,
@@ -1503,6 +1514,7 @@ export default function HomePage() {
             alerts={mapAlerts}
             alertStatus={hereStatus}
             zones={zones}
+            askedBoundary={latestMetadata?.map?.boundary ?? null}
             cyclones={cyclones}
             region={region}
             oceanField={oceanField}

@@ -36,6 +36,12 @@ import {
 } from './i18nRedesign';
 import { AUTH_EN, AUTH_KEYS, AUTH_TRANSLATIONS, type AuthKey } from './i18nAuth';
 import { MAP_EN, MAP_KEYS, MAP_TRANSLATIONS, type MapKey } from './i18nMap';
+import {
+  BOUNDARY_EN,
+  BOUNDARY_KEYS,
+  BOUNDARY_TRANSLATIONS,
+  type BoundaryKey,
+} from './i18nBoundary';
 import { TRIP_EN, TRIP_KEYS, TRIP_TRANSLATIONS, type TripKey } from './i18nTrip';
 import { PLACE_EN, PLACE_KEYS, PLACE_TRANSLATIONS, type PlaceKey } from './i18nPlace';
 import { ROUTING_EN, ROUTING_KEYS, ROUTING_TRANSLATIONS, type RoutingKey } from './i18nRouting';
@@ -140,6 +146,7 @@ export const UI_KEYS = [
   ...MAP_KEYS,
   ...TRIP_KEYS,
   ...PLACE_KEYS,
+  ...BOUNDARY_KEYS,
 ] as const;
 
 export type UiKey = (typeof UI_KEYS)[number];
@@ -155,6 +162,7 @@ const EN: Record<UiKey, string> = {
   ...MAP_EN,
   ...TRIP_EN,
   ...PLACE_EN,
+  ...BOUNDARY_EN,
   tagline: 'Agentic marine intelligence for the Indian coastline',
   ask: 'Ask SaagarDrishti',
   useMyLocation: 'Use my location',
@@ -1128,6 +1136,7 @@ export function uiText(locale: string): Translate {
       MAP_TRANSLATIONS[locale]?.[key as MapKey] ??
       TRIP_TRANSLATIONS[locale]?.[key as TripKey] ??
       PLACE_TRANSLATIONS[locale]?.[key as PlaceKey] ??
+      BOUNDARY_TRANSLATIONS[locale]?.[key as BoundaryKey] ??
       EN[key];
     if (!values) {
       return text;

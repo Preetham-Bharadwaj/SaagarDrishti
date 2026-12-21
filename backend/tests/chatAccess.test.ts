@@ -3,12 +3,14 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { testDatabaseUrl } from './helpers/testDatabase';
+
 /**
  * Who may open which conversation, over HTTP and on a real database. Writes,
  * so it runs only on a database whose name says it is for tests.
  */
-const url = process.env.TEST_DATABASE_URL;
-const usable = url !== undefined && /test/i.test(new URL(url).pathname);
+const url = testDatabaseUrl('chatAccess');
+const usable = url !== null;
 if (usable) process.env.DATABASE_URL = url;
 
 // The answer itself is not what is tested here.

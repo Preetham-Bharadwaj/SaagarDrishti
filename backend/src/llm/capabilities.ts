@@ -1,4 +1,11 @@
-import type { AgentName, Capability, SeaScope, ZoneReference } from '@saagardrishti/shared';
+import {
+  countryName,
+  SUPPORTED_LOCALES,
+  type AgentName,
+  type Capability,
+  type SeaScope,
+  type ZoneReference,
+} from '@saagardrishti/shared';
 
 import { hasNativeWord, NATIVE_TOPIC_WORDS } from './vocabulary';
 
@@ -347,7 +354,7 @@ const LESS_CROWDED_NATIVE = [
 ];
 
 const BOUNDARY =
-  /\b(boundar(y|ies)|borders?|eez|imbl|restricted|protected|sanctuary|prohibited|forbidden|geofenc\w*|no[- ]fishing|gadi|seema)\b/;
+  /\b(boundar(y|ies)|borders?|eez|imbl|restricted|restrictions?|protected|sanctuar(y|ies)|marine (parks?|reserves?)|national parks?|prohibited|forbidden|geofenc\w*|no[- ]fishing|gadi|seema|sarhad|ellai|sarihaddu|athirthi)\b|\b(another|other|foreign|neighbou?r\w*|sri lankan?|pakistani?|bangladeshi?|maldivian|burmese|indonesian?|thai)( countr(y|ies)(['’]s|s['’])?)? (sea|waters?|side)\b/;
 const BOUNDARY_NATIVE = [
   'सीमा',
   'সীমা',
@@ -359,7 +366,122 @@ const BOUNDARY_NATIVE = [
   'അതിർത്തി',
   'प्रतिबंधित',
   'ನಿಷೇಧ',
+  'सरहद',
+  'संरक्षित',
+  'निषिद्ध',
+  'ಸಂರಕ್ಷಿತ',
+  'ಬಾರ್ಡರ್',
+  'সংরক্ষিত',
+  'নিষিদ্ধ',
+  'சரணாலய',
+  'பாதுகாக்கப்பட்ட',
+  'தடைசெய்யப்பட்ட',
+  'నిషేధ',
+  'സംരക്ഷിത',
+  'നിരോധിത',
+  'સંરક્ષિત',
+  'પ્રતિબંધ',
+  'ସଂରକ୍ଷିତ',
+  'ନିଷେଧ',
 ];
+
+/** "Can I fish here?": whether this water is open, and only then the sea. */
+const FISH_HERE =
+  /\b(can|may|could|am|are) (i|we) (allowed to )?(fish|catch fish|do fishing|put (out )?(my |the )?nets?)( \w+)? (here|at this (spot|place|point)|in (this|these) (area|waters?|place|spot))\b|\b(fishing|fish) (is |be )?(allowed|permitted|banned|legal|prohibited)( \w+)? (here|at this|in (this|these))\b|\b(illi|yahan|yahaan|ithe|ekhane|inge|ikkada|ivide|ahin|ahi|ethare)\b.*\b(hidi\w*bahud\w*|pakad sak\w*|pakdu shak\w*|dhor\w* par\w*|pidi\w*kalam\w*|patta\w*ch\w*|pidikk\w*mo|pakdi shak\w*|dharipari\w*)\b/;
+const FISH_HERE_NATIVE: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ['यहाँ', ['पकड़ सक', 'पकड सक', 'मार सक', 'मछली मार']],
+  ['यहां', ['पकड़ सक', 'पकड सक', 'मार सक', 'मछली मार']],
+  ['इथे', ['पकडू शक', 'मासेमारी कर']],
+  ['येथे', ['पकडू शक', 'मासेमारी कर']],
+  ['এখানে', ['ধরতে পার', 'ধরা যা']],
+  ['இங்க', ['பிடிக்கலாம', 'பிடிக்க முடியு', 'பிடிக்கமுடியு']],
+  ['ఇక్కడ', ['పట్టవచ్చ', 'పట్టొచ్చ', 'పట్టుకోవచ్చ']],
+  ['ഇവിടെ', ['പിടിക്കാമോ', 'പിടിക്കാൻ', 'പിടിക്കാം']],
+  ['ಇಲ್ಲಿ', ['ಹಿಡಿಯಬಹುದ', 'ಹಿಡೀಬಹುದ']],
+  ['અહીં', ['પકડી શક', 'મારી શક']],
+  ['ଏଠା', ['ଧରିପାର', 'ଧରି ପାର']],
+  ['ଏଠି', ['ଧରିପାର', 'ଧରି ପାର']],
+];
+export function asksToFishHere(text: string): boolean {
+  const haystack = text.toLowerCase();
+  return (
+    FISH_HERE.test(haystack) ||
+    FISH_HERE_NATIVE.some(
+      ([here, may]) => haystack.includes(here) && may.some((word) => haystack.includes(word)),
+    )
+  );
+}
+
+/** Areas with rules of their own, as opposed to the line between two countries. */
+const PROTECTED_AREAS =
+  /\b(protected|restricted|restrictions?|prohibited|forbidden|no[- ]fishing|sanctuar(y|ies)|marine (parks?|reserves?)|national parks?)\b/;
+const PROTECTED_AREAS_NATIVE = [
+  'संरक्षित',
+  'प्रतिबंधित',
+  'निषिद्ध',
+  'ಸಂರಕ್ಷಿತ',
+  'ನಿಷೇಧ',
+  'সংরক্ষিত',
+  'নিষিদ্ধ',
+  'சரணாலய',
+  'பாதுகாக்கப்பட்ட',
+  'தடைசெய்யப்பட்ட',
+  'నిషేధ',
+  'സംരക്ഷിത',
+  'നിരോധിത',
+  'સંરક્ષિત',
+  'પ્રતિબંધ',
+  'ସଂରକ୍ଷିତ',
+  'ନିଷେଧ',
+];
+export const asksAboutProtectedAreas = (text: string): boolean =>
+  any(text.toLowerCase(), PROTECTED_AREAS, PROTECTED_AREAS_NATIVE);
+
+/** "Does my route cross another country's waters?" */
+export function asksAboutRouteCrossing(text: string): boolean {
+  const haystack = text.toLowerCase();
+  return (
+    any(haystack, BOUNDARY, BOUNDARY_NATIVE) &&
+    (/\b(route|way|path|trip)\b.*\b(cross\w*|enters?|goes? (into|through|over)|pass\w*|touch\w*|near)\b/.test(
+      haystack,
+    ) ||
+      hasNativeWord(haystack, ROUTE_NATIVE))
+  );
+}
+
+/** "Why is this zone blocked?", as opposed to why it was chosen. */
+export const asksWhyBlocked = (text: string): boolean =>
+  /\b(blocked|closed|excluded|restricted|left out|not (suggested|recommended|allowed|shown)|avoid\w*)\b/.test(
+    text.toLowerCase(),
+  );
+
+const NEIGHBOURS: ReadonlyArray<readonly [string, RegExp]> = [
+  ['LK', /\b(sri ?lankan?|lanka)\b/],
+  ['PK', /\b(pakistani?)\b/],
+  ['BD', /\b(bangladeshi?|bangla desh)\b/],
+  ['MV', /\b(maldives|maldivian)\b/],
+  ['MM', /\b(myanmar|burma|burmese)\b/],
+  ['ID', /\b(indonesian?)\b/],
+  ['TH', /\b(thailand|thai)\b/],
+];
+/** A neighbouring country named in the question, in any of the app's languages. */
+export function namedNeighbour(text: string): string | null {
+  const haystack = text.toLowerCase();
+  for (const [code, words] of NEIGHBOURS) {
+    if (words.test(haystack)) return code;
+    const native = SUPPORTED_LOCALES.some(({ code: locale }) => {
+      const name = countryName(code, locale).toLowerCase();
+      // Case endings are attached to the name, so its last letter may change.
+      return locale !== 'en' && name.length >= 4 && haystack.includes(name.slice(0, -1));
+    });
+    if (native) return code;
+  }
+  return null;
+}
+
+/** "Can I go around it?": another way, not whether to go out at all. */
+export const asksToGoAround = (text: string): boolean =>
+  /\b(go|sail|pass|get|way|route) around (it|this|that|the)\b/.test(text.toLowerCase());
 
 const ROUTE =
   /\b(routes?|navigate|navigation|directions?|path|take me|guide me|way to|how far|distance to|how (do|can|to) (i |we )?(get|reach)|raasta|rasta|daari|vazhi|marga)\b/;
@@ -582,11 +704,26 @@ export function refersToShownZones(text: string): boolean {
 // --- Capabilities ----------------------------------------------------------------
 
 /**
+ * "Protected fishing areas" are areas with rules of their own, not fishing zones
+ * to go to: read as zones, the question was once answered with the nearest PFZ.
+ */
+const withoutRuledFishingAreas = (haystack: string): string =>
+  haystack
+    .replace(
+      /\b(protected|restricted|prohibited|closed|banned|no[- ]fishing) fishing (zones?|areas?|grounds?|waters?)\b/g,
+      '$1 areas',
+    )
+    // And "fishing restrictions" asks about rules, not for a place to fish.
+    .replace(/\bfishing (restrictions?)\b/g, '$1');
+
+/**
  * Whether the words name a fishing zone as a place to go. A trip there must
  * never be planned to a harbour instead, whatever was talked about before.
  */
 export function namesFishingZone(text: string): boolean {
-  const haystack = text.toLowerCase().replace(/\bfishing (harbou?rs?|ports?)\b/g, '$1');
+  const haystack = withoutRuledFishingAreas(
+    text.toLowerCase().replace(/\bfishing (harbou?rs?|ports?)\b/g, '$1'),
+  );
   return (
     /\b(fish(ing)?|catch) (zones?|areas?|grounds?|spots?|places?)\b|\bpfz\b/.test(haystack) ||
     // "The nearest zone": asked for afresh, so never the one shown before.
@@ -624,6 +761,8 @@ export function talksOfFishingOrGoing(text: string): boolean {
 
 export function asksAboutFishingTrip(text: string): 'go' | 'safe' | null {
   const haystack = text.toLowerCase();
+  // About one spot, or about the way past something: not about a trip to be planned.
+  if (asksToFishHere(text) || asksToGoAround(text)) return null;
   const goes = any(haystack, GO, GO_NATIVE) && !STAYING.test(haystack);
   if (!goes && !any(haystack, FISH, NATIVE_TOPIC_WORDS.fish)) return null;
   // Never "you can plan to go" to someone asking whether to stay out there.
@@ -634,11 +773,13 @@ export function asksAboutFishingTrip(text: string): 'go' | 'safe' | null {
 /** Every capability the wording plainly asks for, most decision-critical first. */
 export function detectCapabilities(text: string): Capability[] {
   // "Fishing harbour" is a harbour, and "fishing boats" are boats.
-  const haystack = text
-    .toLowerCase()
-    .replace(/\bfishing (harbou?rs?|ports?|boats?|vessels?)\b/g, '$1')
-    // "The sea near my fishing spot" asks about the sea, not for a zone.
-    .replace(/\b(my|our) (usual )?fishing (location|spot|place|area|ground)s?\b/g, '$1 $3');
+  const haystack = withoutRuledFishingAreas(
+    text
+      .toLowerCase()
+      .replace(/\bfishing (harbou?rs?|ports?|boats?|vessels?)\b/g, '$1')
+      // "The sea near my fishing spot" asks about the sea, not for a zone.
+      .replace(/\b(my|our) (usual )?fishing (location|spot|place|area|ground)s?\b/g, '$1 $3'),
+  );
 
   const found = new Set<Capability>();
   const reference = detectZoneReference(haystack);
@@ -650,7 +791,14 @@ export function detectCapabilities(text: string): Capability[] {
   const go = any(haystack, GO, GO_NATIVE);
   const boundary = any(haystack, BOUNDARY, BOUNDARY_NATIVE);
 
-  const route = any(haystack, ROUTE, ROUTE_NATIVE);
+  if (asksToGoAround(haystack)) return ['COMPARE_ROUTES'];
+  if (asksToFishHere(haystack)) return ['CHECK_BOUNDARY', 'CHECK_FISHING_CONDITIONS'];
+  // "How far am I from the boundary?" measures to a line. Nobody is routed to one.
+  const toTheLine =
+    boundary &&
+    /\b(how far|distance)\b/.test(haystack) &&
+    !/\b(routes?|path|navigate|directions?|take me|guide me|harbou?r|port)\b/.test(haystack);
+  const route = !toTheLine && any(haystack, ROUTE, ROUTE_NATIVE);
   if (route && (why || (MY_ROUTE.test(haystack) && ROUTE_CHANGED.test(haystack)))) {
     return ['EXPLAIN_ROUTE'];
   }

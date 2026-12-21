@@ -3,6 +3,7 @@
 import {
   describeSafetyAlert,
   type CycloneTrack,
+  type GeoPoint,
   type MarineAlert,
   type SafetyAlert,
   type SafetyMapFeature,
@@ -10,7 +11,8 @@ import {
 import { Fragment, memo } from 'react';
 import { CircleMarker, Marker, Pane, Polygon, Polyline, Popup, Tooltip } from 'react-leaflet';
 
-import { ALERT_INK, KEEP_OUT, MAP_INK, safetySign, ZONE_INK } from './mapInk';
+import { Boundaries, type MeasuredFrom } from './Boundaries';
+import { ALERT_INK, MAP_INK, safetySign } from './mapInk';
 import { safetyAlertTitle } from '../SafetyWatchPanel';
 import type { ZoneGeometry } from '@/lib/api';
 import type { Translate } from '@/lib/i18n';
@@ -28,10 +30,15 @@ export const Limits = memo(function Limits({
   zones,
   alerts,
   cyclones,
+  from = null,
+  asked = null,
   locale = 'en',
   t,
 }: {
   zones: ZoneGeometry[];
+  from?: MeasuredFrom | null;
+  /** The boundary a question was about. */
+  asked?: { neighbour: string; nearest: GeoPoint } | null;
   alerts: MarineAlert[];
   cyclones: CycloneTrack[];
   locale?: string;
@@ -40,37 +47,7 @@ export const Limits = memo(function Limits({
   return (
     // Popups are put back in Leaflet's own pane: inside this one they would lie under the marks.
     <Pane name="limits-pane" style={{ zIndex: 390 }}>
-      {zones.map((zone) =>
-        zone.rings.map((ring, index) => {
-          const color = ZONE_INK[zone.kind] ?? ZONE_INK.eez;
-          const filled = KEEP_OUT.has(zone.kind);
-          return (
-            <Polygon
-              key={`${zone.id}-${index}`}
-              positions={flip(ring)}
-              pathOptions={{
-                color,
-                weight: filled ? 2 : 1.5,
-                opacity: 0.8,
-                fill: filled,
-                fillOpacity: 0.12,
-                // Broken: worked out by us or from a public outline, not the legal line.
-                dashArray: zone.official ? undefined : '6 6',
-              }}
-            >
-              <Popup pane="popupPane">
-                <strong>{zone.name}</strong>
-                {zone.official ? null : (
-                  <>
-                    <br />
-                    <span className="text-xs">{t('mapApproxLine')}</span>
-                  </>
-                )}
-              </Popup>
-            </Polygon>
-          );
-        }),
-      )}
+      <Boundaries zones={zones} from={from} asked={asked} locale={locale} t={t} />
 
       {alerts.map((alert) =>
         alert.polygon && alert.polygon.length >= 3 ? (

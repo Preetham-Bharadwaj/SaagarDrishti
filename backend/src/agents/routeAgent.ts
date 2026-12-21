@@ -10,7 +10,7 @@ import {
   type AgentOutput,
 } from './types';
 import { buildSourceRef } from '../datasources';
-import { namesFishingZone, refersToHome } from '../llm/capabilities';
+import { asksAboutRouteCrossing, namesFishingZone, refersToHome } from '../llm/capabilities';
 import { quoteExternal } from '../llm/grounding';
 import { matchShownZone } from '../services/conversationContext';
 import { findFeatureByName, findFeaturesNearby } from '../services/geoService';
@@ -72,7 +72,8 @@ async function destinationFor(context: AgentContext): Promise<Destination | { no
   if (hint !== null && !GENERIC_HARBOUR.test(hint)) named = await findFeatureByName(hint);
 
   const onMap = client.route;
-  const aboutShownRoute = has('EXPLAIN_ROUTE') || has('COMPARE_ROUTES');
+  const aboutShownRoute =
+    has('EXPLAIN_ROUTE') || has('COMPARE_ROUTES') || asksAboutRouteCrossing(context.question);
   const otherTrip = namesFishingZone(context.question) && onMap?.destinationType !== 'fishing_zone';
   if (aboutShownRoute && !named && !context.shownZone && onMap && !otherTrip) {
     // Another way home is another harbour; another way to a zone is another path.

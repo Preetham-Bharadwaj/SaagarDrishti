@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { testDatabaseUrl } from './helpers/testDatabase';
+
 /**
  * What the public activity map gives away, against a real PostGIS. Runs only
  * with TEST_DATABASE_URL. The users are invented and removed afterwards.
  */
-const url = process.env.TEST_DATABASE_URL;
+const url = testDatabaseUrl('communityPrivacy');
 if (url) process.env.DATABASE_URL = url;
 
 describe.skipIf(!url)('boats that share their position', () => {

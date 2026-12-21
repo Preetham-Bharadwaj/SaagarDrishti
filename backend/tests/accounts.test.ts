@@ -4,13 +4,15 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { testDatabaseUrl } from './helpers/testDatabase';
+
 /**
  * Sign-up, email confirmation, password reset and Google sign-in, over HTTP on
  * a real database. Writes, so it runs only on a database named for tests.
  * Emails go to an outbox here; Google tokens are signed with a test key.
  */
-const url = process.env.TEST_DATABASE_URL;
-const usable = url !== undefined && /test/i.test(new URL(url).pathname);
+const url = testDatabaseUrl('accounts');
+const usable = url !== null;
 if (usable) process.env.DATABASE_URL = url;
 const CLIENT_ID = 'test-client.apps.googleusercontent.com';
 process.env.GOOGLE_CLIENT_ID = CLIENT_ID;
@@ -129,7 +131,7 @@ describe.skipIf(!usable)('accounts', () => {
     const again = await a.post('/auth/verify-email', { token });
     expect(again.status).toBe(400);
     expect(again.body.error.code).toBe('LINK_INVALID');
-  });
+  }, 30_000); // Several password hashes: over 10 s when the whole suite runs at once.
 
   it('stores only a hash of each link, and no plaintext password', async () => {
     const email = newEmail();

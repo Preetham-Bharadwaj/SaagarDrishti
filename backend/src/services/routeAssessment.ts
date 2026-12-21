@@ -179,8 +179,12 @@ export interface Findings {
   warnings: RouteWarning[];
   /** Areas it passes through that are not known to prohibit it. */
   areas: string[];
+  /** Those of them drawn only approximately: whether it really does is not known. */
+  approximateAreas?: string[];
   /** Passes outside the approximate outline of Indian waters. */
   outsideWaters: boolean;
+  /** Countries whose mapped boundary it goes over. */
+  borders?: string[];
   /** User-reported hazards close to it. */
   communityReports: number;
   /** At least one official warning source was read. */
@@ -224,6 +228,12 @@ export function judgeRoute(findings: Findings): Verdict {
     out.push({ code: 'ex_limit', params: { v: worst.waveM.toFixed(1), limit } });
   }
 
+  // Nobody here can clear a crossing. On the way back it is said and not held
+  // against the path: a boat on the other side has to be able to come home.
+  for (const neighbour of findings.borders ?? []) {
+    if (findings.returning) care.push({ code: 'ca_boundary', params: { neighbour } });
+    else unsure.push({ code: 'in_boundary', params: { neighbour } });
+  }
   if (!findings.positionUsable) unsure.push({ code: 'in_position' });
   if (coverage < ROUTE_RULES.minCoverage) unsure.push({ code: 'in_forecast' });
   if (!findings.warningsRead) unsure.push({ code: 'warnings_unverified' });
@@ -255,7 +265,11 @@ export function judgeRoute(findings: Findings): Verdict {
   if (murk < SAFETY_RULES.visibilityThresholdsM[0]) {
     care.push({ code: 'ca_visibility', params: { v: (murk / 1000).toFixed(1) } });
   }
-  for (const name of findings.areas) care.push({ code: 'ca_zone', params: { name } });
+  for (const name of findings.areas) {
+    // An outline nobody official drew cannot say that a route goes through the area.
+    const approximate = findings.approximateAreas?.includes(name) === true;
+    care.push({ code: approximate ? 'ca_zone_approx' : 'ca_zone', params: { name } });
+  }
   if (findings.outsideWaters) care.push({ code: 'ca_outside' });
   if (findings.communityReports > 0) {
     care.push({ code: 'ca_community', params: { n: findings.communityReports } });

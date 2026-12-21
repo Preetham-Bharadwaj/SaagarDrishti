@@ -104,6 +104,7 @@ export const ROUTE_NOTE_CODES = [
   'ex_too_far',
   'in_forecast',
   'in_position',
+  'in_boundary',
   'ca_waves',
   'ca_wind',
   'ca_swell',
@@ -113,7 +114,9 @@ export const ROUTE_NOTE_CODES = [
   'ca_cyclone',
   'ca_community',
   'ca_zone',
+  'ca_zone_approx',
   'ca_outside',
+  'ca_boundary',
   'ca_forecast_partial',
   'se_only',
   'se_lower',
@@ -241,6 +244,8 @@ export interface RouteAssessment {
   limitations: RouteNote[];
   sources: SafetySourceStatus[];
   datasets: RouteDataset[];
+  /** The boundary data it was checked against. Null when that is not known. */
+  boundaryVersion?: string | null;
 }
 
 /** A harbour the user may choose to leave from. */
@@ -304,7 +309,7 @@ export function snapshotAlerts(alerts: readonly SafetyAlert[]): AlertSnapshot {
 }
 
 export interface RouteTrigger {
-  code: 'moved' | 'deviated' | 'new_warning' | 'expired';
+  code: 'moved' | 'deviated' | 'new_warning' | 'expired' | 'boundary_changed';
   params: Record<string, string | number>;
 }
 
@@ -316,11 +321,13 @@ export interface RouteTrigger {
  * distance that counts as leaving the path.
  */
 export function routeTrigger(input: {
-  assessment: Pick<RouteAssessment, 'origin' | 'expiresAt' | 'mode'>;
+  assessment: Pick<RouteAssessment, 'origin' | 'expiresAt' | 'mode' | 'boundaryVersion'>;
   path: readonly Position[];
   fix: { point: GeoPoint; accuracyM: number; at: string } | null;
   alerts: readonly SafetyAlert[];
   known: AlertSnapshot;
+  /** The boundary data in use now, from the last safety check. */
+  boundaryVersion?: string | null;
   nowMs: number;
 }): RouteTrigger | null {
   const { assessment, path, fix, alerts, known, nowMs } = input;
@@ -335,6 +342,13 @@ export function routeTrigger(input: {
     )
     .sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity])[0];
   if (news) return { code: 'new_warning', params: {} };
+  if (
+    input.boundaryVersion &&
+    assessment.boundaryVersion &&
+    input.boundaryVersion !== assessment.boundaryVersion
+  ) {
+    return { code: 'boundary_changed', params: {} };
+  }
 
   const fresh =
     fix !== null &&

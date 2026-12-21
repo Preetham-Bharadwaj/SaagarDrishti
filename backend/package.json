@@ -19,6 +19,8 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:seed:geo": "tsx src/db/seedGeo.ts",
+    "db:boundaries": "tsx src/db/importBoundaries.ts",
+    "db:assert-test": "tsx src/db/assertTestDatabase.ts",
     "db:deploy": "node dist/db/migrate.js && node dist/db/seed.js && node dist/db/seedGeo.js",
     "db:reset": "tsx src/db/migrate.ts --reset && tsx src/db/seed.ts && tsx src/db/seedGeo.ts",
     "models:list": "tsx src/llm/listModels.ts",

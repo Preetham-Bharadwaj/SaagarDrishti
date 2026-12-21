@@ -22,7 +22,7 @@ import { oceanDataAgent } from '../agents/oceanDataAgent';
 import { pfzAgent } from '../agents/pfzAgent';
 import { composeAnswer } from '../agents/responseAgent';
 import { routeAgent } from '../agents/routeAgent';
-import { windowFor, type Agent, type AgentContext } from '../agents/types';
+import { istDay, windowFor, type Agent, type AgentContext } from '../agents/types';
 import { weatherAgent } from '../agents/weatherAgent';
 import { env } from '../config/env';
 import {
@@ -1173,6 +1173,12 @@ async function correlateNode(state: GraphStateType): Promise<Partial<GraphStateT
   };
 }
 
+/** The days the answer is for, so that a closure is judged by its own season. */
+function daysAsked(state: GraphStateType): { first: string; last: string } {
+  const window = windowFor(state.plan ?? planWithRules(state.question));
+  return { first: istDay(window.fromIso), last: istDay(window.toIso) };
+}
+
 async function validateSafetyNode(state: GraphStateType): Promise<Partial<GraphStateType>> {
   const startedAt = Date.now();
   const { route } = state.findings;
@@ -1180,7 +1186,7 @@ async function validateSafetyNode(state: GraphStateType): Promise<Partial<GraphS
   if (route) {
     try {
       routeCrossings = await withinTime(
-        restrictedAreasCrossed(route.path, { prohibitedOnly: true }),
+        restrictedAreasCrossed(route.path, { prohibitedOnly: true, days: daysAsked(state) }),
         5_000,
       );
     } catch (error) {

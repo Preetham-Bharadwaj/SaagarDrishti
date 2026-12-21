@@ -21,6 +21,7 @@ import {
   type RegionAnswer,
   type SeaScope,
   type SourceRef,
+  AREA_KINDS,
 } from '@saagardrishti/shared';
 
 import { officialPagesFor } from '../agents/conversation';
@@ -28,7 +29,7 @@ import { claimsFor, collectEvidence, detailsFor } from '../agents/responseAgent'
 import { windowFor } from '../agents/types';
 import { env } from '../config/env';
 import { mergeSourceRefs, outlookCoversUntil } from '../datasources';
-import { asksAboutMissingZones } from '../llm/capabilities';
+import { asksAboutMissingZones, namedNeighbour } from '../llm/capabilities';
 import { detectLanguage, requestedLanguage } from '../llm/language';
 import { localText } from '../llm/localText';
 import { talk } from '../llm/talkText';
@@ -140,11 +141,24 @@ const LAYERS_FOR: Readonly<Partial<Record<Capability, readonly string[]>>> = {
   RETURN_TO_SHORE: ['features'],
 };
 
-const AREAS_TO_SHOW: ReadonlySet<string> = new Set([
-  'restricted_area',
-  'marine_protected_area',
-  'international_boundary',
-]);
+const AREAS_TO_SHOW: ReadonlySet<string> = new Set([...AREA_KINDS, 'international_boundary']);
+
+/** The stretch of boundary a question was about, for the map to show. */
+function askedLine(
+  plan: QueryPlan,
+  findings: AgentFindings,
+  question: string,
+): MapDirectives['boundary'] {
+  if (!plan.capabilities.includes('CHECK_BOUNDARY') || plan.zoneReference) return null;
+  const country = namedNeighbour(question);
+  const line = findings.geofence?.boundary?.lines.find(
+    ({ kind, neighbour }) =>
+      kind === 'international_boundary' && (country === null || neighbour === country),
+  );
+  return line?.nearestPoint && line.neighbour
+    ? { neighbour: line.neighbour, nearest: line.nearestPoint }
+    : null;
+}
 
 /**
  * What the map should do with this answer. Every id is one of this answer's
@@ -155,6 +169,7 @@ export function buildDirectives(
   findings: AgentFindings,
   layers: MapLayerPayload,
   shownZone: ShownZone | null,
+  question = '',
 ): MapDirectives {
   const pfz = findings.pfz ?? [];
   const ranking = findings.zoneRanking ?? [];
@@ -191,6 +206,7 @@ export function buildDirectives(
     selectedPfzId: pfz.some((advisory) => advisory.id === selectedPfzId) ? selectedPfzId : null,
     layers: [...wanted],
     focus: asked?.nearestPoint ?? layers.focus,
+    boundary: askedLine(plan, findings, question),
   };
 }
 
@@ -462,7 +478,7 @@ export const graphOrchestrator: Orchestrator = {
         ? null
         : (result.location ?? input.location);
     const layers = buildLayers(findings as Record<string, unknown>, effectiveLocation);
-    const directives = buildDirectives(plan, findings, layers, result.shownZone);
+    const directives = buildDirectives(plan, findings, layers, result.shownZone, input.content);
     const sources = mergeSourceRefs(result.sources ?? []);
     const evidence = attachProvenance(
       collectEvidence(findings, result.evidence ?? []),

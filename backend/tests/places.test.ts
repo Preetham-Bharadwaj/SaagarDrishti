@@ -67,6 +67,11 @@ const NATIVE: ReadonlyArray<[string, number, number]> = [
   ['കൊല്ലം തീരത്ത് കടൽ എങ്ങനെയുണ്ട്?', 8.88, 76.58],
   ['சென்னையில் அலை எப்படி?', 13.09, 80.28],
   ['கன்னியாகுமரி அருகே அலை எப்படி?', 8.08, 77.54],
+  // Tamil drops the final ம் before a case ending, and "from" is a long one:
+  // asked this way about the Sri Lankan boundary, the town was once not found.
+  ['ராமேஸ்வரத்திலிருந்து இலங்கை கடல் எல்லை எவ்வளவு தூரம்?', 9.28, 79.31],
+  ['ராமேஸ்வரத்தில் அலை எப்படி?', 9.28, 79.31],
+  ['சென்னையிலிருந்து எல்லை எவ்வளவு தூரம்?', 13.09, 80.28],
   ['విశాఖపట్నం దగ్గర అలలు ఎలా ఉన్నాయి?', 17.69, 83.28],
   ['મુંબઈ પાસે દરિયો કેવો છે?', 18.94, 72.83],
   ['দীঘার কাছে সমুদ্র কেমন?', 21.63, 87.51],
@@ -120,6 +125,19 @@ describe('a name that does not settle the place', () => {
     ['कल ज़ुमरपुर के पास लहरें कैसी होंगी?', 'ज़ुमरपुर'],
   ])('says it does not know the place: %s', (text, name) => {
     expect(read(text)).toMatchObject({ kind: 'unknown', name });
+  });
+
+  it('asks which one when two towns far apart are both called this', () => {
+    // Found in Phase 8C.1: "Kovalam" was answered for Kerala's, though the one
+    // near Chennai is called Kovalam too (GeoNames lists it as Covelong).
+    const place = read('Are there fishing restrictions near Kovalam?');
+    expect(place).toMatchObject({ kind: 'ambiguous', name: 'Kovalam' });
+    if (place?.kind !== 'ambiguous') return;
+    expect(place.options.join(' | ')).toMatch(/Kerala/);
+    expect(place.options.join(' | ')).toMatch(/Chengalpattu/);
+    // An old name of a city is still that city, with no question.
+    expect(read('waves near Bombay')).toMatchObject({ kind: 'place' });
+    expect(read('waves near Quilon')).toMatchObject({ kind: 'place' });
   });
 
   it('offers a close spelling as a question, never as the answer', () => {

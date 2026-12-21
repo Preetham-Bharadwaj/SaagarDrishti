@@ -1,4 +1,4 @@
-import type { GeoPoint } from '@saagardrishti/shared';
+import { AREA_KINDS, coverageGap, type GeoPoint } from '@saagardrishti/shared';
 
 import {
   blockNear,
@@ -11,7 +11,9 @@ import {
   type Grid,
   type Link,
 } from './routeGraph';
+import { boundaryTables, TODAY } from '../db/boundaryTables';
 import { referenceQuery } from '../db/referenceQuery';
+import { sandbox } from '../db/sandbox';
 import { haversineKm, roundTo } from '../utils/geo';
 
 /**
@@ -54,6 +56,20 @@ export interface RouteZone {
   prohibited: boolean;
 }
 
+/** First and last day of the trip, YYYY-MM-DD in India. Today when absent. */
+export interface TripDays {
+  first: string;
+  last: string;
+}
+
+/** Areas a path has to do with: where passing is allowed there is nothing to say. */
+const RULED = (z: string, kinds: string): string =>
+  `${z}.kind = ANY(${kinds}::text[]) AND ${z}.transit_rule <> 'permitted'`;
+const DAYS = (first: string, last: string): [string, string] => [
+  `coalesce(${first}::date, ${TODAY})`,
+  `coalesce(${last}::date, ${TODAY})`,
+];
+
 /** The coastline could not be read, so nothing can be planned at all. */
 export class CoastlineUnavailable extends Error {}
 
@@ -67,6 +83,8 @@ interface Mask {
   /** Cells that lie in a listed zone, as indexes into `zones`. */
   inZone: Array<{ row: number; col: number; zones: string[] }>;
   outside: Cell[];
+  /** Cells a boundary with a neighbour runs through. */
+  border: Cell[];
   zones: Map<string, RouteZone>;
 }
 
@@ -77,8 +95,10 @@ export function clearRouteMasks(): void {
   masks.clear();
 }
 
-async function loadMask(grid: Grid): Promise<Mask> {
-  const [{ rows: cells }, { rows: zones }] = await Promise.all([
+async function loadMask(grid: Grid, days: TripDays | undefined): Promise<Mask> {
+  const tables = await boundaryTables();
+  const span = [days?.first ?? null, days?.last ?? null];
+  const [{ rows: cells }, { rows: zones }, { rows: borders }] = await Promise.all([
     referenceQuery<{
       r: number;
       from: number;
@@ -86,6 +106,7 @@ async function loadMask(grid: Grid): Promise<Mask> {
       land: boolean;
       zones: string[];
       outside: boolean;
+      border: boolean;
     }>(
       `WITH g AS (
          SELECT r, c, ${POINT('$1::double precision + c * $3::double precision', '$2::double precision + r * $4::double precision')} AS pt
@@ -103,6 +124,10 @@ async function loadMask(grid: Grid): Promise<Mask> {
          SELECT ST_Subdivide(ST_Intersection(z.geom::geometry, box.b), 32) AS piece
            FROM maritime_zones z, box
           WHERE z.kind = 'eez' AND z.geom::geometry && box.b
+       ), borders AS MATERIALIZED (
+         SELECT ST_Intersection(l.geom::geometry, box.b) AS piece
+           FROM ${tables.lines} l, box
+          WHERE l.kind = 'international_boundary' AND l.geom::geometry && box.b
        ), marked AS (
          SELECT g.r, g.c,
                 EXISTS (
@@ -110,19 +135,21 @@ async function loadMask(grid: Grid): Promise<Mask> {
                    WHERE ST_DWithin(land.piece, g.pt, $7::double precision)
                 ) AS land,
                 ARRAY(
-                  SELECT z.id::text FROM maritime_zones z
-                   WHERE z.kind IN ('restricted_area', 'marine_protected_area')
+                  SELECT z.id::text FROM ${tables.zones} z
+                   WHERE ${RULED('z', '$9')}
+                     AND ${tables.inForce('z', ...DAYS('$10', '$11'))}
                      AND ST_Covers(z.geom::geometry, g.pt)
                 ) AS zones,
+                EXISTS (SELECT 1 FROM borders WHERE ST_DWithin(borders.piece, g.pt, $12::double precision)) AS border,
                 NOT EXISTS (SELECT 1 FROM waters WHERE ST_Intersects(waters.piece, g.pt)) AS outside
            FROM g
        )
        -- Sent as stretches of alike cells: thousands of single ones are over a
        -- hundred kilobytes, ten seconds of a slow line.
-       SELECT r, min(c) AS "from", max(c) AS "to", land, outside, zones
-         FROM (SELECT *, c - row_number() OVER (PARTITION BY r, land, outside, zones ORDER BY c) AS run
-                 FROM marked WHERE land OR outside OR cardinality(zones) > 0) AS alike
-        GROUP BY r, land, outside, zones, run`,
+       SELECT r, min(c) AS "from", max(c) AS "to", land, outside, border, zones
+         FROM (SELECT *, c - row_number() OVER (PARTITION BY r, land, outside, border, zones ORDER BY c) AS run
+                 FROM marked WHERE land OR outside OR border OR cardinality(zones) > 0) AS alike
+        GROUP BY r, land, outside, border, zones, run`,
       [
         grid.minLon,
         grid.minLat,
@@ -135,42 +162,59 @@ async function loadMask(grid: Grid): Promise<Mask> {
         LAND_CLEARANCE_KM /
           (111.2 * Math.cos((Math.abs(grid.minLat + grid.latStep * grid.rows) * Math.PI) / 180)),
         LAND_BOX_MARGIN_DEG,
+        AREA_KINDS,
+        ...span,
+        // Wide enough that a path cannot slip through between two cells.
+        Math.max(grid.lonStep, grid.latStep) * 0.75,
       ],
     ),
-    referenceQuery<Omit<RouteZone, 'prohibited'>>(
-      `SELECT id::text AS id, name, kind, official FROM maritime_zones
-        WHERE kind IN ('restricted_area', 'marine_protected_area')`,
+    referenceQuery<RouteZone>(
+      `SELECT z.id::text AS id, z.name, z.kind, z.official, z.no_route AS prohibited
+         FROM ${tables.zones} z WHERE z.kind = ANY($1::text[])`,
+      [AREA_KINDS],
+    ),
+    referenceQuery<{ neighbour: string }>(
+      `SELECT DISTINCT l.neighbour FROM ${tables.lines} l WHERE l.neighbour IS NOT NULL`,
     ),
   ]);
+  const neighbours = borders.map(({ neighbour }) => neighbour);
+  // Beside a neighbour whose line is loaded, the line decides and not the edge
+  // of our own approximate shape, which is drawn half way between the coasts.
+  const lineDecides = (cell: Cell): boolean => {
+    const at = cellPoint(grid, cell);
+    return coverageGap(at, []) !== null && coverageGap(at, neighbours) === null;
+  };
   const mask: Mask = {
     land: grid.blocked.map((line) => line.map(() => false)),
     inZone: [],
     outside: [],
-    zones: new Map(
-      zones.map((zone) => [
-        zone.id,
-        { ...zone, prohibited: zone.official && zone.kind === 'restricted_area' },
-      ]),
-    ),
+    border: [],
+    zones: new Map(zones.map((zone) => [zone.id, zone])),
   };
-  for (const { r, from, to, land, zones: ids, outside } of cells) {
+  for (const { r, from, to, land, zones: ids, outside, border } of cells) {
     const line = mask.land[r];
     for (let c = Number(from); c <= Number(to); c += 1) {
       if (land && line) line[c] = true;
-      else if (outside) mask.outside.push({ row: r, col: c });
+      else if (outside && !lineDecides({ row: r, col: c })) mask.outside.push({ row: r, col: c });
+      if (border) mask.border.push({ row: r, col: c });
       if (ids.length > 0) mask.inZone.push({ row: r, col: c, zones: ids });
     }
   }
   return mask;
 }
 
-function maskFor(grid: Grid): Promise<Mask> {
-  const key = [grid.minLon, grid.minLat, grid.lonStep, grid.latStep, grid.rows, grid.cols]
-    .map((value) => value.toFixed(5))
-    .join(':');
+function maskFor(grid: Grid, days: TripDays | undefined): Promise<Mask> {
+  if (sandbox()) return loadMask(grid, days);
+  const key = [
+    ...[grid.minLon, grid.minLat, grid.lonStep, grid.latStep, grid.rows, grid.cols].map((value) =>
+      value.toFixed(5),
+    ),
+    days?.first,
+    days?.last,
+  ].join(':');
   const held = masks.get(key);
   if (held && Date.now() - held.at < MASK_TTL_MS) return held.value;
-  const value = loadMask(grid);
+  const value = loadMask(grid, days);
   masks.delete(key);
   masks.set(key, { at: Date.now(), value });
   value.catch(() => masks.delete(key));
@@ -194,15 +238,16 @@ export interface PlaceFacts {
  */
 export async function placeFacts(point: GeoPoint): Promise<PlaceFacts> {
   try {
+    const { zones } = await boundaryTables();
     const { rows } = await referenceQuery<{ on_land: boolean; coast_km: number; zones: string[] }>(
       `SELECT bool_or(ST_Covers(l.geom, ${POINT('$1', '$2')}::geography)) AS on_land,
               min(ST_Distance(ST_Boundary(l.geom::geometry)::geography, ${POINT('$1', '$2')}::geography)) / 1000.0 AS coast_km,
-              ARRAY(SELECT z.id::text FROM maritime_zones z
-                     WHERE z.kind IN ('restricted_area', 'marine_protected_area')
+              ARRAY(SELECT z.id::text FROM ${zones} z
+                     WHERE z.kind = ANY($3::text[])
                        AND ST_Covers(z.geom, ${POINT('$1', '$2')}::geography)) AS zones
          FROM land_areas l
        HAVING count(*) > 0`,
-      [point.longitude, point.latitude],
+      [point.longitude, point.latitude, AREA_KINDS],
     );
     const row = rows[0];
     if (!row) throw new CoastlineUnavailable('No coastline is loaded');
@@ -262,24 +307,39 @@ export function landPastHarbour(origin: GeoPoint, ends: readonly GeoPoint[]): Pr
 export const offOurMap = ({ onLand, coastKm }: PlaceFacts): boolean =>
   onLand && coastKm > LINK_LAND_MAX_KM;
 
-/** The listed areas and real boundaries a finished path passes through. */
-async function zonesUnder(path: readonly GeoPoint[]): Promise<RouteZone[]> {
-  const { rows } = await referenceQuery<Omit<RouteZone, 'prohibited'>>(
-    `SELECT id::text AS id, name, kind, official FROM maritime_zones
-      WHERE ST_Intersects(geom::geometry, ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))
-        AND (kind IN ('restricted_area', 'marine_protected_area')
-             OR (kind = 'international_boundary' AND official))`,
-    [
-      JSON.stringify({
-        type: 'LineString',
-        coordinates: path.map((point) => [point.longitude, point.latitude]),
-      }),
-    ],
-  );
-  return rows.map((row) => ({
-    ...row,
-    prohibited: row.official && row.kind !== 'marine_protected_area',
-  }));
+interface Under {
+  zones: RouteZone[];
+  /** Countries whose mapped boundary the path goes over. */
+  borders: string[];
+}
+
+/** The listed areas and the boundaries a finished path passes through. */
+async function under(path: readonly GeoPoint[], days: TripDays | undefined): Promise<Under> {
+  const tables = await boundaryTables();
+  const line = JSON.stringify({
+    type: 'LineString',
+    coordinates: path.map((point) => [point.longitude, point.latitude]),
+  });
+  const [{ rows: zones }, { rows: borders }] = await Promise.all([
+    referenceQuery<RouteZone>(
+      `SELECT z.id::text AS id, z.name, z.kind, z.official,
+              z.no_route OR z.kind = 'international_boundary' AS prohibited
+         FROM ${tables.zones} z
+        WHERE ST_Intersects(z.geom::geometry, ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))
+          AND ${tables.inForce('z', ...DAYS('$3', '$4'))}
+          AND ((${RULED('z', '$2')})
+               OR (z.kind = 'international_boundary' AND z.official))`,
+      [line, AREA_KINDS, days?.first ?? null, days?.last ?? null],
+    ),
+    referenceQuery<{ neighbour: string }>(
+      `SELECT DISTINCT l.neighbour FROM ${tables.lines} l
+        WHERE l.kind = 'international_boundary' AND l.neighbour IS NOT NULL
+          AND ST_Intersects(l.geom::geometry, ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))
+        ORDER BY l.neighbour`,
+      [line],
+    ),
+  ]);
+  return { zones, borders: borders.map(({ neighbour }) => neighbour) };
 }
 
 // --- One path ------------------------------------------------------------------------
@@ -289,9 +349,13 @@ export interface TracedPath {
   distanceKm: number;
   /** Listed areas it passes through and which do not prohibit it. */
   areas: string[];
+  /** Those of them whose outline here is approximate: the path may only seem to. */
+  approximateAreas: string[];
   /** Areas near it that the search went around. */
   avoided: string[];
   outsideWaters: boolean;
+  /** Countries whose mapped boundary it goes over: no way that does not was found. */
+  borders?: string[];
   /** Stretch at each end that was not checked against the coastline, in km. */
   startUncheckedKm: number;
   endUncheckedKm: number;
@@ -308,6 +372,8 @@ export interface TraceInput {
   insideZones: readonly string[];
   /** Cost of crossing each place, at least 1. Used for a calmer path. */
   weight?: (at: GeoPoint) => number;
+  /** Which days' rules count. */
+  days?: TripDays;
 }
 
 const lengthKm = (points: readonly GeoPoint[]): number =>
@@ -330,22 +396,39 @@ async function linksTo(grid: Grid, end: GeoPoint): Promise<Array<Link & { landKm
   });
 }
 
+/**
+ * A checked path, kept on this side of every mapped boundary where there is
+ * one that is. Where there is none, for a boat already on the other side or a
+ * place that lies there, the path is still worked out and says what it
+ * crosses: whether it may be suggested is for the assessment to decide.
+ */
 export async function tracePath(input: TraceInput): Promise<TraceResult> {
-  const { origin, destination, insideZones } = input;
+  const inside = await search(input, true);
+  return inside.ok || inside.code !== 'ex_no_path' ? inside : search(input, false);
+}
+
+async function search(input: TraceInput, keepInside: boolean): Promise<TraceResult> {
+  const { origin, destination, insideZones, days } = input;
   const exempt = new Set(insideZones);
   const blockedBy = (zones: readonly RouteZone[]): RouteZone | undefined =>
     zones.find((zone) => zone.prohibited && !exempt.has(zone.id));
   const finish = (
     points: GeoPoint[],
-    under: readonly RouteZone[],
+    below: Under,
     rest: { outsideWaters?: boolean; start?: number; end?: number; avoided?: string[] } = {},
   ): TraceResult => ({
     ok: true,
     path: {
       points,
       distanceKm: roundTo(lengthKm(points), 2),
-      areas: [...new Set(under.map((zone) => zone.name))],
-      avoided: (rest.avoided ?? []).filter((name) => !under.some((zone) => zone.name === name)),
+      areas: [...new Set(below.zones.map((zone) => zone.name))],
+      approximateAreas: [
+        ...new Set(below.zones.filter((zone) => !zone.official).map((zone) => zone.name)),
+      ],
+      avoided: (rest.avoided ?? []).filter(
+        (name) => !below.zones.some((zone) => zone.name === name),
+      ),
+      borders: below.borders,
       outsideWaters: rest.outsideWaters ?? false,
       startUncheckedKm: roundTo(rest.start ?? 0, 1),
       endUncheckedKm: roundTo(rest.end ?? 0, 1),
@@ -356,15 +439,22 @@ export async function tracePath(input: TraceInput): Promise<TraceResult> {
     if (haversineKm(origin, destination) <= DIRECT_KM) {
       const line = [origin, destination];
       const [land = Infinity] = await landUnder([[origin, destination]]);
-      const under = await zonesUnder(line);
-      if (land <= LAND_TOLERANCE_KM && !blockedBy(under)) {
-        return finish(line, under);
+      const below = await under(line, days);
+      const crosses = keepInside && below.borders.length > 0;
+      if (land <= LAND_TOLERANCE_KM && !blockedBy(below.zones) && !crosses) {
+        return finish(line, below);
       }
     }
 
     const grid = makeGrid(origin, destination);
-    const mask = await maskFor(grid);
+    const mask = await maskFor(grid, days);
     grid.blocked = mask.land.map((line) => [...line]);
+    if (keepInside) {
+      for (const { row, col } of mask.border) {
+        const line = grid.blocked[row];
+        if (line) line[col] = true;
+      }
+    }
     if (input.weight) {
       grid.weight = grid.weight.map((line, row) =>
         line.map((_, col) =>
@@ -436,8 +526,8 @@ export async function tracePath(input: TraceInput): Promise<TraceResult> {
           failure = { ok: false, code: 'ex_land' };
           continue;
         }
-        const under = await zonesUnder(path);
-        const wall = blockedBy(under);
+        const below = await under(path, days);
+        const wall = blockedBy(below.zones);
         if (wall) {
           failure = { ok: false, code: 'ex_restricted', name: wall.name };
           bad = segments;
@@ -445,7 +535,12 @@ export async function tracePath(input: TraceInput): Promise<TraceResult> {
         }
         const first = path[1] as GeoPoint;
         const last = path.at(-2) as GeoPoint;
-        return finish(path, under, {
+        if (keepInside && below.borders.length > 0) {
+          failure = { ok: false, code: 'ex_no_path' };
+          bad = segments;
+          continue;
+        }
+        return finish(path, below, {
           outsideWaters: cells.some(({ row, col }) => outside.has(row * grid.cols + col)),
           start: startLand > LAND_TOLERANCE_KM ? haversineKm(origin, first) : 0,
           end: endLand > LAND_TOLERANCE_KM ? haversineKm(last, destination) : 0,

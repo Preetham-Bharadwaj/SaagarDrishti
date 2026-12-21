@@ -217,6 +217,26 @@ describe('boundaries', () => {
     expect(hazard?.description).toContain('900 m');
   });
 
+  it('says it again when the GPS can no longer tell which side the boat is on', () => {
+    // The simulation once showed this staying silent: same severity, so the boat
+    // was never told that the side could no longer be confirmed.
+    const near = look([zone({ distanceKm: 1.5 })]);
+    const rough = look([zone({ distanceKm: 0.4 })], {
+      accuracyKm: 0.9,
+      memory: near.memory,
+      now: later(6),
+    });
+    expect(rough.hazards[0]?.severity).toBe(near.hazards[0]?.severity);
+    const zones = new Set<HazardFamily>(['zones']);
+    const first = reconcileAlerts([], near.hazards, zones, NOW).stored;
+    const second = reconcileAlerts(first, rough.hazards, zones, later(6)).stored;
+    expect(second[0]?.code).toBe('zone_uncertain');
+    expect(second[0]?.revision).toBe((first[0]?.revision ?? 0) + 1);
+    // And not again while nothing changes.
+    const third = reconcileAlerts(second, rough.hazards, zones, later(12)).stored;
+    expect(third[0]?.revision).toBe(second[0]?.revision);
+  });
+
   it('counts the GPS error against the boat when it decides whether to speak', () => {
     expect(look([zone({ distanceKm: 5.5 })]).hazards).toHaveLength(0);
     expect(look([zone({ distanceKm: 5.5 })], { accuracyKm: 0.8 }).hazards).toHaveLength(1);

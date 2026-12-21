@@ -27,17 +27,8 @@ export const MAP_INK = {
   unknown: '#475569',
 } as const;
 
-/** Maritime lines and areas. */
-export const ZONE_INK: Readonly<Record<string, string>> = {
-  eez: '#7c3aed',
-  territorial_waters: '#2563eb',
-  contiguous_zone: '#4f46e5',
-  international_boundary: '#be123c',
-  restricted_area: '#c2410c',
-  marine_protected_area: '#0f766e',
-};
-/** Places a boat must stay out of are filled; a limit line is only a line. */
-export const KEEP_OUT = new Set(['restricted_area', 'marine_protected_area']);
+/** Kept in `boundaryInk.ts`, which can load without Leaflet. */
+export { BOUNDARY_INK } from './boundaryInk';
 
 export const ALERT_INK: Readonly<Record<string, string>> = {
   extreme: '#9f1239',

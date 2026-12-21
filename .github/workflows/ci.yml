@@ -13,9 +13,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      # A database that lives and dies with this job.
-      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
-      TEST_DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      # A database that lives and dies with this job. Its name says "test":
+      # the suites that write to a database run only on one that does, and a
+      # database named "ci" skipped 36 of them in every run without failing.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/saagardrishti_ci_test
+      TEST_DATABASE_URL: postgresql://ci:ci@localhost:5432/saagardrishti_ci_test
+      EXPECT_DATABASE: saagardrishti_ci_test
+      DATABASE_SSL: 'false'
+      # A database suite that cannot run fails the job instead of skipping.
+      REQUIRE_DATABASE_TESTS: 'true'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,13 +35,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-16-postgis-3
           sudo systemctl start postgresql
-          sudo -u postgres psql -c "CREATE USER ci SUPERUSER PASSWORD 'ci'" -c 'CREATE DATABASE ci OWNER ci'
+          sudo -u postgres psql -c "CREATE USER ci SUPERUSER PASSWORD 'ci'" -c 'CREATE DATABASE saagardrishti_ci_test OWNER ci'
       - run: npm ci
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+      - name: Check that the database is the disposable local one
+        run: npm run db:assert-test
       - name: Set up the database as a release does
         run: npm run db:deploy -w @saagardrishti/backend
-      - run: npm test
+      - name: Backend tests, database suites included
+        run: npm run test -w @saagardrishti/backend -- --reporter=default --reporter=json --outputFile=vitest-report.json
+      - name: Frontend tests
+        run: npm run test -w @saagardrishti/frontend -- --reporter=default --reporter=json --outputFile=vitest-report.json
+      - name: Fail if any test was skipped
+        run: node scripts/check-no-skipped.mjs backend/vitest-report.json frontend/vitest-report.json
       - run: npm audit --omit=dev --audit-level=high

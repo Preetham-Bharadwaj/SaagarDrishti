@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  coverageGap,
   pfzUsable,
   DEFAULT_VESSEL_SPEED_KMH,
   distanceToPath,
@@ -49,6 +50,7 @@ import {
   tracePath,
   type PlaceFacts,
   type TracedPath,
+  type TripDays,
 } from './routeNetwork';
 import { evaluateEvidence } from './safetyEvaluation';
 import {
@@ -64,6 +66,7 @@ import {
   type BulletinsRead,
 } from './safetyMonitor';
 import { hasInternationalBoundary } from './zoneService';
+import { boundaryVersion } from '../db/boundaryTables';
 import {
   fetchMarineForecasts,
   fetchPfzAdvisories,
@@ -368,6 +371,7 @@ interface SharedEvidence {
   tracks: CycloneTrack[] | null;
   feedChecked: boolean;
   boundaryLoaded: boolean;
+  boundaryVersion: string | null;
   reports: CommunityReport[] | null;
   alertsAt: (point: GeoPoint) => Promise<MarineAlert[] | null>;
   sources: SafetySourceStatus[];
@@ -379,7 +383,7 @@ async function gatherShared(
   viewerId: string | null,
 ): Promise<SharedEvidence> {
   const reach = Math.max(0, ...targets.map((target) => target.straightLineKm));
-  const [feed, bulletins, cyclones, boundary, reports, highSeas] = await Promise.all([
+  const [feed, bulletins, cyclones, boundary, reports, highSeas, version] = await Promise.all([
     attempt('alert feed status', alertFeedStatus()),
     readBulletins(),
     readCyclones(origin),
@@ -393,6 +397,7 @@ async function gatherShared(
       }),
     ),
     readHighSeas(origin, new Date()),
+    attempt('boundary data version', boundaryVersion()),
   ]);
   const held = new Map<string, Promise<MarineAlert[] | null>>();
   return {
@@ -401,6 +406,7 @@ async function gatherShared(
     tracks: cyclones.tracks,
     feedChecked: feed?.status === 'checked',
     boundaryLoaded: boundary === true,
+    boundaryVersion: version,
     reports,
     alertsAt: (point) => {
       const key = `${point.latitude.toFixed(2)}:${point.longitude.toFixed(2)}`;
@@ -513,6 +519,13 @@ const DATASETS: readonly RouteDataset[] = [
     limits: 'Several kilometres out in places, with small islands, sandbars and creeks missing.',
   },
   {
+    name: 'Boundary agreements of India, and the award of 2014',
+    use: 'Keeping paths on this side of a neighbour’s mapped boundary',
+    version: null,
+    limits:
+      'Copied from the published texts. Not a line to navigate by, and none exists with Pakistan.',
+  },
+  {
     name: 'SaagarDrishti area list',
     use: 'Restricted and protected areas',
     version: null,
@@ -586,6 +599,15 @@ function positionUsable(request: RouteRequest, now: Date): boolean {
   );
 }
 
+/** The days a trip runs over, for rules that hold only for a season. */
+function tripDays(departAt: Date, straightKm: number, kmh: number): TripDays {
+  const day = (ms: number): string => new Date(ms + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  const start = departAt.getTime();
+  // By sea it is further than straight across: a rule that may begin before
+  // the boat is there counts.
+  return { first: day(start), last: day(start + ((straightKm * 2) / kmh) * 3_600_000) };
+}
+
 export type AssessResult =
   { assessment: RouteAssessment } | { departureChoices: DepartureChoice[] };
 
@@ -653,6 +675,7 @@ async function assess(
         origin,
         destination: target.point,
         insideZones: inside,
+        days: tripDays(departAt, target.straightLineKm, speed.kmh),
         ...(weight ? { weight } : {}),
       }),
     );
@@ -688,7 +711,9 @@ async function assess(
       samples,
       warnings: hazards.warnings,
       areas: traced.path.areas,
+      approximateAreas: traced.path.approximateAreas,
       outsideWaters: traced.path.outsideWaters,
+      ...(traced.path.borders ? { borders: traced.path.borders } : {}),
       communityReports: hazards.reports,
       warningsRead: hazards.alertsRead || bulletinsRead,
       positionUsable: usable,
@@ -788,6 +813,12 @@ async function assess(
     ...(alertsRead !== bulletinsRead ? [{ code: 'warnings_partial' as const }] : []),
     ...(shared.tracks === null ? [{ code: 'cyclone_unverified' as const }] : []),
     ...(shared.boundaryLoaded ? [] : [{ code: 'boundary_not_loaded' as const }]),
+    // Nothing was ever agreed there, so a path can be checked against nothing.
+    ...([origin, ...destinations.map(({ point }) => point)].some(
+      (point) => coverageGap(point, [])?.reason === 'unresolved',
+    )
+      ? [{ code: 'boundary_unresolved' as const }]
+      : []),
     { code: 'no_lightning_feed' },
     ...(shared.reports === null ? [{ code: 'community_unavailable' as const }] : []),
   ];
@@ -815,6 +846,7 @@ async function assess(
         }),
       ],
       datasets: [...DATASETS],
+      boundaryVersion: shared.boundaryVersion,
     },
   };
 }

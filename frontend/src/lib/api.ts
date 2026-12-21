@@ -13,8 +13,10 @@ import {
   type LocationShareStatus,
   type SharedActivityCell,
   type DashboardSummary,
+  type DataClass,
   type ProvidersResponse,
   type GeofenceReport,
+  type GeofenceSimulation,
   type GeoPoint,
   type HealthResponse,
   type MarineAlert,
@@ -32,9 +34,11 @@ import {
   type SafetyCheckResult,
   type SendMessageRequest,
   type SendMessageResponse,
+  type SimulationScenarioId,
   type SourceRef,
   type WeatherForecast,
   type WindField,
+  type ZoneRule,
 } from '@saagardrishti/shared';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000').replace(
@@ -336,14 +340,32 @@ export interface ZoneGeometry {
   name: string;
   kind: string;
   official: boolean;
+  /** Outlines of an area; empty for a line. */
   rings: number[][][];
+  /** The line itself, as published. Never closed and never filled. */
+  paths: number[][][];
+  /** Whose work it is: see `DATA_CLASSES`. */
+  dataClass: DataClass;
+  neighbour: string | null;
+  fishing: ZoneRule | null;
+  transit: ZoneRule | null;
+  authority: string | null;
+  source: string | null;
+  sourceUrl: string | null;
+  validFrom: string | null;
+  validTo: string | null;
 }
 
 export async function listZones(signal?: AbortSignal): Promise<ZoneGeometry[]> {
   const result = await request<{ zones: ZoneGeometry[] }>(API_ROUTES.zones, {
     ...(signal ? { signal } : {}),
   });
-  return result.zones;
+  // An API from before the boundary lines sends outlines only.
+  return result.zones.map((zone) => ({
+    ...zone,
+    rings: zone.rings ?? [],
+    paths: zone.paths ?? [],
+  }));
 }
 
 export function checkGeofence(origin: GeoPoint, signal?: AbortSignal): Promise<GeofenceReport> {
@@ -743,4 +765,16 @@ export async function acknowledgeSafetyAlert(
 
 export async function stopSafetyWatch(monitorId: string): Promise<void> {
   await request<null>(API_ROUTES.safetyStatus(monitorId), { method: 'DELETE' });
+}
+
+/** Development only: the route does not exist in production. */
+export async function simulateGeofence(
+  scenario: SimulationScenarioId,
+  signal?: AbortSignal,
+): Promise<GeofenceSimulation> {
+  const { simulation } = await request<{ simulation: GeofenceSimulation }>(
+    API_ROUTES.geofenceSimulation,
+    { method: 'POST', body: { scenario }, ...(signal ? { signal } : {}) },
+  );
+  return simulation;
 }

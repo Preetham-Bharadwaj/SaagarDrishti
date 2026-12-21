@@ -20,6 +20,8 @@
     "db:migrate": "npm run db:migrate -w @saagardrishti/backend",
     "db:seed": "npm run db:seed -w @saagardrishti/backend",
     "db:seed:geo": "npm run db:seed:geo -w @saagardrishti/backend",
+    "db:boundaries": "npm run db:boundaries -w @saagardrishti/backend --",
+    "db:assert-test": "npm run db:assert-test -w @saagardrishti/backend",
     "db:reset": "npm run db:reset -w @saagardrishti/backend",
     "models:list": "npm run models:list -w @saagardrishti/backend",
     "typecheck": "npm run typecheck --workspaces --if-present",

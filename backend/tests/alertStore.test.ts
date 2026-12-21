@@ -1,13 +1,15 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { testDatabaseUrl } from './helpers/testDatabase';
+
 import { COAST, filler, serveFeed, type TestEntry } from './helpers/sachet';
 
 /**
  * Warnings from the feed to the answer, on a real PostGIS. It writes, so it
  * runs only on a database whose name says it is for tests.
  */
-const url = process.env.TEST_DATABASE_URL;
-const usable = url !== undefined && /test/i.test(new URL(url).pathname);
+const url = testDatabaseUrl('alertStore');
+const usable = url !== null;
 if (usable) process.env.DATABASE_URL = url;
 
 const { pool, query } = await import('../src/db/pool');

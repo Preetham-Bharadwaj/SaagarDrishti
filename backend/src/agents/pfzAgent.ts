@@ -4,8 +4,7 @@ import {
   pfzAvailability,
   pfzInReach,
   pfzUsable,
-  ZONE_PROXIMITY_WARNING_KM,
-  type GeofenceReport,
+  type GeoPoint,
   type PfzAdvisory,
   type PfzState,
 } from '@saagardrishti/shared';
@@ -14,71 +13,44 @@ import { makeEvidence, windowFor, type Agent, type AgentOutput } from './types';
 import { fetchPfzAdvisories } from '../datasources';
 import { matchShownZone } from '../services/conversationContext';
 import { withSeaDistance } from '../services/seaReach';
-import { checkGeofence } from '../services/zoneService';
+import { NOT_CHECKED, pfzRestrictions, restrictionText } from '../services/pfzRestrictions';
+import type { TripDays } from '../services/routeNetwork';
 import { compassLabel } from '../utils/geo';
 import { logger } from '../utils/logger';
 
 const MAX_REPORTED = 3;
 
 /**
- * Picks the single most important reason to avoid an advisory's own point,
- * from a real geofence check against it — never a guess. Prioritises actually
- * being inside a no-fishing area over a distant boundary note, since that is
- * the one a fisherman most needs to hear first.
+ * Checks every advisory's whole line against areas with rules of their own and
+ * against the boundaries with neighbours. One query for all of them.
  */
-function worstPfzGeofenceWarning(report: GeofenceReport): string | null {
-  const byPriority = [
-    report.checks.find(
-      (check) =>
-        check.inside &&
-        (check.zone.kind === 'restricted_area' || check.zone.kind === 'marine_protected_area'),
-    ),
-    report.checks.find(
-      (check) => check.warning !== null && check.zone.kind === 'international_boundary',
-    ),
-    // Only LEAVING the EEZ is a reason to avoid a zone. Being inside it is the
-    // normal, legal case — and the "distance to the EEZ boundary" that
-    // zoneService computes is distance to the whole polygon ring, whose
-    // landward side hugs the coast, so an ordinary inshore zone would
-    // otherwise be flagged as if it were about to cross the 200 nm limit.
-    report.checks.find(
-      (check) => check.warning !== null && check.zone.kind === 'eez' && !check.inside,
-    ),
-    report.checks.find(
-      (check) =>
-        check.warning !== null &&
-        (check.zone.kind === 'restricted_area' || check.zone.kind === 'marine_protected_area'),
-    ),
-  ];
-  return byPriority.find((check) => check !== undefined)?.warning ?? null;
-}
-
-/**
- * Checks each advisory's own point against the same geofence used for the
- * user's own position (zoneService.checkGeofence) — so "which zones should I
- * avoid" reflects a real PostGIS containment/distance check, never a guess.
- * A tighter radius than the user-position check: a PFZ is only worth flagging
- * when it is actually close to a boundary, not merely somewhere in the country.
- */
-async function flagGeofenceConcerns(advisories: PfzAdvisory[]): Promise<PfzAdvisory[]> {
-  return Promise.all(
-    advisories.map(async (advisory) => {
-      if (!advisory.nearestPoint) {
-        return advisory;
-      }
-      try {
-        const report = await checkGeofence(advisory.nearestPoint, ZONE_PROXIMITY_WARNING_KM);
-        const warning = worstPfzGeofenceWarning(report);
-        return warning ? { ...advisory, geofenceWarning: warning } : advisory;
-      } catch (error) {
-        logger.debug(
-          { err: error },
-          'Could not geofence-check a PFZ advisory; leaving it unflagged',
-        );
-        return advisory;
-      }
-    }),
-  );
+async function flagGeofenceConcerns(
+  advisories: PfzAdvisory[],
+  origin: GeoPoint | null,
+  days: TripDays,
+): Promise<{ advisories: PfzAdvisory[]; checked: boolean }> {
+  try {
+    const found = await pfzRestrictions(advisories, origin, days);
+    return {
+      checked: true,
+      advisories: advisories.map((advisory) => {
+        const restriction = found.get(advisory.id);
+        return restriction
+          ? { ...advisory, geofenceWarning: restrictionText(restriction), restriction }
+          : advisory;
+      }),
+    };
+  } catch (error) {
+    logger.warn({ err: error }, 'Fishing zones could not be checked against boundaries');
+    return {
+      checked: false,
+      advisories: advisories.map((advisory) => ({
+        ...advisory,
+        geofenceWarning: restrictionText(NOT_CHECKED),
+        restriction: NOT_CHECKED,
+      })),
+    };
+  }
 }
 
 /**
@@ -147,7 +119,17 @@ export const pfzAgent: Agent = {
     if (asked && pfzInReach(asked) && !shortlisted.some(({ id }) => id === asked.id)) {
       shortlisted.push(asked);
     }
-    const reported = (await flagGeofenceConcerns(shortlisted)).map((advisory) => ({
+    const day = (iso: string): string =>
+      new Date(Date.parse(iso) + 5.5 * 3_600_000).toISOString().slice(0, 10);
+    const flagged = await flagGeofenceConcerns(shortlisted, context.location, {
+      first: day(window.fromIso),
+      last: day(window.toIso),
+    });
+    if (!flagged.checked) {
+      output.status = output.status === 'ok' ? 'degraded' : output.status;
+      output.summary += ' They could not be checked against boundaries and restricted areas.';
+    }
+    const reported = flagged.advisories.map((advisory) => ({
       ...advisory,
       checkedFor: { from: window.fromIso, to: window.toIso },
     }));
@@ -178,9 +160,11 @@ export const pfzAgent: Agent = {
       }
     }
 
-    const avoidCount = reported.filter((advisory) => advisory.geofenceWarning !== null).length;
+    const avoidCount = flagged.checked
+      ? reported.filter((advisory) => advisory.geofenceWarning !== null).length
+      : 0;
     if (avoidCount > 0) {
-      output.summary += ` ${avoidCount} of them should be avoided — inside a restricted/protected area or close to a boundary.`;
+      output.summary += ` ${avoidCount} of them should be avoided: in a restricted or protected area, or at a boundary.`;
     }
     return output;
   },

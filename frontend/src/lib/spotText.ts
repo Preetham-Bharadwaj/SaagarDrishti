@@ -1,5 +1,6 @@
 import type { ZoneStanding } from '@saagardrishti/shared';
 
+import { restrictionReason } from './boundaryLook';
 import type { RankedPfz } from './pfzRanking';
 import type { Translate, UiKey } from './i18n';
 
@@ -33,9 +34,14 @@ export function distanceText(zone: RankedPfz, t: Translate): string {
  * The spot's one-line reason, in the user's language. `zone.why` is the same
  * sentence in English, kept for the exported report.
  */
-export function whyText(zone: RankedPfz, t: Translate): string {
-  // The geofence text comes from the API's own check and is quoted unchanged.
-  if (zone.whyKind === 'avoid') return t('pfzWhyAvoid', { w: zone.advisory.geofenceWarning ?? '' });
+export function whyText(zone: RankedPfz, t: Translate, locale = 'en'): string {
+  if (zone.whyKind === 'avoid') {
+    const { restriction, geofenceWarning } = zone.advisory;
+    // The API's own English sentence, where no other wording is certain.
+    return t('pfzWhyAvoid', {
+      w: restrictionReason(restriction, t, locale) ?? geofenceWarning ?? '',
+    });
+  }
   return t(WHY_TEXT[zone.whyKind], { d: distanceText(zone, t) });
 }
 

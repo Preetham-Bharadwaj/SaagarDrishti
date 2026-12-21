@@ -4,6 +4,7 @@ import {
   type RouteNote,
   type RouteStatus,
 } from './routing';
+import { countryName } from './geofence';
 import type { RouteChange, RouteTrigger } from './routing';
 import { SAFETY_LIMITATION_CODES, type SafetyLimitationCode } from './safety';
 import { safetyLimitation } from './safetyAlertText';
@@ -46,6 +47,12 @@ const EN: Sentences = {
   ca_cyclone: '{name} is about {d} km from this route.',
   ca_community: 'Hazards reported by fishermen near this route: {n}. Not verified.',
   ca_zone: 'It passes through {name}. Ask what is allowed there.',
+  ca_zone_approx:
+    'It may pass through {name}: its outline on the map is approximate. Ask what is allowed there.',
+  in_boundary: 'It crosses the mapped sea boundary with {country}, so it is not suggested.',
+  ca_boundary:
+    'It crosses the mapped sea boundary with {country}. Check your position with the Coast Guard.',
+  tr_boundary_changed: 'The boundary data has changed since this route was checked.',
   ca_outside: 'Part of it may lie outside Indian waters. Our boundary is approximate.',
   ca_forecast_partial: 'The forecast is missing for part of this route.',
   se_only: 'It is the only one that could be assessed.',
@@ -101,6 +108,12 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ca_cyclone: '{name} इस रास्ते से लगभग {d} किमी दूर है।',
     ca_community: 'इस रास्ते के पास मछुआरों के बताए खतरे: {n}। सत्यापित नहीं।',
     ca_zone: 'यह {name} से होकर जाता है। वहाँ क्या अनुमति है, पूछ लें।',
+    ca_zone_approx:
+      'यह {name} से होकर जा सकता है: नक्शे पर उसकी सीमा अनुमानित है। वहाँ क्या अनुमति है, पूछ लें।',
+    in_boundary: 'यह {country} के साथ की नक्शे वाली समुद्री सीमा पार करता है, इसलिए इसे नहीं सुझाया गया।',
+    ca_boundary:
+      'यह {country} के साथ की नक्शे वाली समुद्री सीमा पार करता है। तटरक्षक बल से अपनी जगह पक्की करें।',
+    tr_boundary_changed: 'इस रास्ते की जाँच के बाद सीमा का डेटा बदल गया है।',
     ca_outside: 'इसका कुछ हिस्सा भारतीय जलक्षेत्र से बाहर हो सकता है। हमारी सीमा रेखा अनुमानित है।',
     ca_forecast_partial: 'इस रास्ते के कुछ हिस्से का पूर्वानुमान नहीं मिला।',
     se_only: 'केवल इसी का आकलन हो सका।',
@@ -153,6 +166,12 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ca_cyclone: '{name} या मार्गापासून सुमारे {d} किमीवर आहे.',
     ca_community: 'या मार्गाजवळ मच्छीमारांनी कळवलेले धोके: {n}. पडताळलेले नाहीत.',
     ca_zone: 'तो {name} मधून जातो. तिथे काय परवानगी आहे ते विचारा.',
+    ca_zone_approx:
+      'तो {name} मधून जाऊ शकतो: नकाशावरील त्याची हद्द अंदाजे आहे. तिथे काय परवानगी आहे ते विचारा.',
+    in_boundary: 'हा मार्ग {country} सोबतची नकाशावरील सागरी सीमा ओलांडतो, म्हणून सुचवलेला नाही.',
+    ca_boundary:
+      'हा मार्ग {country} सोबतची नकाशावरील सागरी सीमा ओलांडतो. तटरक्षक दलाकडून तुमची जागा पक्की करा.',
+    tr_boundary_changed: 'हा मार्ग तपासल्यानंतर सीमेची माहिती बदलली आहे.',
     ca_outside: 'याचा काही भाग भारतीय हद्दीबाहेर असू शकतो. आमची सीमारेषा अंदाजे आहे.',
     ca_forecast_partial: 'या मार्गाच्या काही भागाचा अंदाज मिळाला नाही.',
     se_only: 'फक्त याचेच मूल्यांकन करता आले.',
@@ -205,6 +224,12 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ca_cyclone: '{name} এই পথ থেকে প্রায় {d} কিমি দূরে।',
     ca_community: 'এই পথের কাছে জেলেদের জানানো বিপদ: {n}। যাচাই করা নয়।',
     ca_zone: 'এটি {name} দিয়ে যায়। সেখানে কী অনুমোদিত তা জেনে নিন।',
+    ca_zone_approx:
+      'এটি {name} দিয়ে যেতে পারে: মানচিত্রে তার সীমা আনুমানিক। সেখানে কী অনুমোদিত তা জেনে নিন।',
+    in_boundary: 'এটি {country}-এর সঙ্গে মানচিত্রের সমুদ্রসীমা পার হয়, তাই এটি সুপারিশ করা হয়নি।',
+    ca_boundary:
+      'এটি {country}-এর সঙ্গে মানচিত্রের সমুদ্রসীমা পার হয়। উপকূলরক্ষীর কাছে নিজের অবস্থান নিশ্চিত করুন।',
+    tr_boundary_changed: 'এই পথ যাচাইয়ের পরে সীমার তথ্য বদলেছে।',
     ca_outside: 'এর কিছু অংশ ভারতীয় জলসীমার বাইরে হতে পারে। আমাদের সীমারেখা আনুমানিক।',
     ca_forecast_partial: 'এই পথের কিছু অংশের পূর্বাভাস পাওয়া যায়নি।',
     se_only: 'শুধু এটিই মূল্যায়ন করা গেছে।',
@@ -257,6 +282,12 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ca_cyclone: '{name} இந்தப் பாதையிலிருந்து சுமார் {d} கி.மீ தொலைவில் உள்ளது.',
     ca_community: 'இந்தப் பாதை அருகே மீனவர்கள் தெரிவித்த ஆபத்துகள்: {n}. சரிபார்க்கப்படவில்லை.',
     ca_zone: 'இது {name} வழியாகச் செல்கிறது. அங்கு எது அனுமதி என்று கேளுங்கள்.',
+    ca_zone_approx:
+      'இது {name} வழியாகச் செல்லக்கூடும்: வரைபடத்தில் அதன் எல்லை தோராயமானது. அங்கு எது அனுமதி என்று கேளுங்கள்.',
+    in_boundary: 'இது {country} உடனான வரைபடக் கடல் எல்லையைத் தாண்டுகிறது, எனவே பரிந்துரைக்கப்படவில்லை.',
+    ca_boundary:
+      'இது {country} உடனான வரைபடக் கடல் எல்லையைத் தாண்டுகிறது. கடலோரக் காவல்படையிடம் உங்கள் இடத்தை உறுதி செய்யுங்கள்.',
+    tr_boundary_changed: 'இந்த வழியைச் சரிபார்த்த பிறகு எல்லைத் தகவல் மாறியுள்ளது.',
     ca_outside: 'இதன் ஒரு பகுதி இந்தியக் கடல் எல்லைக்கு வெளியே இருக்கலாம். எங்கள் எல்லைக் கோடு தோராயமானது.',
     ca_forecast_partial: 'இந்தப் பாதையின் ஒரு பகுதிக்கு முன்னறிவிப்பு இல்லை.',
     se_only: 'இதை மட்டுமே மதிப்பிட முடிந்தது.',
@@ -309,6 +340,10 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ca_cyclone: '{name} ఈ మార్గం నుంచి సుమారు {d} కి.మీ దూరంలో ఉంది.',
     ca_community: 'ఈ మార్గం దగ్గర మత్స్యకారులు తెలిపిన ప్రమాదాలు: {n}. ధృవీకరించలేదు.',
     ca_zone: 'ఇది {name} గుండా వెళ్తుంది. అక్కడ ఏది అనుమతో అడగండి.',
+    ca_zone_approx: 'ఇది {name} గుండా వెళ్లవచ్చు: మ్యాప్‌లో దాని హద్దు అంచనా మాత్రమే. అక్కడ ఏది అనుమతో అడగండి.',
+    in_boundary: 'ఇది {country}తో మ్యాప్‌లోని సముద్ర సరిహద్దును దాటుతుంది, కాబట్టి సూచించలేదు.',
+    ca_boundary: 'ఇది {country}తో మ్యాప్‌లోని సముద్ర సరిహద్దును దాటుతుంది. కోస్ట్ గార్డ్‌తో మీ స్థానం నిర్ధారించుకోండి.',
+    tr_boundary_changed: 'ఈ దారిని చూసిన తర్వాత సరిహద్దు సమాచారం మారింది.',
     ca_outside: 'దీనిలో కొంత భాగం భారత జలాల బయట ఉండవచ్చు. మా సరిహద్దు రేఖ సుమారుగా ఉంది.',
     ca_forecast_partial: 'ఈ మార్గంలో కొంత భాగానికి అంచనా దొరకలేదు.',
     se_only: 'దీన్ని మాత్రమే అంచనా వేయగలిగాం.',
@@ -361,6 +396,12 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ca_cyclone: '{name} ഈ വഴിയിൽ നിന്ന് ഏകദേശം {d} കി.മീ. അകലെയാണ്.',
     ca_community: 'ഈ വഴിക്കടുത്ത് മത്സ്യത്തൊഴിലാളികൾ അറിയിച്ച അപകടങ്ങൾ: {n}. സ്ഥിരീകരിച്ചിട്ടില്ല.',
     ca_zone: 'ഇത് {name} വഴി കടന്നുപോകുന്നു. അവിടെ എന്ത് അനുവദനീയമെന്ന് ചോദിക്കുക.',
+    ca_zone_approx:
+      'ഇത് {name} വഴി കടന്നുപോയേക്കാം: മാപ്പിൽ അതിന്റെ അതിർത്തി ഏകദേശമാണ്. അവിടെ എന്ത് അനുവദനീയമെന്ന് ചോദിക്കുക.',
+    in_boundary: 'ഇത് {country}-യുമായുള്ള മാപ്പിലെ കടൽ അതിർത്തി കടക്കുന്നു, അതിനാൽ നിർദ്ദേശിച്ചിട്ടില്ല.',
+    ca_boundary:
+      'ഇത് {country}-യുമായുള്ള മാപ്പിലെ കടൽ അതിർത്തി കടക്കുന്നു. കോസ്റ്റ് ഗാർഡുമായി നിങ്ങളുടെ സ്ഥാനം ഉറപ്പാക്കുക.',
+    tr_boundary_changed: 'ഈ വഴി പരിശോധിച്ച ശേഷം അതിർത്തി വിവരം മാറി.',
     ca_outside: 'ഇതിന്റെ ഒരു ഭാഗം ഇന്ത്യൻ സമുദ്രാതിർത്തിക്ക് പുറത്താകാം. ഞങ്ങളുടെ അതിർത്തിരേഖ ഏകദേശമാണ്.',
     ca_forecast_partial: 'ഈ വഴിയുടെ ഒരു ഭാഗത്തിന് പ്രവചനം ലഭിച്ചില്ല.',
     se_only: 'ഇതു മാത്രമേ വിലയിരുത്താനായുള്ളൂ.',
@@ -413,6 +454,11 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ca_cyclone: '{name} ಈ ದಾರಿಯಿಂದ ಸುಮಾರು {d} ಕಿ.ಮೀ ದೂರದಲ್ಲಿದೆ.',
     ca_community: 'ಈ ದಾರಿಯ ಬಳಿ ಮೀನುಗಾರರು ತಿಳಿಸಿದ ಅಪಾಯಗಳು: {n}. ಪರಿಶೀಲಿಸಿಲ್ಲ.',
     ca_zone: 'ಇದು {name} ಮೂಲಕ ಹೋಗುತ್ತದೆ. ಅಲ್ಲಿ ಏನು ಅನುಮತಿ ಇದೆ ಎಂದು ಕೇಳಿ.',
+    ca_zone_approx:
+      'ಇದು {name} ಮೂಲಕ ಹೋಗಬಹುದು: ನಕ್ಷೆಯಲ್ಲಿ ಅದರ ಗಡಿ ಅಂದಾಜು ಮಾತ್ರ. ಅಲ್ಲಿ ಏನು ಅನುಮತಿ ಇದೆ ಎಂದು ಕೇಳಿ.',
+    in_boundary: 'ಇದು {country} ಜೊತೆಗಿನ ನಕ್ಷೆಯ ಸಮುದ್ರ ಗಡಿ ದಾಟುತ್ತದೆ, ಹಾಗಾಗಿ ಸೂಚಿಸಿಲ್ಲ.',
+    ca_boundary: 'ಇದು {country} ಜೊತೆಗಿನ ನಕ್ಷೆಯ ಸಮುದ್ರ ಗಡಿ ದಾಟುತ್ತದೆ. ಕೋಸ್ಟ್ ಗಾರ್ಡ್ ಬಳಿ ನಿಮ್ಮ ಸ್ಥಳ ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.',
+    tr_boundary_changed: 'ಈ ದಾರಿ ಪರಿಶೀಲಿಸಿದ ನಂತರ ಗಡಿ ಮಾಹಿತಿ ಬದಲಾಗಿದೆ.',
     ca_outside: 'ಇದರ ಸ್ವಲ್ಪ ಭಾಗ ಭಾರತೀಯ ಜಲಗಡಿಯ ಹೊರಗಿರಬಹುದು. ನಮ್ಮ ಗಡಿ ರೇಖೆ ಅಂದಾಜಿನದು.',
     ca_forecast_partial: 'ಈ ದಾರಿಯ ಸ್ವಲ್ಪ ಭಾಗಕ್ಕೆ ಮುನ್ಸೂಚನೆ ಸಿಗಲಿಲ್ಲ.',
     se_only: 'ಇದನ್ನು ಮಾತ್ರ ಅಂದಾಜಿಸಲು ಸಾಧ್ಯವಾಯಿತು.',
@@ -465,6 +511,10 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ca_cyclone: '{name} આ રસ્તાથી લગભગ {d} કિમી દૂર છે.',
     ca_community: 'આ રસ્તા પાસે માછીમારોએ જણાવેલાં જોખમો: {n}. ચકાસાયેલ નથી.',
     ca_zone: 'તે {name} માંથી પસાર થાય છે. ત્યાં શું માન્ય છે તે પૂછો.',
+    ca_zone_approx: 'તે {name} માંથી પસાર થઈ શકે છે: નકશા પર તેની હદ અંદાજિત છે. ત્યાં શું માન્ય છે તે પૂછો.',
+    in_boundary: 'આ {country} સાથેની નકશાની દરિયાઈ સીમા ઓળંગે છે, એટલે સૂચવ્યો નથી.',
+    ca_boundary: 'આ {country} સાથેની નકશાની દરિયાઈ સીમા ઓળંગે છે. કોસ્ટ ગાર્ડ પાસે તમારી જગ્યા ચોક્કસ કરો.',
+    tr_boundary_changed: 'આ રસ્તો તપાસ્યા પછી સીમાની માહિતી બદલાઈ છે.',
     ca_outside: 'તેનો થોડો ભાગ ભારતીય જળસીમાની બહાર હોઈ શકે છે. અમારી સીમારેખા અંદાજિત છે.',
     ca_forecast_partial: 'આ રસ્તાના થોડા ભાગની આગાહી મળી નથી.',
     se_only: 'માત્ર આનું જ મૂલ્યાંકન થઈ શક્યું.',
@@ -517,6 +567,10 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ca_cyclone: '{name} ଏହି ବାଟରୁ ପ୍ରାୟ {d} କି.ମି. ଦୂରରେ ଅଛି।',
     ca_community: 'ଏହି ବାଟ ପାଖରେ ମତ୍ସ୍ୟଜୀବୀ ଜଣାଇଥିବା ବିପଦ: {n}। ଯାଞ୍ଚ ହୋଇନାହିଁ।',
     ca_zone: 'ଏହା {name} ଦେଇ ଯାଏ। ସେଠାରେ କଣ ଅନୁମତି ଅଛି ପଚାରନ୍ତୁ।',
+    ca_zone_approx: 'ଏହା {name} ଦେଇ ଯାଇପାରେ: ମାନଚିତ୍ରରେ ଏହାର ସୀମା ଆନୁମାନିକ। ସେଠାରେ କଣ ଅନୁମତି ଅଛି ପଚାରନ୍ତୁ।',
+    in_boundary: 'ଏହା {country} ସହ ମାନଚିତ୍ରର ସମୁଦ୍ର ସୀମା ପାର ହୁଏ, ତେଣୁ ପରାମର୍ଶ ଦିଆଯାଇନାହିଁ।',
+    ca_boundary: 'ଏହା {country} ସହ ମାନଚିତ୍ରର ସମୁଦ୍ର ସୀମା ପାର ହୁଏ। କୋଷ୍ଟ ଗାର୍ଡଙ୍କ ସହ ନିଜ ସ୍ଥାନ ନିଶ୍ଚିତ କରନ୍ତୁ।',
+    tr_boundary_changed: 'ଏହି ବାଟ ଯାଞ୍ଚ ପରେ ସୀମା ତଥ୍ୟ ବଦଳିଛି।',
     ca_outside: 'ଏହାର କିଛି ଅଂଶ ଭାରତୀୟ ଜଳସୀମା ବାହାରେ ହୋଇପାରେ। ଆମ ସୀମାରେଖା ଆନୁମାନିକ।',
     ca_forecast_partial: 'ଏହି ବାଟର କିଛି ଅଂଶର ପୂର୍ବାନୁମାନ ମିଳିଲା ନାହିଁ।',
     se_only: 'କେବଳ ଏହାର ମୂଲ୍ୟାଙ୍କନ ହୋଇପାରିଲା।',
@@ -553,7 +607,11 @@ const TEXT: Readonly<Record<string, Sentences>> = {
   },
 };
 
-function fill(key: Key, locale: string, params: Record<string, string | number> = {}): string {
+function fill(key: Key, locale: string, given: Record<string, string | number> = {}): string {
+  const params: Record<string, string | number> =
+    typeof given.neighbour === 'string'
+      ? { ...given, country: countryName(given.neighbour, locale) }
+      : given;
   const template = TEXT[locale]?.[key] ?? EN[key];
   return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
     params[name] === undefined ? whole : String(params[name]),

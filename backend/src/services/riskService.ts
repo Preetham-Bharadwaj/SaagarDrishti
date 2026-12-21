@@ -1,4 +1,10 @@
-import type { AgentFindings, RiskAssessment, RiskFactor, RiskLevel } from '@saagardrishti/shared';
+import type {
+  AgentFindings,
+  RiskAssessment,
+  RiskFactor,
+  RiskLevel,
+  ZoneCheck,
+} from '@saagardrishti/shared';
 import { RISK_ORDER, WAVE_THRESHOLDS_M, WIND_THRESHOLDS_KMH } from '@saagardrishti/shared';
 
 /**
@@ -36,6 +42,10 @@ function worst(levels: RiskLevel[]): RiskLevel {
   }
   return known.reduce((a, b) => (RISK_ORDER[b] > RISK_ORDER[a] ? b : a));
 }
+
+/** How near a mapped boundary line has to be before it counts, and counts fully. */
+const LINE_CARE_KM = 5;
+const LINE_HIGH_KM = 2;
 
 const ADVICE: Readonly<Record<RiskLevel, string>> = {
   low: 'The forecast shows no strong wind or high waves. That is not an all-clear: check the IMD bulletin and ask your harbour before you go.',
@@ -208,18 +218,23 @@ export function assessRisk(input: RiskInput): RiskAssessment {
     const flagged = geofence.checks.filter(
       (check) => check.warning !== null && check.zone.kind !== 'territorial_waters',
     );
-    if (flagged.length > 0) {
-      const boundaryIssue = flagged.find(
-        (check) =>
-          check.zone.kind === 'international_boundary' ||
-          (check.zone.kind === 'eez' && !check.inside),
-      );
+    // A line from a treaty text or a research dataset is only a distance here: close
+    // to it is a reason for care, and a harbour 15 km off is no hazard by that.
+    const levelOf = ({ zone, inside, distanceToBoundaryKm }: ZoneCheck): RiskLevel => {
+      if (zone.kind === 'international_boundary') {
+        if (zone.dataClass === undefined || distanceToBoundaryKm <= LINE_HIGH_KM) return 'high';
+        return distanceToBoundaryKm <= LINE_CARE_KM ? 'moderate' : 'low';
+      }
+      return zone.kind === 'eez' && !inside ? 'high' : 'moderate';
+    };
+    const lead = [...flagged].sort((a, b) => RISK_ORDER[levelOf(b)] - RISK_ORDER[levelOf(a)])[0];
+    if (lead && levelOf(lead) !== 'low') {
       factors.push({
         id: 'jurisdiction',
         label: 'Maritime boundary',
-        level: boundaryIssue ? 'high' : 'moderate',
-        observed: flagged[0]?.warning ?? 'Near a restricted area',
-        threshold: 'inside or within 20 km of a boundary or restricted area',
+        level: levelOf(lead),
+        observed: lead.warning ?? 'Near a restricted area',
+        threshold: `inside or within 20 km of a boundary or restricted area; a mapped boundary line counts from ${LINE_CARE_KM} km`,
         sourceId: 'saagardrishti-db',
       });
     }

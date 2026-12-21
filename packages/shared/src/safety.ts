@@ -1,5 +1,6 @@
 import type { AlertSeverity } from './alerts';
 import type { GeoPoint, Position } from './geo';
+import type { BoundaryMovement, DataClass } from './geofence';
 import type { ZoneKind } from './risk';
 
 /**
@@ -75,6 +76,13 @@ export const SAFETY_ALERT_CODES = [
   'zone_approaching',
   'zone_uncertain',
   'zone_outside',
+  'zone_leaving',
+  /** Seen to go over a mapped line. Always "may have". */
+  'boundary_crossing',
+  /** No boundary was ever agreed in this water. */
+  'boundary_unresolved',
+  'entry_prohibited',
+  'fishing_prohibited',
   'community_hazard',
   'route_restricted',
 ] as const;
@@ -160,7 +168,20 @@ export interface SafetyCheckRequest {
   destination?: GeoPoint;
   /** The route on the map, to check against restricted areas. */
   route?: Position[];
+  /**
+   * The last few fixes, oldest first, so that going over a line can be told
+   * from a GPS that jumps. Used for this one check and never stored.
+   */
+  track?: TrackFix[];
 }
+
+export interface TrackFix extends GeoPoint {
+  accuracyM: number;
+  at: string;
+}
+
+/** Fixes a phone keeps in memory for the next check. */
+export const TRACK_FIXES = 6;
 
 export const SAFETY_LIMITATION_CODES = [
   'warnings_unverified',
@@ -173,6 +194,9 @@ export const SAFETY_LIMITATION_CODES = [
   'zones_unavailable',
   'boundary_not_loaded',
   'zones_approximate',
+  'boundary_unresolved',
+  'boundary_out_of_date',
+  'position_jump',
   'no_lightning_feed',
   'community_unavailable',
 ] as const;
@@ -201,6 +225,11 @@ export interface GeofenceFinding {
   etaMinutes: number | null;
   nearestPoint: GeoPoint | null;
   provenance: ZoneProvenance;
+  movement?: BoundaryMovement;
+  /** A line only. Never a statement about where the boat is in law. */
+  possibleCrossing?: boolean;
+  dataClass?: DataClass;
+  neighbour?: string;
 }
 
 /** Where a boundary came from. Null means the dataset did not say. */
@@ -271,6 +300,8 @@ export interface SafetyCheckResult {
   sources: SafetySourceStatus[];
   mapFeatures: SafetyMapFeature[];
   limitations: SafetyLimitationCode[];
+  /** Changes when the boundary data does: an older route was checked against other lines. */
+  boundaryVersion?: string | null;
 }
 
 /** A check as a conversation may use it: no position of any kind. */
@@ -279,6 +310,14 @@ export interface MonitoringEvidence {
   assessment: SafetyAssessment;
   alerts: SafetyAlert[];
   limitations: SafetyLimitationCode[];
+  /** The nearest mapped boundary at that check: a distance, never a place. */
+  boundary?: {
+    neighbour: string | null;
+    distanceKm: number;
+    movement: BoundaryMovement;
+    uncertain: boolean;
+    possibleCrossing: boolean;
+  } | null;
 }
 
 // --- Pure helpers -----------------------------------------------------------

@@ -1,4 +1,4 @@
-import { SAFETY_RULES } from '@saagardrishti/shared';
+import { SAFETY_RULES, TRACK_FIXES } from '@saagardrishti/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 
@@ -45,6 +45,11 @@ const CheckBody = z
       .array(z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]))
       .min(2)
       .max(1000)
+      .optional(),
+    // Read for this one check and dropped with it.
+    track: z
+      .array(Point.extend({ accuracyM: z.number().min(0).max(10_000_000), at: z.iso.datetime() }))
+      .max(TRACK_FIXES)
       .optional(),
   })
   .refine((body) => body.source === 'manual' || body.locatedAt !== undefined, {

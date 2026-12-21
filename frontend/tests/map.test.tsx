@@ -452,13 +452,22 @@ describe('boundaries', () => {
     [80.8, 13.3],
     [80.4, 13],
   ];
-  const line = { id: 'eez', name: 'EEZ', kind: 'eez', rings: [ring] };
+  // A line is published as a path, and its look comes from whose work it is, never
+  // from a bare `official` flag: an approximate line marked official stays broken.
+  const line = { id: 'eez', name: 'EEZ', kind: 'international_boundary', rings: [], paths: [ring] };
 
   it('draws an approximate line broken and an official one whole', () => {
     const dash = (official: boolean) => {
       const { all } = map({
         visibleLayers: ['zones'],
-        zones: [{ ...line, official }] as unknown as MapProps['zones'],
+        zones: [
+          {
+            ...line,
+            official,
+            neighbour: 'LK',
+            dataClass: official ? 'official_documentary' : 'derived_approximation',
+          },
+        ] as unknown as MapProps['zones'],
       });
       const value = all('.leaflet-limits-pane path, path[stroke="#7c3aed"]')[0]?.getAttribute(
         'stroke-dasharray',
@@ -468,6 +477,36 @@ describe('boundaries', () => {
     };
     expect(dash(false)).toBeTruthy();
     expect(dash(true)).toBeFalsy();
+  });
+
+  it('keeps the asked-about line on top of its white edge when a later answer asks', () => {
+    // Found in Phase 8C.1: the edge was added after the line, so it was drawn
+    // over it and the boundary a fisherman had just asked about showed white.
+    const zones = [
+      {
+        ...line,
+        official: true,
+        neighbour: 'LK',
+        dataClass: 'official_documentary',
+      },
+    ] as unknown as MapProps['zones'];
+    const view = map({ visibleLayers: ['zones'], zones, askedBoundary: null });
+    view.rerender(
+      <MarineMap
+        {...baseProps}
+        visibleLayers={['zones']}
+        zones={zones}
+        askedBoundary={{ neighbour: 'LK', nearest: { latitude: 13.2, longitude: 80.5 } }}
+      />,
+    );
+    const drawn = view.all('path');
+    const edge = drawn.findIndex(
+      (path) =>
+        path.getAttribute('stroke') === '#ffffff' && path.getAttribute('stroke-width') === '9',
+    );
+    const boundary = drawn.findIndex((path) => path.getAttribute('stroke') === '#9f1239');
+    expect(edge).toBeGreaterThanOrEqual(0);
+    expect(boundary).toBeGreaterThan(edge);
   });
 });
 

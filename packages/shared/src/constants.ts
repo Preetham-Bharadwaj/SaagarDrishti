@@ -82,6 +82,7 @@ export const API_ROUTES = {
   nearbyFeatures: '/api/v1/geo/features/nearby',
   zones: '/api/v1/geo/zones',
   geofence: '/api/v1/geo/geofence',
+  geoDatasets: '/api/v1/geo/datasets',
 
   alerts: '/api/v1/alerts',
   alertsNearby: '/api/v1/alerts/nearby',
@@ -108,6 +109,9 @@ export const API_ROUTES = {
   safetyAlerts: (monitorId: string) => `/api/v1/safety/monitors/${monitorId}/alerts`,
   safetyAcknowledge: (monitorId: string, alertId: string) =>
     `/api/v1/safety/monitors/${monitorId}/alerts/${encodeURIComponent(alertId)}/acknowledge`,
+
+  /** Served by a development API only; production has no such path. */
+  geofenceSimulation: '/api/v1/simulation/geofence',
 
   dashboard: '/api/v1/dashboard',
   sourceHealth: '/api/v1/dashboard/sources',

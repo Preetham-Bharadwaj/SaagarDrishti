@@ -18,6 +18,7 @@ import {
   refersToShownZones,
   asksEffectOn,
   seaBasinIn,
+  asksToGoAround,
 } from './capabilities';
 import { generateJson, isLlmEnabled } from './client';
 import { dayExpression, dayIndexOf, parseTimeExpression, type TimeWindow } from './timeExpressions';
@@ -541,6 +542,13 @@ export interface FollowUpContext {
  * no time, so it keeps the time. A question that stands on its own inherits
  * nothing: a fresh "is it safe?" must still mean now.
  */
+const ROUTE_CAPABILITIES: ReadonlySet<Capability> = new Set([
+  'PLAN_FISHING_ROUTE',
+  'COMPARE_ROUTES',
+  'RETURN_TO_SHORE',
+  'EXPLAIN_ROUTE',
+]);
+
 export function applyFollowUp(
   plan: QueryPlan,
   text: string,
@@ -570,7 +578,16 @@ export function applyFollowUp(
     inherited.push('topic');
   }
 
-  const recognised = next.capabilities.some((entry) => entry !== 'GENERAL_MARINE_QUERY');
+  // "How far is it now?" after a question about a boundary measures to it again;
+  // and nobody goes around a border.
+  const backToTheLine =
+    previous.capabilities.includes('CHECK_BOUNDARY') &&
+    !previous.capabilities.some((entry) => ROUTE_CAPABILITIES.has(entry)) &&
+    plan.destinationHint === null &&
+    ((/\b(how far|distance)\b/i.test(text) && looksLikeFollowUp(text)) ||
+      (asksToGoAround(text) && previous.zonesShown === 0));
+  const recognised =
+    !backToTheLine && next.capabilities.some((entry) => entry !== 'GENERAL_MARINE_QUERY');
   const carried = previous.capabilities.filter(
     // Explaining the old answer is not what "and tomorrow?" asks for.
     (entry) => entry !== 'EXPLAIN_PREVIOUS_RESULT' && entry !== 'GENERAL_MARINE_QUERY',
@@ -581,8 +598,14 @@ export function applyFollowUp(
       capabilities: carried,
       intent: INTENT_FOR_CAPABILITY[carried[0] ?? 'GENERAL_MARINE_QUERY'],
       // Not what the words alone suggested: "Kasimedu Fishing Harbour" in reply
-      // to "which harbour?" asks for no route.
-      agents: agentsFor(carried),
+      // to "which harbour?" asks for no route. A zone pointed at has to be looked
+      // up again, whatever was asked about it.
+      agents: [
+        ...new Set([
+          ...agentsFor(carried),
+          ...(plan.zoneReference ? (['pfz_agent'] as const) : []),
+        ]),
+      ],
     };
     inherited.push('topic');
   }

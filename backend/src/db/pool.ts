@@ -1,5 +1,6 @@
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
 
+import { sandbox } from './sandbox';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
 import { MEASURING, noteTiming } from '../utils/turnTiming';
@@ -45,6 +46,8 @@ export async function query<T extends QueryResultRow>(
   text: string,
   params: ReadonlyArray<unknown> = [],
 ): Promise<QueryResult<T>> {
+  const apart = sandbox();
+  if (apart) return apart.query<T>(text, params);
   const startedAt = Date.now();
   const result = await pool.query<T>(text, params as unknown[]).catch(async (error: unknown) => {
     // No connection was given, so nothing was run: asking again is safe.
@@ -63,6 +66,9 @@ export async function query<T extends QueryResultRow>(
 
 /** Runs `fn` inside a transaction, rolling back on any error. */
 export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  // Already in one, which is never committed.
+  const apart = sandbox();
+  if (apart) return fn(apart.client);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
