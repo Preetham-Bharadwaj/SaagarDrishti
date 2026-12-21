@@ -208,4 +208,42 @@ describe('what is said about a boundary', () => {
       );
     }
   });
+
+  it('gives no distance while the GPS is too poor to measure one, and no GPS figure either', () => {
+    // 1.2 km would be a figure the position cannot support at 900 m accuracy;
+    // the 900 m itself is for Details, not for the warning.
+    for (const code of ['zone_uncertain', 'line_uncertain'] as const) {
+      const alert = {
+        code,
+        params: { neighbour: 'LK', name: 'TEST AREA', d: 1.2, a: 900, m: 25 },
+      } as unknown as SafetyAlert;
+      SUPPORTED_LOCALES.forEach((locale) => {
+        const said = describeSafetyAlert(alert, locale.code);
+        expect(said, `${code} ${locale.code}`).not.toMatch(/1\.2|900|25/);
+        expect(said, `${code} ${locale.code}`).toMatch(/^GPS /);
+      });
+    }
+    expect(
+      describeSafetyAlert(
+        { code: 'zone_uncertain', params: { name: 'TEST AREA', a: 900 } } as unknown as SafetyAlert,
+        'en',
+      ),
+    ).toBe("GPS signal is weak. I can't tell how close you are to TEST AREA.");
+  });
+
+  it('says minutes only for movement that was measured', () => {
+    const ahead = (params: Record<string, number | string>) =>
+      describeSafetyAlert(
+        {
+          code: 'zone_approaching',
+          params: { name: 'TEST AREA', d: 4, ...params },
+        } as unknown as SafetyAlert,
+        'en',
+      );
+    expect(ahead({ m: 12 })).toBe(
+      'TEST AREA is ahead, about 4 km away. About 12 minutes at this speed.',
+    );
+    expect(ahead({})).toBe('TEST AREA is ahead, about 4 km away.');
+    expect(ahead({ m: Number.NaN })).not.toMatch(/minutes/);
+  });
 });

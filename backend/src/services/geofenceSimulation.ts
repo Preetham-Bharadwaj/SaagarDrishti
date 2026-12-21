@@ -1,10 +1,15 @@
 import {
+  DEFAULT_SIMULATION_CLEARANCE,
+  DEFAULT_SIMULATION_GPS_ACCURACY,
+  isAreaKind,
   SIMULATION_LABEL,
   type GeofenceSimulation,
   type GeoPoint,
   type PfzAdvisory,
   type Position,
+  type SimulationClearance,
   type SimulationFrame,
+  type SimulationGpsAccuracy,
   type SimulationScenarioId,
   type SimulationShape,
   type TrackFix,
@@ -12,7 +17,7 @@ import {
 
 import { publicAlerts, reconcileAlerts, type StoredAlert } from './alertLifecycle';
 import { pfzRestrictions } from './pfzRestrictions';
-import { tracePath } from './routeNetwork';
+import { closestClosedArea, tracePath } from './routeNetwork';
 import { evaluateEvidence } from './safetyEvaluation';
 import { boundaryGaps } from './safetyMonitor';
 import { readTrack } from './track';
@@ -25,6 +30,8 @@ import {
 } from './zoneService';
 import { env } from '../config/env';
 import { DATASET_SOURCES, type BoundaryFeature } from '../db/boundarySources';
+import { boundaryTables } from '../db/boundaryTables';
+import { UnsafeDatabaseError } from '../db/databaseTarget';
 import { importDataset } from '../db/importBoundaries';
 import { pool, query } from '../db/pool';
 import { inSandbox } from '../db/sandbox';
@@ -201,6 +208,7 @@ async function sail(steps: readonly Step[]): Promise<SimulationFrame[]> {
       checked: !offline,
       nearest: nearest && {
         name: nearest.name,
+        area: isAreaKind(nearest.kind),
         distanceKm: nearest.distanceKm,
         movement: nearest.movement ?? 'unknown',
         uncertain: nearest.uncertain,
@@ -244,7 +252,7 @@ interface Scenario {
   title: string;
   setup: string;
   expected: string;
-  run: () => Promise<Result>;
+  run: (clearanceM: SimulationClearance, gpsAccuracyM: SimulationGpsAccuracy) => Promise<Result>;
 }
 
 const steps = (points: readonly GeoPoint[], rest: Partial<Step> = {}): Step[] =>
@@ -253,28 +261,72 @@ const steps = (points: readonly GeoPoint[], rest: Partial<Step> = {}): Step[] =>
 const isoDay = (offsetDays: number): string =>
   new Date(Date.now() + 5.5 * 3_600_000 + offsetDays * 86_400_000).toISOString().slice(0, 10);
 
-/** A trip from the west of the test area to its east, or into the middle of it. */
-async function routeTo(destination: GeoPoint): Promise<GeofenceSimulation['route']> {
+/**
+ * A trip from the west of the test area to its east, or into the middle of it.
+ * The way the app plans is judged against the margin; when it comes too close,
+ * another way that keeps the margin is looked for. Only a way that keeps it is
+ * drawn, and its distance is measured again from the line drawn.
+ */
+async function routeTo(
+  destination: GeoPoint,
+  clearanceM: SimulationClearance,
+  gpsAccuracyM: SimulationGpsAccuracy,
+): Promise<GeofenceSimulation['route']> {
   const origin: GeoPoint = { latitude: AREA_AT.latitude, longitude: AREA_AT.longitude - 0.15 };
   const asPosition = (point: GeoPoint): Position => [point.longitude, point.latitude];
   const straightCrosses = await restrictedAreasCrossed(
     [asPosition(origin), asPosition(destination)],
     { prohibitedOnly: true },
   );
-  const traced = await tracePath({ origin, destination, insideZones: [] });
   const REASONS = {
     ex_no_path: 'No way by sea was found that keeps out of the closed area.',
     ex_restricted: 'The destination is inside an area closed to boats.',
     ex_land: 'No way by sea was found.',
+    margin: `No way by sea was found that keeps ${clearanceM} m from the closed area.`,
   };
+  const measured = async (points: GeoPoint[], distanceKm: number) => ({
+    path: points.map(asPosition),
+    distanceKm,
+    closestM: (await closestClosedArea(points))?.metres ?? null,
+  });
+  const keeps = (way: { closestM: number | null }): boolean =>
+    way.closestM === null || way.closestM >= clearanceM;
+
+  const ordinary = await tracePath({ origin, destination, insideZones: [] });
+  const planned = ordinary.ok
+    ? await measured(ordinary.path.points, ordinary.path.distanceKm)
+    : null;
+  let suggested = planned && keeps(planned) ? planned : null;
+  let avoided = ordinary.ok ? ordinary.path.avoided : [];
+  let failure: keyof typeof REASONS | null = ordinary.ok ? null : ordinary.code;
+  if (planned && !suggested) {
+    const around = await tracePath({ origin, destination, insideZones: [], clearanceM });
+    if (around.ok) {
+      const way = await measured(around.path.points, around.path.distanceKm);
+      // Measured again from what would be drawn: a way that does not keep the
+      // margin after all is not offered.
+      if (keeps(way)) {
+        suggested = way;
+        avoided = around.path.avoided;
+      } else failure = 'margin';
+    } else failure = around.code === 'ex_no_path' ? 'margin' : around.code;
+  }
   return {
     origin,
     destination,
+    clearanceM,
+    planned: planned && { ...planned, tooClose: !keeps(planned) },
+    outcome: !suggested ? 'none' : suggested === planned ? 'kept' : 'rerouted',
     straightCrosses,
-    path: traced.ok ? traced.path.points.map(asPosition) : null,
-    distanceKm: traced.ok ? traced.path.distanceKm : null,
-    avoided: traced.ok ? traced.path.avoided : [],
-    reason: traced.ok ? null : REASONS[traced.code],
+    path: suggested?.path ?? null,
+    distanceKm: suggested?.distanceKm ?? null,
+    closestM: suggested?.closestM ?? null,
+    avoided: suggested ? avoided : [],
+    reason: suggested ? null : REASONS[failure ?? 'ex_no_path'],
+    // The line keeps the margin; the boat on it is known only to within its GPS
+    // error. Planned and never changed by it: GPS error is not folded into the margin.
+    gpsAccuracyM,
+    gpsBeyondMargin: gpsAccuracyM >= clearanceM,
   };
 }
 
@@ -395,14 +447,16 @@ const SCENARIOS: Readonly<Record<SimulationScenarioId, Scenario>> = {
   route_around: {
     title: 'A route that would cross a closed area',
     setup: 'A trip whose straight line runs through an area closed to boats.',
-    expected: 'The planned way goes around it, and the straight one is never offered.',
-    run: async () => {
+    expected:
+      'The planned way goes around it, and the straight one is never offered. A way that comes closer than the chosen margin is not offered either: another one is found.',
+    run: async (clearanceM, gpsAccuracyM) => {
       await addArea(TEST_AREA);
       return {
-        route: await routeTo({
-          latitude: AREA_AT.latitude,
-          longitude: AREA_AT.longitude + 0.15,
-        }),
+        route: await routeTo(
+          { latitude: AREA_AT.latitude, longitude: AREA_AT.longitude + 0.15 },
+          clearanceM,
+          gpsAccuracyM,
+        ),
       };
     },
   },
@@ -410,7 +464,7 @@ const SCENARIOS: Readonly<Record<SimulationScenarioId, Scenario>> = {
     title: 'No way around',
     setup: 'A destination with a closed area all around it.',
     expected: 'No line is drawn and the reason is said. Nothing is suggested in its place.',
-    run: async () => {
+    run: async (clearanceM, gpsAccuracyM) => {
       await addArea({
         ...TEST_AREA,
         west: AREA_AT.longitude - 0.08,
@@ -419,7 +473,7 @@ const SCENARIOS: Readonly<Record<SimulationScenarioId, Scenario>> = {
         north: AREA_AT.latitude + 0.08,
         hole: 0.04,
       });
-      return { route: await routeTo(AREA_AT) };
+      return { route: await routeTo(AREA_AT, clearanceM, gpsAccuracyM) };
     },
   },
   expired_restriction: {
@@ -470,7 +524,7 @@ const SCENARIOS: Readonly<Record<SimulationScenarioId, Scenario>> = {
 };
 
 /** What is drawn on the demonstration's map: only what lies around the boat. */
-async function shapesAround(result: Result): Promise<SimulationShape[]> {
+async function shapesAround(result: Result, clearanceM: number): Promise<SimulationShape[]> {
   const seen: Position[] = [
     ...(result.frames ?? []).map(({ position }): Position => [
       position.longitude,
@@ -491,6 +545,24 @@ async function shapesAround(result: Result): Promise<SimulationShape[]> {
     Math.max(...xs) + 0.5,
     Math.max(...ys) + 0.5,
   ]);
+  // The margin is drawn only where a route was asked for, so that it is not
+  // taken for a part of the area itself.
+  const margins = new Map<string, Position[][]>();
+  if (result.route) {
+    const { zones } = await boundaryTables();
+    const { rows } = await query<{ name: string; margin: string }>(
+      `SELECT z.name, ST_AsGeoJSON(ST_Buffer(z.geom, $1::double precision)::geometry, 6) AS margin
+         FROM ${zones} z WHERE z.kind = 'restricted_area' AND z.no_route`,
+      [clearanceM],
+    );
+    for (const { name, margin } of rows) {
+      const shape = JSON.parse(margin) as { type: string; coordinates: unknown };
+      const polygons = (
+        shape.type === 'MultiPolygon' ? shape.coordinates : [shape.coordinates]
+      ) as Position[][][];
+      margins.set(name, polygons.flat());
+    }
+  }
   return shapes.map(({ name, kind, rings, paths, fishing, transit }) => ({
     name,
     simulated: kind === 'restricted_area',
@@ -498,10 +570,15 @@ async function shapesAround(result: Result): Promise<SimulationShape[]> {
     paths: paths as Position[][],
     fishing,
     transit,
+    margin: margins.get(name) ?? [],
   }));
 }
 
-export async function simulateGeofence(id: SimulationScenarioId): Promise<GeofenceSimulation> {
+export async function simulateGeofence(
+  id: SimulationScenarioId,
+  clearanceM: SimulationClearance = DEFAULT_SIMULATION_CLEARANCE,
+  gpsAccuracyM: SimulationGpsAccuracy = DEFAULT_SIMULATION_GPS_ACCURACY,
+): Promise<GeofenceSimulation> {
   // Not reachable in production by any route; this is for whoever adds one.
   if (env.isProduction) throw HttpError.notFound('Not found');
   const { run, ...about } = SCENARIOS[id];
@@ -509,12 +586,12 @@ export async function simulateGeofence(id: SimulationScenarioId): Promise<Geofen
     return await inSandbox(
       () => pool.connect(),
       async () => {
-        const result = await run();
+        const result = await run(clearanceM, gpsAccuracyM);
         return {
           label: SIMULATION_LABEL,
           id,
           ...about,
-          shapes: await shapesAround(result),
+          shapes: await shapesAround(result, clearanceM),
           frames: result.frames ?? [],
           zones: result.zones ?? [],
           route: result.route ?? null,
@@ -522,6 +599,14 @@ export async function simulateGeofence(id: SimulationScenarioId): Promise<Geofen
       },
     );
   } catch (error) {
+    // Refused before connecting: this API is not on the demonstration's own database.
+    if (error instanceof UnsafeDatabaseError) {
+      throw new HttpError(
+        409,
+        'NOT_CONFIGURED',
+        'The demonstration runs only on its own local test database: start it with "npm run demo:geofencing".',
+      );
+    }
     if ((error as { code?: string }).code === '42P01') {
       throw HttpError.badRequest('Run "npm run db:migrate" first: the boundary tables are missing');
     }

@@ -214,7 +214,12 @@ describe('boundaries', () => {
   it('says the GPS is too rough instead of naming a side', () => {
     const [hazard] = look([zone({ distanceKm: 0.4 })], { accuracyKm: 0.9 }).hazards;
     expect(hazard).toMatchObject({ code: 'zone_uncertain', action: 'confirm_position' });
-    expect(hazard?.description).toContain('900 m');
+    // Said plainly; the GPS figure is under Details (the evidence), never lost.
+    expect(hazard?.description).toMatch(/^GPS signal is weak\./);
+    expect(hazard?.description).not.toMatch(/\d/);
+    expect(hazard?.evidence).toContainEqual(
+      expect.objectContaining({ label: 'GPS accuracy', value: '900 m' }),
+    );
   });
 
   it('says it again when the GPS can no longer tell which side the boat is on', () => {

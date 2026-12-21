@@ -195,15 +195,13 @@ The hosted database was not measured and is likely slower.
 
 With local PostgreSQL running, from the repository root:
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\geofence-demo.ps1
+```bash
+npm run demo:geofencing          # start (repeat-safe)
+npm run demo:geofencing:status
+npm run demo:geofencing:stop     # stops only the two demo servers
 ```
 
-It creates `saagar_demo_test` if needed, checks it is local and test-named, migrates,
-seeds, imports the lines, then starts the API on 4100 and the app on
-`http://127.0.0.1:3100/simulation`. `-SetupOnly` was run successfully; the server start
-uses the same commands as this verification but was not run through the script. Stop any
-server already on 3100 or 4100 first. The first setup takes a few minutes.
+See the 8C.1 patch below: the earlier PowerShell script was replaced.
 
 ## Readiness
 
@@ -213,3 +211,192 @@ server already on 3100 or 4100 first. The first setup takes a few minutes.
 | SIH demonstration         | Ready, using the labelled simulation                                     |
 | Public research prototype | Not yet: apply migration 015 after review, run CI, have wording reviewed |
 | Real-world marine use     | Not suitable                                                             |
+
+## 8C.1 patch — demo startup, route clearance (2026-12-21)
+
+All on this PC, local PostgreSQL 16.9 / PostGIS 3.7.0. Live Supabase was not migrated
+or written (see "Incident" below).
+
+### Issues found and corrected
+
+| Problem                                                                 | Cause                                                                                                                                                                                                                                                                                    | Fix                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `127.0.0.1:3100` refused connections                                    | The old PowerShell script ran the web app in the foreground of the window that started it, and the API in a second window: closing either stopped it. A detached child is not enough on Windows either: a job object (terminal, task runner, automation tool) closes it with its parent. | `scripts/demo-geofencing.mjs`: starts PostgreSQL if needed, checks both URLs before connecting, migrates, seeds only an empty database, imports (unchanged imports add nothing), then starts both servers outside the caller's process tree (WMI on Windows) and waits for `/health`, the demonstration API and the page. `npm run demo:geofencing`, `:status`, `:stop`. |
+| `localhost:3000/simulation`: "Boundary tables are missing"              | The ordinary app uses the hosted database, which has not had migration 015.                                                                                                                                                                                                              | Not changed: the demo has its own database. Migrating the hosted one is the owner's decision.                                                                                                                                                                                                                                                                            |
+| Routes kept no margin from a closed area                                | —                                                                                                                                                                                                                                                                                        | `tracePath({ clearanceM })`, demonstration only (below).                                                                                                                                                                                                                                                                                                                 |
+| GPS-uncertain warning gave a distance it then said it could not confirm | `zone_uncertain` / `line_uncertain` carried `{d}`                                                                                                                                                                                                                                        | Both reworded in ten languages without a distance; regression test.                                                                                                                                                                                                                                                                                                      |
+| "A restricted area is ahead" appeared one step before the warning card  | Said on approach alone                                                                                                                                                                                                                                                                   | Said only once the watch warns.                                                                                                                                                                                                                                                                                                                                          |
+
+### Route clearance (simulation only)
+
+| Margin           | Planned way (no margin)                | Outcome  | Suggested way | Closest to the area |
+| ---------------- | -------------------------------------- | -------- | ------------- | ------------------- |
+| 100 m            | 35.72 km, 217 m from the area          | kept     | same          | 217 m               |
+| 250 m            | 35.72 km, 217 m — too close, not drawn | rerouted | 36.46 km      | 762 m               |
+| 500 m            | 35.72 km, 217 m — too close, not drawn | rerouted | 36.46 km      | 762 m               |
+| any (`no_route`) | none                                   | none     | none drawn    | —                   |
+
+Measured with `ST_Distance` on geography from every segment of the drawn line, after
+smoothing. Only areas `no_route` closes count (a verified source, not out of date); an
+unverified outline is ignored (test). GPS error is not part of the margin. Margins are
+demonstration settings, never official limits.
+
+### Browser (Chrome, real, isolated demo)
+
+33 runs, 0 page errors: all 14 scenarios at 1366x768 in English; route margins 100/250/500
+m; 7 scenarios at 390x844; Kannada and Tamil for scenarios 3, 6, 9 and 10. Each step was
+read: the boat marker moved, distances changed, warnings rose and ended, the route and
+the margin were redrawn. Before and after, the demonstration database held the same rows
+(zones 7, of which test-named 0; lines 8; revisions 2; datasets 4; safety monitors 0;
+community reports 0; location shares 0; chat sessions 0; messages 0).
+Screenshots: `docs/screenshots/phase-8c1-patch/` (all `SIMULATED-*`).
+
+### Performance (local, demo database)
+
+| Check                                                                    | n       | median             | p95                |
+| ------------------------------------------------------------------------ | ------- | ------------------ | ------------------ |
+| Point check (`checkGeofence`), Palk Strait / Gulf of Mannar / off Kerala | 30 each | 120 / 148 / 149 ms | 244 / 172 / 170 ms |
+| Zone and line survey, 100 km                                             | 30      | 129 ms             | 166 ms             |
+| Route, new grid (no margin)                                              | 8       | 1,201 ms           | 1,327 ms           |
+| Same route again (grid held)                                             | 8       | 9 ms               | 29 ms              |
+| Demo route, 100 m (kept)                                                 | 10      | 552 ms             | 613 ms             |
+| Demo route, 250 m / 500 m (rerouted)                                     | 10 each | 1,443 / 1,506 ms   | 1,542 / 1,604 ms   |
+
+GiST indexes exist on `maritime_zones`, `maritime_lines` and `land_areas` and are used.
+Of a point check, about 150 ms is the geodesic distance to the derived outlines (EEZ
+8,101 points, 12 nm 2,626, 24 nm 2,214); left as it is, since correctness comes first
+and a watch checks every ~45 s.
+
+### Tests and checks
+
+`format:check`, `lint`, `typecheck`: pass. Backend 1,261/1,261 and frontend 255/255
+with `REQUIRE_DATABASE_TESTS=true` on `saagar_phase8c1_test` (`db:assert-test` OK);
+`check-no-skipped`: 0 not run. Production build passes; `/simulation` is prerendered
+as a 404 there.
+
+### Incident
+
+Corrected on 2026-12-21 (final patch): the transcript shows **four** such runs, not the two
+reported earlier.
+
+Moved to "Incident: four scratch runs reached the hosted database" below.
+
+## 8C.1 final patch — database isolation, plain warnings (2026-12-21)
+
+### Incident: four scratch runs reached the hosted database
+
+Investigated from this computer's session transcript and the code only; the hosted
+database was not connected to again.
+
+- **When.** 21 December 2026, 04:12:30 to 04:13:31 UTC (09:42 to 09:43 IST).
+- **What ran.** `npx tsx zz.mts`, a throw-away script in `backend/` that called
+  `simulateGeofence('route_around', …)`, four times. The local database variables had been
+  exported in an earlier shell command; variables do not carry over between those
+  commands, so these four started with none.
+- **Path.** `zz.mts` → `services/geofenceSimulation.ts` → `config/env.ts`: `DATABASE_URL` was
+  unset, so dotenv filled it from `backend/.env` (the hosted database, TLS on). `db/pool.ts`
+  made a pool for whatever URL it got. `simulateGeofence` refused only in production.
+  `inSandbox` then connected and sent `BEGIN` and
+  `CREATE TEMPORARY TABLE geo_datasets (LIKE public.geo_datasets INCLUDING ALL) ON COMMIT DROP`.
+- **What happened there.** The second statement failed with `42P01`, relation
+  `"public.geo_datasets"` does not exist (migration 015 has not been applied there). `inSandbox`
+  sent `ROLLBACK` and released the connection; the script stopped at the error. Evidence:
+  each run's output in the transcript ends in the API's mapping of that error ("the
+  boundary tables are missing"), and the fourth printed the database's own message. The
+  code issues no statement before the sandbox's.
+- **What was written.** Nothing that we can find. Nothing could have been written by
+  these runs: the only statement that creates anything failed; a temporary table is
+  private to its connection and dropped at the end of the transaction; the transaction
+  was rolled back. This was not checked against the hosted database's own logs: its
+  dashboard logs for that window should show four connections, each with `BEGIN`, the
+  failed `CREATE TEMPORARY TABLE` and `ROLLBACK`.
+- **The same path, without a script.** Opening `localhost:3000/simulation` made the
+  ordinary development API (port 4000, hosted database) send the same three statements.
+  That is why that page said "Boundary tables are missing". It is now refused before
+  connecting (HTTP 409, "runs only on its own local test database").
+
+### Database safeguards now in place
+
+One module, `backend/src/db/databaseTarget.ts`, used everywhere below. A **test process**
+is any process with `NODE_ENV=test`, `DATABASE_TARGET=test`, `TEST_DATABASE_URL` or
+`EXPECT_DATABASE`. In a test process:
+
+- **No fallback to `.env`.** `backend/.env` is never read. Outside one it is read only by
+  the application's own entry points (`server`, `db/migrate`, `db/seed`, `db/seedGeo`,
+  `db/importBoundaries`, `db/buildPlaces`, `llm/listModels`). A throw-away script, a
+  benchmark or a test worker gets only its own environment, so the December script would
+  now stop at "DATABASE_URL is required".
+- **Checked before the pool exists.** `TEST_DATABASE_URL` and `EXPECT_DATABASE` must both be
+  set. The URL's host must be this computer (`localhost`, `127.0.0.1`, `::1`) on port 5432
+  (`EXPECT_DATABASE_PORT`). Its database must be `EXPECT_DATABASE` and contain "test", and
+  its options must not redirect host, port or database. Anything naming Supabase is
+  refused. A `DATABASE_URL` that differs is refused, and so is `DATABASE_SSL=true`.
+  Otherwise no `pg.Pool` is made; a closed pool refuses every request with fixed
+  sentences, never the URL.
+- **Where each entry point stands.**
+  - The demonstration's sandbox (`inSandbox`) demands this in every process, before
+    asking for a connection.
+  - `npm run db:assert-test` uses the same rules.
+  - The test helper uses the same rules too; under `REQUIRE_DATABASE_TESTS=true` a refusal
+    fails the suite.
+  - `vitest.config.mts` refuses to start when `DATABASE_URL` and `TEST_DATABASE_URL` differ.
+  - `npm run demo:geofencing` marks its processes `DATABASE_TARGET=test` and checks the port.
+  - A migration, seed or import run with test settings is a test process.
+  - The new `npm run bench:geofence -w @saagardrishti/backend` imports
+    `db/requireTestDatabase.ts` first.
+- **Unchanged.** The application (no test settings) connects as before: the ordinary
+  development API on port 4000 still reaches the hosted database. CI's settings already
+  satisfy every rule, so the workflow was not changed.
+- **Proven without a remote connection.**
+  - 13 new tests in `tests/databaseGuards.test.ts` use spies for `pg` and `dotenv`. They
+    cover the hosted URL, a remote host, port 6543, a `?host=` option, a missing name, two
+    URLs that differ, TLS, and the `.env` entry rule. In each refused case they check that
+    no `pg.Pool` was made, that `inSandbox` never asks for a connection, and that HTTP
+    answers 409.
+  - Five end-to-end runs had every outgoing socket blocked and logged: the December case,
+    a missing name, a hosted URL, the benchmark, and a migration with conflicting URLs.
+    All were refused, and none attempted a TCP connection (the only attempts logged were
+    tsx's own local pipe).
+
+### Distances shown
+
+The earlier report said 218 m; the page said 217 m. The API sends the full figure
+(217.77 m for the planned way, 762.46 m for the way around). The page rounds down; the
+report had rounded to the nearest metre. One rule now, `shownMetres` (shared): metres from
+a closed area are always rounded down. Rounding to the nearest would show a way 249.6 m
+clear, refused at a 250 m margin, as "250 m". Comparisons use the full figure. Distances
+in a warning and beside it in Details both use `aboutKm` (shared).
+
+### Plainer warnings (all ten languages, not reviewed by native speakers)
+
+- Weak GPS: "GPS signal is weak. I can't tell how close you are to {area}" (or "to the sea
+  border with {country}"), then "Keep well away and check your position." It gives no
+  distance and no GPS figure; the figure stays in the alert's evidence and in the
+  simulation's Details. An approximate line still says so, once.
+- Restricted area ahead: "{area} is ahead, about 4 km away." Then "About 12 minutes at this
+  speed.", but only when the watch measured the movement (it sets `m` only then).
+  Then "Turn away and confirm your position."
+- One card per warning. The separate "ahead/uncertain" sentence, the reading line and the
+  GPS figure moved into Details. A notice a card already says (approximate lines, an
+  inaccurate GPS) is not repeated underneath. Severity, escalation and once-only alerts
+  are unchanged.
+
+### GPS error and route clearance (simulation only)
+
+The route scenarios take the boat's GPS error as one more fixed setting (±15, 300 or
+600 m). The route is planned from the geometry alone, and the line is the same whatever
+the setting. When the error is as large as the margin or larger, the card adds: "Your GPS
+is not accurate enough to confirm you are keeping this distance. Stay further away." The
+margin note says the distance is the planned line's, not the boat's. The map draws the
+boat's possible position at the start. The tests cover 100/300, 250/300, 250/600 and
+500/600 (cannot be confirmed) and 500/300 (can).
+
+### Checks run for this patch
+
+- Backend 1,281 of 1,281 passed, with `REQUIRE_DATABASE_TESTS=true` on `saagar_phase8c1_test`.
+  Frontend 262 of 262 passed. `check-no-skipped`: 0 not run. Format, lint and typecheck pass.
+- Browser (real Chrome, demo on 3100/4100 restarted with this code): 21 runs, 0 page
+  errors. Runs covered approaching a restricted area and GPS uncertain, route clearance
+  at 100/250/500 m, and no suitable route, each in English (1366), Kannada and Tamil (390
+  for the two warning scenarios). Also 250 m with GPS ±600 m, 500 m with ±300 m, and
+  approaching at 390. Screenshots: `docs/screenshots/phase-8c1-final/`.

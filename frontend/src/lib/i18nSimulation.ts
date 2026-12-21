@@ -1,0 +1,175 @@
+/**
+ * What the geofencing demonstration says to a fisherman, merged into `UI_KEYS`
+ * by `i18n.ts`. Short, and only what the figures behind it support: a distance
+ * is said only from a measured line, never while the position is uncertain.
+ *
+ * The margin is a demonstration setting and is always said to be one. Not
+ * reviewed by native speakers.
+ */
+
+export const SIMULATION_KEYS = [
+  'simStraightThrough',
+  'simTooClose',
+  'simFoundAround',
+  'simNoRoute',
+  'simKeeps',
+  'simRouteKm',
+  'simMarginNote',
+  'simGpsApart',
+  'simGpsOverMargin',
+  'simGpsSetting',
+  'simMargin',
+  'simDetails',
+] as const;
+
+export type SimulationKey = (typeof SIMULATION_KEYS)[number];
+
+export const SIMULATION_EN: Record<SimulationKey, string> = {
+  simStraightThrough: 'Going straight would take you through the restricted area.',
+  simTooClose: 'Your planned route goes too close to the restricted area.',
+  simFoundAround: 'I found another route that avoids this area.',
+  simNoRoute: 'I couldn’t find a suitable alternative route.',
+  simKeeps: 'At its closest, this route is {d} m from the restricted area.',
+  simRouteKm: 'Route: {d} km by sea.',
+  simMarginNote: 'Demonstration margin: {d} m. This is not an official limit.',
+  simGpsApart: "This distance is for the planned line, not for your boat's position.",
+  simGpsOverMargin:
+    'Your GPS is not accurate enough to confirm you are keeping this distance. Stay further away.',
+  simGpsSetting: "Boat's GPS accuracy",
+  simMargin: 'Distance to keep from closed areas',
+  simDetails: 'Details',
+};
+
+export const SIMULATION_TRANSLATIONS: Record<string, Partial<Record<SimulationKey, string>>> = {
+  hi: {
+    simStraightThrough: 'सीधे जाने पर आप प्रतिबंधित क्षेत्र से होकर गुज़रेंगे।',
+    simTooClose: 'आपका तय रास्ता प्रतिबंधित क्षेत्र के बहुत पास से जाता है।',
+    simFoundAround: 'मुझे एक दूसरा रास्ता मिला जो इस क्षेत्र से बचता है।',
+    simNoRoute: 'मुझे कोई ठीक दूसरा रास्ता नहीं मिला।',
+    simKeeps: 'सबसे पास होने पर भी यह रास्ता प्रतिबंधित क्षेत्र से {d} मीटर दूर है।',
+    simRouteKm: 'रास्ता: समुद्र से {d} किमी।',
+    simMarginNote: 'प्रदर्शन के लिए दूरी: {d} मीटर। यह कोई सरकारी सीमा नहीं है।',
+    simGpsApart: 'यह दूरी योजना वाले रास्ते की है, आपकी नाव की जगह की नहीं।',
+    simGpsOverMargin: 'आपका GPS इतना सटीक नहीं है कि पक्का हो सके कि आप यह दूरी रख रहे हैं। और दूर रहें।',
+    simGpsSetting: 'नाव के GPS की सटीकता',
+    simMargin: 'बंद क्षेत्रों से रखी जाने वाली दूरी',
+    simDetails: 'विवरण',
+  },
+  mr: {
+    simStraightThrough: 'सरळ गेल्यास तुम्ही प्रतिबंधित क्षेत्रातून जाल.',
+    simTooClose: 'तुमचा ठरवलेला मार्ग प्रतिबंधित क्षेत्राच्या खूप जवळून जातो.',
+    simFoundAround: 'हे क्षेत्र टाळणारा दुसरा मार्ग मला सापडला.',
+    simNoRoute: 'मला योग्य दुसरा मार्ग सापडला नाही.',
+    simKeeps: 'सर्वात जवळ असतानाही हा मार्ग प्रतिबंधित क्षेत्रापासून {d} मीटर दूर आहे.',
+    simRouteKm: 'मार्ग: समुद्रातून {d} किमी.',
+    simMarginNote: 'प्रात्यक्षिकासाठी अंतर: {d} मीटर. ही अधिकृत मर्यादा नाही.',
+    simGpsApart: 'हे अंतर नियोजित मार्गाचे आहे, तुमच्या बोटीच्या ठिकाणाचे नाही.',
+    simGpsOverMargin: 'तुम्ही हे अंतर राखत आहात हे निश्चित करण्याइतका तुमचा GPS अचूक नाही. आणखी दूर राहा.',
+    simGpsSetting: 'बोटीच्या GPS ची अचूकता',
+    simMargin: 'बंद क्षेत्रांपासून ठेवायचे अंतर',
+    simDetails: 'तपशील',
+  },
+  bn: {
+    simStraightThrough: 'সোজা গেলে আপনি নিষিদ্ধ এলাকার ভিতর দিয়ে যাবেন।',
+    simTooClose: 'আপনার ঠিক করা পথ নিষিদ্ধ এলাকার খুব কাছ দিয়ে যায়।',
+    simFoundAround: 'এই এলাকা এড়িয়ে যাওয়ার আরেকটি পথ পেয়েছি।',
+    simNoRoute: 'উপযুক্ত অন্য কোনো পথ পাইনি।',
+    simKeeps: 'সবচেয়ে কাছে এলেও এই পথ নিষিদ্ধ এলাকা থেকে {d} মিটার দূরে।',
+    simRouteKm: 'পথ: সমুদ্রপথে {d} কিমি।',
+    simMarginNote: 'প্রদর্শনের জন্য দূরত্ব: {d} মিটার। এটি সরকারি সীমা নয়।',
+    simGpsApart: 'এই দূরত্ব পরিকল্পিত পথের, আপনার নৌকার অবস্থানের নয়।',
+    simGpsOverMargin:
+      'আপনি এই দূরত্ব রাখছেন কি না, তা নিশ্চিত করার মতো আপনার GPS যথেষ্ট নির্ভুল নয়। আরও দূরে থাকুন।',
+    simGpsSetting: 'নৌকার GPS-এর নির্ভুলতা',
+    simMargin: 'বন্ধ এলাকা থেকে রাখার দূরত্ব',
+    simDetails: 'বিস্তারিত',
+  },
+  ta: {
+    simStraightThrough: 'நேராகச் சென்றால் தடைசெய்யப்பட்ட பகுதி வழியாகப் போவீர்கள்.',
+    simTooClose: 'நீங்கள் திட்டமிட்ட பாதை தடைசெய்யப்பட்ட பகுதிக்கு மிக அருகில் செல்கிறது.',
+    simFoundAround: 'இந்தப் பகுதியைத் தவிர்க்கும் வேறு பாதை கிடைத்தது.',
+    simNoRoute: 'பொருத்தமான வேறு பாதை கிடைக்கவில்லை.',
+    simKeeps:
+      'மிக அருகில் வரும் இடத்திலும் இந்தப் பாதை தடைசெய்யப்பட்ட பகுதியிலிருந்து {d} மீட்டர் தொலைவில் உள்ளது.',
+    simRouteKm: 'பாதை: கடல் வழியாக {d} கி.மீ.',
+    simMarginNote: 'செயல்விளக்கத்துக்கான இடைவெளி: {d} மீட்டர். இது அதிகாரப்பூர்வ வரம்பு அல்ல.',
+    simGpsApart: 'இந்த இடைவெளி திட்டமிட்ட பாதைக்கானது, உங்கள் படகின் இடத்துக்கானது அல்ல.',
+    simGpsOverMargin:
+      'இந்த இடைவெளியை நீங்கள் வைத்திருக்கிறீர்களா என்று உறுதி செய்யும் அளவுக்கு உங்கள் GPS துல்லியமாக இல்லை. இன்னும் விலகி இருங்கள்.',
+    simGpsSetting: 'படகின் GPS துல்லியம்',
+    simMargin: 'மூடிய பகுதிகளிலிருந்து வைக்க வேண்டிய இடைவெளி',
+    simDetails: 'விவரங்கள்',
+  },
+  te: {
+    simStraightThrough: 'నేరుగా వెళ్తే మీరు నిషేధిత ప్రాంతం గుండా వెళ్తారు.',
+    simTooClose: 'మీరు అనుకున్న మార్గం నిషేధిత ప్రాంతానికి చాలా దగ్గరగా వెళ్తుంది.',
+    simFoundAround: 'ఈ ప్రాంతాన్ని తప్పించే మరో మార్గం దొరికింది.',
+    simNoRoute: 'తగిన మరో మార్గం దొరకలేదు.',
+    simKeeps: 'అత్యంత దగ్గరగా ఉన్న చోట కూడా ఈ మార్గం నిషేధిత ప్రాంతానికి {d} మీటర్ల దూరంలో ఉంది.',
+    simRouteKm: 'మార్గం: సముద్రం మీదుగా {d} కి.మీ.',
+    simMarginNote: 'ప్రదర్శన కోసం దూరం: {d} మీటర్లు. ఇది అధికారిక పరిమితి కాదు.',
+    simGpsApart: 'ఈ దూరం ప్లాన్ చేసిన మార్గానిది, మీ పడవ స్థానానిది కాదు.',
+    simGpsOverMargin: 'మీరు ఈ దూరం పాటిస్తున్నారని నిర్ధారించేంత ఖచ్చితంగా మీ GPS లేదు. ఇంకా దూరంగా ఉండండి.',
+    simGpsSetting: 'పడవ GPS ఖచ్చితత్వం',
+    simMargin: 'మూసిన ప్రాంతాల నుండి ఉంచాల్సిన దూరం',
+    simDetails: 'వివరాలు',
+  },
+  ml: {
+    simStraightThrough: 'നേരെ പോയാൽ നിരോധിത മേഖലയിലൂടെ പോകേണ്ടിവരും.',
+    simTooClose: 'നിങ്ങൾ നിശ്ചയിച്ച വഴി നിരോധിത മേഖലയുടെ വളരെ അടുത്തുകൂടി പോകുന്നു.',
+    simFoundAround: 'ഈ മേഖല ഒഴിവാക്കുന്ന മറ്റൊരു വഴി കണ്ടെത്തി.',
+    simNoRoute: 'അനുയോജ്യമായ മറ്റൊരു വഴി കണ്ടെത്താനായില്ല.',
+    simKeeps: 'ഏറ്റവും അടുത്തെത്തുന്നിടത്തും ഈ വഴി നിരോധിത മേഖലയിൽ നിന്ന് {d} മീറ്റർ അകലെയാണ്.',
+    simRouteKm: 'വഴി: കടലിലൂടെ {d} കി.മീ.',
+    simMarginNote: 'പ്രദർശനത്തിനുള്ള അകലം: {d} മീറ്റർ. ഇത് ഔദ്യോഗിക പരിധിയല്ല.',
+    simGpsApart: 'ഈ അകലം ആസൂത്രണം ചെയ്ത വഴിയുടേതാണ്, നിങ്ങളുടെ ബോട്ടിന്റെ സ്ഥാനത്തിന്റേതല്ല.',
+    simGpsOverMargin:
+      'നിങ്ങൾ ഈ അകലം പാലിക്കുന്നുണ്ടെന്ന് ഉറപ്പാക്കാൻ മാത്രം നിങ്ങളുടെ GPS കൃത്യമല്ല. കൂടുതൽ അകന്നു നിൽക്കുക.',
+    simGpsSetting: 'ബോട്ടിന്റെ GPS കൃത്യത',
+    simMargin: 'അടച്ച മേഖലകളിൽ നിന്ന് പാലിക്കേണ്ട അകലം',
+    simDetails: 'വിശദാംശങ്ങൾ',
+  },
+  kn: {
+    simStraightThrough: 'ನೇರವಾಗಿ ಹೋದರೆ ನೀವು ನಿರ್ಬಂಧಿತ ಪ್ರದೇಶದ ಮೂಲಕ ಹೋಗುತ್ತೀರಿ.',
+    simTooClose: 'ನೀವು ಯೋಜಿಸಿದ ಮಾರ್ಗ ನಿರ್ಬಂಧಿತ ಪ್ರದೇಶಕ್ಕೆ ತುಂಬಾ ಹತ್ತಿರದಲ್ಲಿ ಹೋಗುತ್ತದೆ.',
+    simFoundAround: 'ಈ ಪ್ರದೇಶವನ್ನು ತಪ್ಪಿಸುವ ಇನ್ನೊಂದು ಮಾರ್ಗ ಸಿಕ್ಕಿದೆ.',
+    simNoRoute: 'ಸೂಕ್ತವಾದ ಬೇರೆ ಮಾರ್ಗ ಸಿಗಲಿಲ್ಲ.',
+    simKeeps: 'ಅತಿ ಹತ್ತಿರ ಬರುವಲ್ಲೂ ಈ ಮಾರ್ಗ ನಿರ್ಬಂಧಿತ ಪ್ರದೇಶದಿಂದ {d} ಮೀಟರ್ ದೂರದಲ್ಲಿದೆ.',
+    simRouteKm: 'ಮಾರ್ಗ: ಸಮುದ್ರದ ಮೂಲಕ {d} ಕಿ.ಮೀ.',
+    simMarginNote: 'ಪ್ರದರ್ಶನಕ್ಕಾಗಿ ಅಂತರ: {d} ಮೀಟರ್. ಇದು ಅಧಿಕೃತ ಮಿತಿ ಅಲ್ಲ.',
+    simGpsApart: 'ಈ ಅಂತರ ಯೋಜಿತ ಮಾರ್ಗದ್ದು, ನಿಮ್ಮ ದೋಣಿಯ ಸ್ಥಳದ್ದಲ್ಲ.',
+    simGpsOverMargin: 'ನೀವು ಈ ಅಂತರ ಕಾಯ್ದುಕೊಳ್ಳುತ್ತಿದ್ದೀರಿ ಎಂದು ಖಚಿತಪಡಿಸುವಷ್ಟು ನಿಮ್ಮ GPS ನಿಖರವಾಗಿಲ್ಲ. ಇನ್ನೂ ದೂರವಿರಿ.',
+    simGpsSetting: 'ದೋಣಿಯ GPS ನಿಖರತೆ',
+    simMargin: 'ಮುಚ್ಚಿದ ಪ್ರದೇಶಗಳಿಂದ ಇಡಬೇಕಾದ ಅಂತರ',
+    simDetails: 'ವಿವರಗಳು',
+  },
+  gu: {
+    simStraightThrough: 'સીધા જશો તો તમે પ્રતિબંધિત વિસ્તારમાંથી પસાર થશો.',
+    simTooClose: 'તમારો નક્કી કરેલો રસ્તો પ્રતિબંધિત વિસ્તારની બહુ નજીકથી જાય છે.',
+    simFoundAround: 'આ વિસ્તારથી બચતો બીજો રસ્તો મળ્યો.',
+    simNoRoute: 'યોગ્ય બીજો રસ્તો મળ્યો નથી.',
+    simKeeps: 'સૌથી નજીક હોય ત્યાં પણ આ રસ્તો પ્રતિબંધિત વિસ્તારથી {d} મીટર દૂર છે.',
+    simRouteKm: 'રસ્તો: દરિયા માર્ગે {d} કિમી.',
+    simMarginNote: 'પ્રદર્શન માટેનું અંતર: {d} મીટર. આ સત્તાવાર મર્યાદા નથી.',
+    simGpsApart: 'આ અંતર યોજેલા માર્ગનું છે, તમારી હોડીના સ્થાનનું નથી.',
+    simGpsOverMargin: 'તમે આ અંતર રાખો છો તે ચોક્કસ કરી શકાય એટલું તમારું GPS ચોક્કસ નથી. વધુ દૂર રહો.',
+    simGpsSetting: 'હોડીના GPSની ચોકસાઈ',
+    simMargin: 'બંધ વિસ્તારોથી રાખવાનું અંતર',
+    simDetails: 'વિગતો',
+  },
+  or: {
+    simStraightThrough: 'ସିଧା ଗଲେ ଆପଣ ନିଷିଦ୍ଧ ଅଞ୍ଚଳ ଦେଇ ଯିବେ।',
+    simTooClose: 'ଆପଣଙ୍କ ସ୍ଥିର ପଥ ନିଷିଦ୍ଧ ଅଞ୍ଚଳର ବହୁତ ପାଖ ଦେଇ ଯାଏ।',
+    simFoundAround: 'ଏହି ଅଞ୍ଚଳକୁ ଏଡ଼ାଇ ଯାଉଥିବା ଆଉ ଏକ ପଥ ମିଳିଲା।',
+    simNoRoute: 'ଉପଯୁକ୍ତ ଅନ୍ୟ ପଥ ମିଳିଲା ନାହିଁ।',
+    simKeeps: 'ସବୁଠୁ ପାଖରେ ବି ଏହି ପଥ ନିଷିଦ୍ଧ ଅଞ୍ଚଳଠାରୁ {d} ମିଟର ଦୂରରେ।',
+    simRouteKm: 'ପଥ: ସମୁଦ୍ର ଦେଇ {d} କିମି।',
+    simMarginNote: 'ପ୍ରଦର୍ଶନ ପାଇଁ ଦୂରତା: {d} ମିଟର। ଏହା ସରକାରୀ ସୀମା ନୁହେଁ।',
+    simGpsApart: 'ଏହି ଦୂରତା ଯୋଜନା କରାଯାଇଥିବା ପଥର, ଆପଣଙ୍କ ଡଙ୍ଗାର ସ୍ଥାନର ନୁହେଁ।',
+    simGpsOverMargin:
+      'ଆପଣ ଏହି ଦୂରତା ରଖୁଛନ୍ତି କି ନାହିଁ ନିଶ୍ଚିତ କରିବା ପାଇଁ ଆପଣଙ୍କ GPS ଯଥେଷ୍ଟ ସଠିକ୍ ନୁହେଁ। ଆହୁରି ଦୂରରେ ରୁହନ୍ତୁ।',
+    simGpsSetting: 'ଡଙ୍ଗାର GPS ସଠିକତା',
+    simMargin: 'ବନ୍ଦ ଅଞ୍ଚଳରୁ ରଖିବାକୁ ଥିବା ଦୂରତା',
+    simDetails: 'ବିବରଣୀ',
+  },
+};

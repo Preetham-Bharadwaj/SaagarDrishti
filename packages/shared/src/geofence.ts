@@ -93,6 +93,13 @@ export const isLimitKind = (kind: string): boolean =>
   kind === 'international_boundary' || kind === 'seabed_boundary' || kind === 'eez';
 
 /** How a boat moves with respect to one edge, judged from measured positions only. */
+/**
+ * A distance to a boundary or an area, as said in a warning and shown beside
+ * it: tenths of a kilometre below 10 km, whole kilometres beyond.
+ */
+export const aboutKm = (km: number): number =>
+  km < 10 ? Math.round(km * 10) / 10 : Math.round(km);
+
 export type BoundaryMovement = 'approaching' | 'moving_away' | 'steady' | 'unknown';
 
 /**

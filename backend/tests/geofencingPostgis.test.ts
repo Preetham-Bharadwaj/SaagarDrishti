@@ -21,6 +21,8 @@ const { importBuiltIn, importDataset, ImportRefused, rollbackDataset } =
 const { simulateGeofence } = await import('../src/services/geofenceSimulation');
 const { checkGeofence, listZoneGeometries } = await import('../src/services/zoneService');
 const { pfzRestrictions } = await import('../src/services/pfzRestrictions');
+const { tracePath } = await import('../src/services/routeNetwork');
+const { inSandbox } = await import('../src/db/sandbox');
 
 const treaties = DATASET_SOURCES.find(({ definition }) => definition.id === 'un-treaty-lines');
 // After every block in this file, not only the first.
@@ -180,6 +182,105 @@ describe.skipIf(!usable)('the geofencing demonstration', () => {
     expect(round?.straightCrosses.length).toBeGreaterThan(0);
     expect((await run('no_route')).route?.path).toBeNull();
   }, 30_000);
+
+  it.each([100, 250, 500] as const)(
+    'keeps a %i m margin, measured again on the line that is drawn',
+    async (metres) => {
+      const { route, shapes } = await simulateGeofence('route_around', metres);
+      expect(route?.clearanceM).toBe(metres);
+      expect(route?.path).not.toBeNull();
+      expect(route?.closestM ?? Infinity).toBeGreaterThanOrEqual(metres);
+      if (route?.planned?.tooClose) {
+        // A way that comes too close is never the one drawn.
+        expect(route.outcome).toBe('rerouted');
+        expect(route.path).not.toEqual(route.planned.path);
+        expect(route.planned.closestM ?? Infinity).toBeLessThan(metres);
+      } else {
+        expect(route?.outcome).toBe('kept');
+        expect(route?.planned?.closestM ?? Infinity).toBeGreaterThanOrEqual(metres);
+      }
+      // The margin is drawn, and is larger than the area it surrounds.
+      const area = shapes.find(({ simulated }) => simulated);
+      expect(area?.margin.length).toBeGreaterThan(0);
+      const lons = (rings: number[][][]) => rings.flat().map(([lon]) => lon as number);
+      expect(Math.min(...lons(area?.margin ?? []))).toBeLessThan(
+        Math.min(...lons(area?.rings ?? [])),
+      );
+      const none = (await simulateGeofence('no_route', metres)).route;
+      expect(none?.outcome).toBe('none');
+      expect(none?.path).toBeNull();
+      expect(none?.closestM).toBeNull();
+    },
+    30_000,
+  );
+
+  it.each([
+    [100, 300],
+    [250, 300],
+    [250, 600],
+    [500, 600],
+  ] as const)(
+    'with a %i m margin and GPS error of %i m, the line keeps it but the boat is not confirmed to',
+    async (metres, gps) => {
+      const weak = (await simulateGeofence('route_around', metres, gps)).route;
+      const good = (await simulateGeofence('route_around', metres, 15)).route;
+      // Planned from the geometry alone: GPS error changes nothing about the line.
+      expect(weak?.path).toEqual(good?.path);
+      expect(weak?.closestM).toBe(good?.closestM);
+      expect(weak?.closestM ?? 0).toBeGreaterThanOrEqual(metres);
+      expect(weak?.gpsAccuracyM).toBe(gps);
+      expect(weak?.gpsBeyondMargin).toBe(true);
+      expect(good?.gpsBeyondMargin).toBe(false);
+    },
+    60_000,
+  );
+
+  it('confirms nothing about the boat only when its GPS error is smaller than the margin', async () => {
+    const route = (await simulateGeofence('route_around', 500, 300)).route;
+    expect(route?.gpsBeyondMargin).toBe(false);
+    const none = (await simulateGeofence('no_route', 100, 600)).route;
+    expect(none?.path).toBeNull();
+  }, 30_000);
+
+  it('draws no margin where no trip is planned', async () => {
+    const { shapes } = await simulateGeofence('approaching_restriction', 500);
+    expect(shapes.every(({ margin }) => margin.length === 0)).toBe(true);
+  });
+
+  it('keeps a margin only from an area a verified source closes', async () => {
+    // Two points 8 km apart, 200 m south of a 4 km square: the straight way is
+    // short enough to be taken as it is.
+    const from = { latitude: 9.678, longitude: 75.76 };
+    const to = { latitude: 9.678, longitude: 75.84 };
+    const square = (official: boolean) =>
+      query(
+        `INSERT INTO maritime_zones (name, kind, official, transit_rule, fishing_rule, geom)
+         VALUES ('TEST square', 'restricted_area', $1, 'prohibited', 'prohibited',
+                 ST_Multi(ST_MakeEnvelope(75.78, 9.68, 75.82, 9.72, 4326))::geography)`,
+        [official],
+      );
+    const traced = (official: boolean) =>
+      inSandbox(
+        () => pool.connect(),
+        async () => {
+          await square(official);
+          return tracePath({ origin: from, destination: to, insideZones: [], clearanceM: 500 });
+        },
+      );
+    // Unverified: drawn, but it decides nothing about a route.
+    const loose = await traced(false);
+    expect(loose.ok && loose.path.points.length).toBe(2);
+    expect(loose.ok && loose.path.closest).toBeNull();
+    const kept = await traced(true);
+    expect(kept.ok).toBe(true);
+    if (kept.ok) {
+      expect(kept.path.points.length).toBeGreaterThan(2);
+      expect(kept.path.closest?.metres).toBeGreaterThanOrEqual(500);
+    }
+    expect((await query("SELECT 1 FROM maritime_zones WHERE name = 'TEST square'")).rowCount).toBe(
+      0,
+    );
+  }, 30_000);
 });
 
 describe.skipIf(!usable)('the demonstration over HTTP', () => {
@@ -189,6 +290,13 @@ describe.skipIf(!usable)('the demonstration over HTTP', () => {
     expect((await post({ scenario: 'moving_away' })).status).toBe(200);
     expect((await post({ scenario: 'anything' })).status).toBe(400);
     expect((await post({ scenario: 'moving_away', latitude: 9, longitude: 79 })).status).toBe(400);
+    // A margin is one of the demonstration settings, never a number of the caller's own.
+    expect((await post({ scenario: 'route_around', clearanceM: 250 })).status).toBe(200);
+    expect((await post({ scenario: 'route_around', clearanceM: 300 })).status).toBe(400);
+    expect((await post({ scenario: 'route_around', clearanceM: '250' })).status).toBe(400);
+    // So is the boat's GPS error.
+    expect((await post({ scenario: 'route_around', gpsAccuracyM: 300 })).status).toBe(200);
+    expect((await post({ scenario: 'route_around', gpsAccuracyM: 250 })).status).toBe(400);
   });
   it('lists the datasets with what each is worth', async () => {
     const { body, status } = await request(app).get('/api/v1/geo/datasets');

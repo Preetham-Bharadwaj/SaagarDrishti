@@ -81,6 +81,13 @@ export default function SimulationMap({
               pathOptions={{ color: MAP_INK.route, weight: 4 }}
             />
           ) : null}
+          {/* Where the boat may be at the start: the line is exact, the boat is not. */}
+          <Circle
+            center={[route.origin.latitude, route.origin.longitude]}
+            radius={route.gpsAccuracyM}
+            interactive={false}
+            pathOptions={{ color: MAP_INK.position, weight: 1, fillOpacity: 0.12 }}
+          />
           {[route.origin, route.destination].map(({ latitude, longitude }, index) => (
             <CircleMarker
               key={index}
@@ -130,6 +137,16 @@ function ShapeOnMap({ shape }: { shape: GeofenceSimulation['shapes'][number] }) 
         : BOUNDARY_INK.caution;
   return (
     <>
+      {/* The demonstration margin: a thin broken line, never filled, so it is
+          not taken for part of the area. */}
+      {shape.margin.map((ring, index) => (
+        <Polygon
+          key={`margin-${index}`}
+          positions={flip(ring)}
+          interactive={false}
+          pathOptions={{ color: BOUNDARY_INK.closed, weight: 1.5, dashArray: '3 5', fill: false }}
+        />
+      ))}
       {shape.rings.length > 0 ? (
         <Polygon
           positions={shape.rings.map(flip)}

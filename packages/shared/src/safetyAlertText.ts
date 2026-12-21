@@ -37,6 +37,8 @@ type SentenceKey =
   | 'line_leaving'
   | 'line_uncertain'
   | 'seabed_near'
+  /** How long until the boat gets there, said only when its movement was measured. */
+  | 'eta'
   /** Two sources put the line in different places. */
   | 'conflict'
   | `act_${SafetyActionCode}`
@@ -57,16 +59,15 @@ const EN: Sentences = {
     'By our approximate map you may be inside {name}. Fishing may be restricted there. Check with your harbour.',
   area_approximate: 'Our outline of this area is approximate, not its legal limit.',
   zone_near: '{name} is about {d} km away.',
-  zone_approaching: 'You are moving towards {name}: about {d} km, {m} minutes.',
-  zone_uncertain:
-    'Your GPS is only accurate to {a} m, and {name} is {d} km away. You may already be at it or across it.',
+  zone_approaching: '{name} is ahead, about {d} km away.',
+  eta: 'About {m} minutes at this speed.',
+  zone_uncertain: "GPS signal is weak. I can't tell how close you are to {name}.",
   line_near: 'The mapped sea boundary with {country} is about {d} km away.',
-  line_approaching:
-    'You seem to be moving towards the mapped sea boundary with {country}: about {d} km, roughly {m} minutes at this pace.',
+  line_approaching: 'The mapped sea boundary with {country} is ahead, about {d} km away.',
   line_leaving:
     'The mapped sea boundary with {country} is about {d} km away, and you seem to be moving away from it.',
   line_uncertain:
-    'Your GPS is only accurate to {a} m, and the mapped sea boundary with {country} is {d} km away. Which side of it you are on cannot be confirmed.',
+    "GPS signal is weak. I can't tell how close you are to the sea border with {country}.",
   boundary_crossing:
     'You may have crossed the mapped sea boundary with {country}. This app cannot confirm it. Check your position and call the Coast Guard if you are unsure.',
   seabed_near:
@@ -90,8 +91,8 @@ const EN: Sentences = {
   not_rechecked: 'This could not be checked again just now.',
   act_follow_issuer: 'Follow the instructions of {issuer}.',
   act_check_bulletin: 'Check the IMD sea bulletin. Be ready to head for shelter.',
-  act_turn_away: 'Turn away from it and confirm your position.',
-  act_confirm_position: 'Keep well clear until your position is certain.',
+  act_turn_away: 'Turn away and confirm your position.',
+  act_confirm_position: 'Keep well away and check your position.',
   act_confirm_rules: 'Ask the fisheries or forest department what is allowed here.',
   act_keep_lookout: 'Keep a good lookout there.',
   act_replan_route: 'Choose another route.',
@@ -129,16 +130,14 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'हमारे अनुमानित नक्शे के अनुसार आप {name} के अंदर हो सकते हैं। वहाँ मछली पकड़ने पर रोक हो सकती है। अपने बंदरगाह से पूछें।',
     area_approximate: 'इस क्षेत्र की हमारी रूपरेखा अनुमानित है, उसकी कानूनी सीमा नहीं।',
     zone_near: '{name} लगभग {d} km दूर है।',
-    zone_approaching: 'आप {name} की ओर बढ़ रहे हैं: लगभग {d} km, {m} मिनट।',
-    zone_uncertain:
-      'आपका GPS केवल {a} m तक सही है और {name} {d} km दूर है। हो सकता है आप वहाँ पहुँच चुके हों या पार कर चुके हों।',
+    zone_approaching: '{name} आगे है, लगभग {d} km दूर।',
+    eta: 'इस रफ़्तार से लगभग {m} मिनट।',
+    zone_uncertain: 'GPS सिग्नल कमज़ोर है। मैं नहीं बता सकता कि आप {name} से कितनी दूर हैं।',
     line_near: '{country} के साथ की नक्शे वाली समुद्री सीमा लगभग {d} km दूर है।',
-    line_approaching:
-      'आप {country} के साथ की नक्शे वाली समुद्री सीमा की ओर बढ़ते लग रहे हैं: लगभग {d} km, इस गति से करीब {m} मिनट।',
+    line_approaching: '{country} के साथ की नक्शे वाली समुद्री सीमा आगे है, लगभग {d} km दूर।',
     line_leaving:
       '{country} के साथ की नक्शे वाली समुद्री सीमा लगभग {d} km दूर है, और आप उससे दूर जाते लग रहे हैं।',
-    line_uncertain:
-      'आपका GPS केवल {a} m तक सही है और {country} के साथ की नक्शे वाली समुद्री सीमा {d} km दूर है। आप उसके किस तरफ़ हैं, यह पक्का नहीं कहा जा सकता।',
+    line_uncertain: 'GPS सिग्नल कमज़ोर है। मैं नहीं बता सकता कि आप {country} की समुद्री सीमा से कितनी दूर हैं।',
     boundary_crossing:
       'हो सकता है आप {country} के साथ की नक्शे वाली समुद्री सीमा पार कर चुके हों। यह ऐप इसकी पुष्टि नहीं कर सकता। अपनी जगह जाँचें और पक्का न हो तो तटरक्षक बल को फ़ोन करें।',
     seabed_near: '{country} के साथ की समुद्र-तल की सीमा लगभग {d} km दूर है। वह ऊपर के पानी को नहीं बाँटती।',
@@ -160,8 +159,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     not_rechecked: 'इसे अभी दोबारा जाँचा नहीं जा सका।',
     act_follow_issuer: '{issuer} के निर्देशों का पालन करें।',
     act_check_bulletin: 'IMD का समुद्री बुलेटिन देखें। आश्रय की ओर जाने को तैयार रहें।',
-    act_turn_away: 'उससे दूर मुड़ें और अपनी जगह पक्की करें।',
-    act_confirm_position: 'जब तक अपनी जगह पक्की न हो, उससे काफ़ी दूर रहें।',
+    act_turn_away: 'दूर मुड़ें और अपनी जगह पक्की करें।',
+    act_confirm_position: 'काफ़ी दूर रहें और अपनी जगह जाँचें।',
     act_confirm_rules: 'यहाँ क्या अनुमति है, मत्स्य या वन विभाग से पूछें।',
     act_keep_lookout: 'वहाँ अच्छी तरह नज़र रखें।',
     act_replan_route: 'दूसरा रास्ता चुनें।',
@@ -195,16 +194,15 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'आमच्या अंदाजे नकाशानुसार तुम्ही {name} च्या आत असू शकता. तिथे मासेमारीवर बंदी असू शकते. तुमच्या बंदरात विचारा.',
     area_approximate: 'या क्षेत्राची आमची रूपरेषा अंदाजे आहे, तिची कायदेशीर सीमा नाही.',
     zone_near: '{name} सुमारे {d} km दूर आहे.',
-    zone_approaching: 'तुम्ही {name} कडे जात आहात: सुमारे {d} km, {m} मिनिटे.',
-    zone_uncertain:
-      'तुमचे GPS फक्त {a} m पर्यंत अचूक आहे आणि {name} {d} km दूर आहे. तुम्ही तिथे पोहोचला असाल किंवा ते ओलांडले असेल.',
+    zone_approaching: '{name} पुढे आहे, सुमारे {d} km दूर.',
+    eta: 'या वेगाने सुमारे {m} मिनिटे.',
+    zone_uncertain: 'GPS सिग्नल कमकुवत आहे. तुम्ही {name} पासून किती दूर आहात हे मी सांगू शकत नाही.',
     line_near: '{country} सोबतची नकाशावरील सागरी सीमा सुमारे {d} km दूर आहे.',
-    line_approaching:
-      'तुम्ही {country} सोबतच्या नकाशावरील सागरी सीमेकडे जात आहात असे दिसते: सुमारे {d} km, या वेगाने साधारण {m} मिनिटे.',
+    line_approaching: '{country} सोबतची नकाशातील सागरी सीमा पुढे आहे, सुमारे {d} km दूर.',
     line_leaving:
       '{country} सोबतची नकाशावरील सागरी सीमा सुमारे {d} km दूर आहे, आणि तुम्ही तिच्यापासून दूर जात आहात असे दिसते.',
     line_uncertain:
-      'तुमचा GPS फक्त {a} m पर्यंत अचूक आहे आणि {country} सोबतची नकाशावरील सागरी सीमा {d} km दूर आहे. तुम्ही तिच्या कोणत्या बाजूला आहात हे नक्की सांगता येत नाही.',
+      'GPS सिग्नल कमकुवत आहे. तुम्ही {country} च्या सागरी सीमेपासून किती दूर आहात हे मी सांगू शकत नाही.',
     boundary_crossing:
       'तुम्ही {country} सोबतची नकाशावरील सागरी सीमा ओलांडली असू शकते. हे अ‍ॅप त्याची खात्री करू शकत नाही. तुमची जागा तपासा आणि खात्री नसेल तर तटरक्षक दलाला फोन करा.',
     seabed_near:
@@ -227,8 +225,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     not_rechecked: 'हे आत्ता पुन्हा तपासता आले नाही.',
     act_follow_issuer: '{issuer} च्या सूचनांचे पालन करा.',
     act_check_bulletin: 'IMD चे सागरी बुलेटिन पाहा. आसऱ्याला जाण्यास तयार राहा.',
-    act_turn_away: 'त्यापासून दूर वळा आणि तुमचे ठिकाण निश्चित करा.',
-    act_confirm_position: 'तुमचे ठिकाण निश्चित होईपर्यंत त्यापासून बरेच दूर राहा.',
+    act_turn_away: 'दूर वळा आणि तुमचे ठिकाण निश्चित करा.',
+    act_confirm_position: 'बरेच दूर राहा आणि तुमचे ठिकाण तपासा.',
     act_confirm_rules: 'इथे काय करता येते ते मत्स्य किंवा वन विभागाला विचारा.',
     act_keep_lookout: 'तिथे नीट लक्ष ठेवा.',
     act_replan_route: 'दुसरा मार्ग निवडा.',
@@ -261,16 +259,15 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'আমাদের আনুমানিক মানচিত্র অনুযায়ী আপনি {name}-এর ভিতরে থাকতে পারেন। সেখানে মাছ ধরায় নিষেধ থাকতে পারে। আপনার বন্দরে জিজ্ঞাসা করুন।',
     area_approximate: 'এই এলাকার আমাদের রূপরেখা আনুমানিক, এর আইনি সীমানা নয়।',
     zone_near: '{name} প্রায় {d} km দূরে।',
-    zone_approaching: 'আপনি {name}-এর দিকে যাচ্ছেন: প্রায় {d} km, {m} মিনিট।',
-    zone_uncertain:
-      'আপনার GPS মাত্র {a} m পর্যন্ত সঠিক, আর {name} {d} km দূরে। আপনি হয়তো সেখানে পৌঁছে গেছেন বা পার হয়ে গেছেন।',
+    zone_approaching: '{name} সামনে, প্রায় {d} km দূরে।',
+    eta: 'এই গতিতে প্রায় {m} মিনিট।',
+    zone_uncertain: 'GPS সিগন্যাল দুর্বল। আপনি {name} থেকে কত দূরে আছেন, আমি বলতে পারছি না।',
     line_near: '{country}-এর সঙ্গে মানচিত্রের সমুদ্রসীমা প্রায় {d} km দূরে।',
-    line_approaching:
-      'আপনি {country}-এর সঙ্গে মানচিত্রের সমুদ্রসীমার দিকে এগোচ্ছেন মনে হচ্ছে: প্রায় {d} km, এই গতিতে মোটামুটি {m} মিনিট।',
+    line_approaching: '{country}-এর সঙ্গে মানচিত্রের সমুদ্রসীমা সামনে, প্রায় {d} km দূরে।',
     line_leaving:
       '{country}-এর সঙ্গে মানচিত্রের সমুদ্রসীমা প্রায় {d} km দূরে, আর আপনি তা থেকে দূরে যাচ্ছেন মনে হচ্ছে।',
     line_uncertain:
-      'আপনার GPS মাত্র {a} m পর্যন্ত সঠিক, আর {country}-এর সঙ্গে মানচিত্রের সমুদ্রসীমা {d} km দূরে। আপনি তার কোন দিকে আছেন, নিশ্চিত বলা যায় না।',
+      'GPS সিগন্যাল দুর্বল। {country}-এর সমুদ্রসীমা থেকে আপনি কত দূরে আছেন, আমি বলতে পারছি না।',
     boundary_crossing:
       'আপনি হয়তো {country}-এর সঙ্গে মানচিত্রের সমুদ্রসীমা পার হয়েছেন। এই অ্যাপ তা নিশ্চিত করতে পারে না। নিজের অবস্থান দেখুন, নিশ্চিত না হলে উপকূলরক্ষীকে ফোন করুন।',
     seabed_near: '{country}-এর সঙ্গে সমুদ্রতলের সীমা প্রায় {d} km দূরে। এটি উপরের জল ভাগ করে না।',
@@ -292,8 +289,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     not_rechecked: 'এটি এখন আবার যাচাই করা যায়নি।',
     act_follow_issuer: '{issuer}-এর নির্দেশ মেনে চলুন।',
     act_check_bulletin: 'IMD-এর সমুদ্র বুলেটিন দেখুন। আশ্রয়ে যাওয়ার জন্য তৈরি থাকুন।',
-    act_turn_away: 'সেখান থেকে ঘুরে যান এবং নিজের অবস্থান নিশ্চিত করুন।',
-    act_confirm_position: 'অবস্থান নিশ্চিত না হওয়া পর্যন্ত অনেকটা দূরে থাকুন।',
+    act_turn_away: 'ঘুরে যান এবং নিজের অবস্থান নিশ্চিত করুন।',
+    act_confirm_position: 'অনেকটা দূরে থাকুন এবং নিজের অবস্থান যাচাই করুন।',
     act_confirm_rules: 'এখানে কী করা যায় তা মৎস্য বা বন দপ্তরকে জিজ্ঞাসা করুন।',
     act_keep_lookout: 'সেখানে ভালো করে নজর রাখুন।',
     act_replan_route: 'অন্য পথ বেছে নিন।',
@@ -326,16 +323,16 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'எங்கள் தோராயமான வரைபடப்படி நீங்கள் {name} உள்ளே இருக்கலாம். அங்கே மீன்பிடிக்கத் தடை இருக்கலாம். உங்கள் துறைமுகத்தில் கேளுங்கள்.',
     area_approximate: 'இந்தப் பகுதிக்கான எங்கள் வரைவு தோராயமானது, அதன் சட்டப்பூர்வ எல்லை அல்ல.',
     zone_near: '{name} சுமார் {d} km தொலைவில் உள்ளது.',
-    zone_approaching: 'நீங்கள் {name} நோக்கிச் செல்கிறீர்கள்: சுமார் {d} km, {m} நிமிடம்.',
+    zone_approaching: '{name} முன்னால் உள்ளது, சுமார் {d} km தொலைவில்.',
+    eta: 'இந்த வேகத்தில் சுமார் {m} நிமிடம்.',
     zone_uncertain:
-      'உங்கள் GPS {a} m வரை மட்டுமே துல்லியம், {name} {d} km தொலைவில் உள்ளது. நீங்கள் ஏற்கனவே அங்கு இருக்கலாம் அல்லது கடந்திருக்கலாம்.',
+      'GPS சிக்னல் பலவீனமாக உள்ளது. நீங்கள் {name} இலிருந்து எவ்வளவு தூரத்தில் இருக்கிறீர்கள் என்று என்னால் சொல்ல முடியாது.',
     line_near: '{country} உடனான வரைபடக் கடல் எல்லை சுமார் {d} km தூரத்தில் உள்ளது.',
-    line_approaching:
-      'நீங்கள் {country} உடனான வரைபடக் கடல் எல்லையை நோக்கிப் போவதாகத் தெரிகிறது: சுமார் {d} km, இந்த வேகத்தில் ஏறக்குறைய {m} நிமிடம்.',
+    line_approaching: '{country} உடனான வரைபடக் கடல் எல்லை முன்னால் உள்ளது, சுமார் {d} km தொலைவில்.',
     line_leaving:
       '{country} உடனான வரைபடக் கடல் எல்லை சுமார் {d} km தூரத்தில் உள்ளது, நீங்கள் அதிலிருந்து விலகிப் போவதாகத் தெரிகிறது.',
     line_uncertain:
-      'உங்கள் GPS {a} m வரை மட்டுமே சரியானது, {country} உடனான வரைபடக் கடல் எல்லை {d} km தூரத்தில் உள்ளது. அதன் எந்தப் பக்கம் இருக்கிறீர்கள் என்று உறுதியாகச் சொல்ல முடியாது.',
+      'GPS சிக்னல் பலவீனமாக உள்ளது. {country} உடனான கடல் எல்லையிலிருந்து நீங்கள் எவ்வளவு தூரத்தில் இருக்கிறீர்கள் என்று என்னால் சொல்ல முடியாது.',
     boundary_crossing:
       '{country} உடனான வரைபடக் கடல் எல்லையை நீங்கள் தாண்டியிருக்கலாம். இந்தச் செயலியால் அதை உறுதி செய்ய முடியாது. உங்கள் இடத்தைச் சரிபாருங்கள், சந்தேகம் என்றால் கடலோரக் காவல்படையை அழையுங்கள்.',
     seabed_near:
@@ -359,8 +356,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     not_rechecked: 'இதை இப்போது மீண்டும் சரிபார்க்க முடியவில்லை.',
     act_follow_issuer: '{issuer} வழிமுறைகளைப் பின்பற்றுங்கள்.',
     act_check_bulletin: 'IMD கடல் அறிவிப்பைப் பாருங்கள். பாதுகாப்பான இடம் செல்லத் தயாராக இருங்கள்.',
-    act_turn_away: 'அதிலிருந்து விலகித் திரும்புங்கள், உங்கள் இடத்தை உறுதி செய்யுங்கள்.',
-    act_confirm_position: 'உங்கள் இடம் உறுதியாகும் வரை நன்றாக விலகி இருங்கள்.',
+    act_turn_away: 'விலகித் திரும்புங்கள், உங்கள் இடத்தை உறுதி செய்யுங்கள்.',
+    act_confirm_position: 'நன்றாக விலகி இருங்கள், உங்கள் இடத்தைச் சரிபாருங்கள்.',
     act_confirm_rules: 'இங்கு என்ன அனுமதி என்று மீன்வளம் அல்லது வனத்துறையிடம் கேளுங்கள்.',
     act_keep_lookout: 'அங்கு நன்றாகக் கவனித்துச் செல்லுங்கள்.',
     act_replan_route: 'வேறு வழியைத் தேர்ந்தெடுங்கள்.',
@@ -395,16 +392,15 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'మా అంచనా మ్యాప్ ప్రకారం మీరు {name} లోపల ఉండవచ్చు. అక్కడ చేపలు పట్టడంపై నిషేధం ఉండవచ్చు. మీ ఓడరేవులో అడగండి.',
     area_approximate: 'ఈ ప్రాంతం గురించి మా రూపురేఖ అంచనా మాత్రమే, దాని చట్టబద్ధమైన హద్దు కాదు.',
     zone_near: '{name} సుమారు {d} km దూరంలో ఉంది.',
-    zone_approaching: 'మీరు {name} వైపు వెళ్తున్నారు: సుమారు {d} km, {m} నిమిషాలు.',
-    zone_uncertain:
-      'మీ GPS {a} m వరకే ఖచ్చితం, {name} {d} km దూరంలో ఉంది. మీరు ఇప్పటికే అక్కడ ఉండవచ్చు లేదా దాటి ఉండవచ్చు.',
+    zone_approaching: '{name} ముందు ఉంది, సుమారు {d} km దూరంలో.',
+    eta: 'ఈ వేగంతో సుమారు {m} నిమిషాలు.',
+    zone_uncertain: 'GPS సిగ్నల్ బలహీనంగా ఉంది. మీరు {name} నుండి ఎంత దూరంలో ఉన్నారో నేను చెప్పలేను.',
     line_near: '{country}తో మ్యాప్‌లోని సముద్ర సరిహద్దు సుమారు {d} km దూరంలో ఉంది.',
-    line_approaching:
-      'మీరు {country}తో మ్యాప్‌లోని సముద్ర సరిహద్దు వైపు వెళ్తున్నట్లు ఉంది: సుమారు {d} km, ఈ వేగంతో దాదాపు {m} నిమిషాలు.',
+    line_approaching: '{country}తో ఉన్న మ్యాప్‌లోని సముద్ర సరిహద్దు ముందు ఉంది, సుమారు {d} km దూరంలో.',
     line_leaving:
       '{country}తో మ్యాప్‌లోని సముద్ర సరిహద్దు సుమారు {d} km దూరంలో ఉంది, మీరు దాని నుండి దూరంగా వెళ్తున్నట్లు ఉంది.',
     line_uncertain:
-      'మీ GPS {a} m వరకు మాత్రమే కచ్చితం, {country}తో మ్యాప్‌లోని సముద్ర సరిహద్దు {d} km దూరంలో ఉంది. మీరు దానికి ఏ వైపు ఉన్నారో ఖచ్చితంగా చెప్పలేము.',
+      'GPS సిగ్నల్ బలహీనంగా ఉంది. {country}తో ఉన్న సముద్ర సరిహద్దు నుండి మీరు ఎంత దూరంలో ఉన్నారో నేను చెప్పలేను.',
     boundary_crossing:
       'మీరు {country}తో మ్యాప్‌లోని సముద్ర సరిహద్దును దాటి ఉండవచ్చు. ఈ యాప్ దాన్ని నిర్ధారించలేదు. మీ స్థానం చూసుకోండి, సందేహం ఉంటే కోస్ట్ గార్డ్‌కు ఫోన్ చేయండి.',
     seabed_near: '{country}తో సముద్ర గర్భ సరిహద్దు సుమారు {d} km దూరంలో ఉంది. అది పైనున్న నీటిని విభజించదు.',
@@ -425,8 +421,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     not_rechecked: 'దీన్ని ఇప్పుడు మళ్లీ తనిఖీ చేయలేకపోయాం.',
     act_follow_issuer: '{issuer} సూచనలను పాటించండి.',
     act_check_bulletin: 'IMD సముద్ర బులెటిన్ చూడండి. సురక్షిత చోటుకు వెళ్లడానికి సిద్ధంగా ఉండండి.',
-    act_turn_away: 'దాని నుండి దూరంగా తిరగండి, మీ స్థానాన్ని నిర్ధారించుకోండి.',
-    act_confirm_position: 'మీ స్థానం ఖచ్చితమయ్యే వరకు బాగా దూరంగా ఉండండి.',
+    act_turn_away: 'దూరంగా తిరగండి, మీ స్థానాన్ని నిర్ధారించుకోండి.',
+    act_confirm_position: 'బాగా దూరంగా ఉండండి, మీ స్థానాన్ని సరిచూసుకోండి.',
     act_confirm_rules: 'ఇక్కడ ఏమి అనుమతో మత్స్య లేదా అటవీ శాఖను అడగండి.',
     act_keep_lookout: 'అక్కడ బాగా గమనిస్తూ ఉండండి.',
     act_replan_route: 'వేరే మార్గం ఎంచుకోండి.',
@@ -458,16 +454,15 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'ഞങ്ങളുടെ ഏകദേശ മാപ്പ് പ്രകാരം നിങ്ങൾ {name} ഉള്ളിലായിരിക്കാം. അവിടെ മീൻപിടിത്തത്തിന് നിയന്ത്രണം ഉണ്ടാകാം. നിങ്ങളുടെ തുറമുഖത്ത് ചോദിക്കുക.',
     area_approximate: 'ഈ പ്രദേശത്തിന്റെ ഞങ്ങളുടെ രൂപരേഖ ഏകദേശമാണ്, അതിന്റെ നിയമപരമായ അതിരല്ല.',
     zone_near: '{name} ഏകദേശം {d} km അകലെയാണ്.',
-    zone_approaching: 'നിങ്ങൾ {name} ഭാഗത്തേക്ക് നീങ്ങുന്നു: ഏകദേശം {d} km, {m} മിനിറ്റ്.',
-    zone_uncertain:
-      'നിങ്ങളുടെ GPS {a} m വരെ മാത്രമേ കൃത്യമുള്ളൂ, {name} {d} km അകലെയാണ്. നിങ്ങൾ ഇതിനകം അവിടെ എത്തിയിരിക്കാം, അല്ലെങ്കിൽ കടന്നിരിക്കാം.',
+    zone_approaching: '{name} മുന്നിലുണ്ട്, ഏകദേശം {d} km അകലെ.',
+    eta: 'ഈ വേഗത്തിൽ ഏകദേശം {m} മിനിറ്റ്.',
+    zone_uncertain: 'GPS സിഗ്നൽ ദുർബലമാണ്. നിങ്ങൾ {name}-ൽ നിന്ന് എത്ര അകലെയാണെന്ന് എനിക്ക് പറയാനാവില്ല.',
     line_near: '{country}-യുമായുള്ള മാപ്പിലെ കടൽ അതിർത്തി ഏകദേശം {d} km അകലെയാണ്.',
-    line_approaching:
-      'നിങ്ങൾ {country}-യുമായുള്ള മാപ്പിലെ കടൽ അതിർത്തിയിലേക്ക് നീങ്ങുന്നതായി തോന്നുന്നു: ഏകദേശം {d} km, ഈ വേഗത്തിൽ ഏതാണ്ട് {m} മിനിറ്റ്.',
+    line_approaching: '{country}-യുമായുള്ള ഭൂപടത്തിലെ കടൽ അതിർത്തി മുന്നിലുണ്ട്, ഏകദേശം {d} km അകലെ.',
     line_leaving:
       '{country}-യുമായുള്ള മാപ്പിലെ കടൽ അതിർത്തി ഏകദേശം {d} km അകലെയാണ്, നിങ്ങൾ അതിൽ നിന്ന് അകന്നുപോകുന്നതായി തോന്നുന്നു.',
     line_uncertain:
-      'നിങ്ങളുടെ GPS {a} m വരെ മാത്രമേ കൃത്യമുള്ളൂ, {country}-യുമായുള്ള മാപ്പിലെ കടൽ അതിർത്തി {d} km അകലെയാണ്. നിങ്ങൾ അതിന്റെ ഏത് വശത്താണെന്ന് ഉറപ്പിക്കാനാവില്ല.',
+      'GPS സിഗ്നൽ ദുർബലമാണ്. {country}-യുമായുള്ള കടൽ അതിർത്തിയിൽ നിന്ന് നിങ്ങൾ എത്ര അകലെയാണെന്ന് എനിക്ക് പറയാനാവില്ല.',
     boundary_crossing:
       '{country}-യുമായുള്ള മാപ്പിലെ കടൽ അതിർത്തി നിങ്ങൾ കടന്നിരിക്കാം. ഈ ആപ്പിന് അത് ഉറപ്പിക്കാനാവില്ല. നിങ്ങളുടെ സ്ഥാനം പരിശോധിക്കുക, സംശയമുണ്ടെങ്കിൽ കോസ്റ്റ് ഗാർഡിനെ വിളിക്കുക.',
     seabed_near:
@@ -490,8 +485,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     not_rechecked: 'ഇത് ഇപ്പോൾ വീണ്ടും പരിശോധിക്കാനായില്ല.',
     act_follow_issuer: '{issuer} നൽകുന്ന നിർദ്ദേശങ്ങൾ പാലിക്കുക.',
     act_check_bulletin: 'IMD കടൽ ബുള്ളറ്റിൻ നോക്കുക. സുരക്ഷിത സ്ഥലത്തേക്ക് പോകാൻ തയ്യാറാകുക.',
-    act_turn_away: 'അതിൽ നിന്ന് അകന്ന് തിരിയുക, നിങ്ങളുടെ സ്ഥാനം ഉറപ്പാക്കുക.',
-    act_confirm_position: 'സ്ഥാനം ഉറപ്പാകുന്നതുവരെ നന്നായി അകന്നു നിൽക്കുക.',
+    act_turn_away: 'അകന്ന് തിരിയുക, നിങ്ങളുടെ സ്ഥാനം ഉറപ്പാക്കുക.',
+    act_confirm_position: 'നന്നായി അകന്നു നിൽക്കുക, നിങ്ങളുടെ സ്ഥാനം പരിശോധിക്കുക.',
     act_confirm_rules: 'ഇവിടെ എന്ത് അനുവദനീയമാണെന്ന് ഫിഷറീസ് അല്ലെങ്കിൽ വനം വകുപ്പിനോട് ചോദിക്കുക.',
     act_keep_lookout: 'അവിടെ നന്നായി ശ്രദ്ധിക്കുക.',
     act_replan_route: 'മറ്റൊരു വഴി തിരഞ്ഞെടുക്കുക.',
@@ -526,16 +521,15 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'ನಮ್ಮ ಅಂದಾಜು ನಕ್ಷೆಯ ಪ್ರಕಾರ ನೀವು {name} ಒಳಗೆ ಇರಬಹುದು. ಅಲ್ಲಿ ಮೀನುಗಾರಿಕೆಗೆ ನಿರ್ಬಂಧ ಇರಬಹುದು. ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.',
     area_approximate: 'ಈ ಪ್ರದೇಶದ ನಮ್ಮ ರೂಪರೇಖೆ ಅಂದಾಜು ಮಾತ್ರ, ಅದರ ಕಾನೂನುಬದ್ಧ ಗಡಿ ಅಲ್ಲ.',
     zone_near: '{name} ಸುಮಾರು {d} km ದೂರದಲ್ಲಿದೆ.',
-    zone_approaching: 'ನೀವು {name} ಕಡೆಗೆ ಹೋಗುತ್ತಿದ್ದೀರಿ: ಸುಮಾರು {d} km, {m} ನಿಮಿಷ.',
-    zone_uncertain:
-      'ನಿಮ್ಮ GPS {a} m ವರೆಗೆ ಮಾತ್ರ ನಿಖರ, {name} {d} km ದೂರದಲ್ಲಿದೆ. ನೀವು ಈಗಾಗಲೇ ಅಲ್ಲಿರಬಹುದು ಅಥವಾ ದಾಟಿರಬಹುದು.',
+    zone_approaching: '{name} ಮುಂದೆ ಇದೆ, ಸುಮಾರು {d} km ದೂರದಲ್ಲಿ.',
+    eta: 'ಈ ವೇಗದಲ್ಲಿ ಸುಮಾರು {m} ನಿಮಿಷ.',
+    zone_uncertain: 'GPS ಸಿಗ್ನಲ್ ದುರ್ಬಲವಾಗಿದೆ. ನೀವು {name} ನಿಂದ ಎಷ್ಟು ದೂರದಲ್ಲಿದ್ದೀರಿ ಎಂದು ನನಗೆ ಹೇಳಲಾಗುತ್ತಿಲ್ಲ.',
     line_near: '{country} ಜೊತೆಗಿನ ನಕ್ಷೆಯ ಸಮುದ್ರ ಗಡಿ ಸುಮಾರು {d} km ದೂರದಲ್ಲಿದೆ.',
-    line_approaching:
-      'ನೀವು {country} ಜೊತೆಗಿನ ನಕ್ಷೆಯ ಸಮುದ್ರ ಗಡಿಯ ಕಡೆಗೆ ಹೋಗುತ್ತಿರುವಂತೆ ಕಾಣುತ್ತದೆ: ಸುಮಾರು {d} km, ಈ ವೇಗದಲ್ಲಿ ಅಂದಾಜು {m} ನಿಮಿಷ.',
+    line_approaching: '{country} ಜೊತೆಗಿನ ನಕ್ಷೆಯ ಸಮುದ್ರ ಗಡಿ ಮುಂದೆ ಇದೆ, ಸುಮಾರು {d} km ದೂರದಲ್ಲಿ.',
     line_leaving:
       '{country} ಜೊತೆಗಿನ ನಕ್ಷೆಯ ಸಮುದ್ರ ಗಡಿ ಸುಮಾರು {d} km ದೂರದಲ್ಲಿದೆ, ನೀವು ಅದರಿಂದ ದೂರ ಹೋಗುತ್ತಿರುವಂತೆ ಕಾಣುತ್ತದೆ.',
     line_uncertain:
-      'ನಿಮ್ಮ GPS {a} m ವರೆಗೆ ಮಾತ್ರ ನಿಖರ, {country} ಜೊತೆಗಿನ ನಕ್ಷೆಯ ಸಮುದ್ರ ಗಡಿ {d} km ದೂರದಲ್ಲಿದೆ. ನೀವು ಅದರ ಯಾವ ಕಡೆ ಇದ್ದೀರಿ ಎಂದು ಖಚಿತವಾಗಿ ಹೇಳಲಾಗದು.',
+      'GPS ಸಿಗ್ನಲ್ ದುರ್ಬಲವಾಗಿದೆ. {country} ಜೊತೆಗಿನ ಸಮುದ್ರ ಗಡಿಯಿಂದ ನೀವು ಎಷ್ಟು ದೂರದಲ್ಲಿದ್ದೀರಿ ಎಂದು ನನಗೆ ಹೇಳಲಾಗುತ್ತಿಲ್ಲ.',
     boundary_crossing:
       'ನೀವು {country} ಜೊತೆಗಿನ ನಕ್ಷೆಯ ಸಮುದ್ರ ಗಡಿ ದಾಟಿರಬಹುದು. ಈ ಆ್ಯಪ್ ಅದನ್ನು ಖಚಿತಪಡಿಸಲಾರದು. ನಿಮ್ಮ ಸ್ಥಳ ಪರಿಶೀಲಿಸಿ, ಅನುಮಾನವಿದ್ದರೆ ಕೋಸ್ಟ್ ಗಾರ್ಡ್‌ಗೆ ಕರೆ ಮಾಡಿ.',
     seabed_near: '{country} ಜೊತೆಗಿನ ಸಮುದ್ರ ತಳದ ಗಡಿ ಸುಮಾರು {d} km ದೂರದಲ್ಲಿದೆ. ಅದು ಮೇಲಿನ ನೀರನ್ನು ವಿಭಜಿಸುವುದಿಲ್ಲ.',
@@ -556,8 +550,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     not_rechecked: 'ಇದನ್ನು ಈಗ ಮತ್ತೆ ಪರಿಶೀಲಿಸಲು ಆಗಲಿಲ್ಲ.',
     act_follow_issuer: '{issuer} ಸೂಚನೆಗಳನ್ನು ಪಾಲಿಸಿ.',
     act_check_bulletin: 'IMD ಸಮುದ್ರ ಬುಲೆಟಿನ್ ನೋಡಿ. ಸುರಕ್ಷಿತ ಜಾಗಕ್ಕೆ ಹೋಗಲು ಸಿದ್ಧರಾಗಿರಿ.',
-    act_turn_away: 'ಅದರಿಂದ ದೂರ ತಿರುಗಿ, ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.',
-    act_confirm_position: 'ನಿಮ್ಮ ಸ್ಥಳ ಖಚಿತವಾಗುವವರೆಗೆ ಸಾಕಷ್ಟು ದೂರವಿರಿ.',
+    act_turn_away: 'ದೂರ ತಿರುಗಿ, ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.',
+    act_confirm_position: 'ಸಾಕಷ್ಟು ದೂರವಿರಿ, ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಪರಿಶೀಲಿಸಿ.',
     act_confirm_rules: 'ಇಲ್ಲಿ ಏನು ಅನುಮತಿ ಇದೆ ಎಂದು ಮೀನುಗಾರಿಕೆ ಅಥವಾ ಅರಣ್ಯ ಇಲಾಖೆಯನ್ನು ಕೇಳಿ.',
     act_keep_lookout: 'ಅಲ್ಲಿ ಚೆನ್ನಾಗಿ ಗಮನವಿಡಿ.',
     act_replan_route: 'ಬೇರೆ ದಾರಿ ಆರಿಸಿ.',
@@ -590,16 +584,15 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'અમારા અંદાજિત નકશા મુજબ તમે {name} ની અંદર હોઈ શકો. ત્યાં માછીમારી પર પ્રતિબંધ હોઈ શકે. તમારા બંદરે પૂછો.',
     area_approximate: 'આ વિસ્તારની અમારી રૂપરેખા અંદાજિત છે, તેની કાયદેસર હદ નથી.',
     zone_near: '{name} આશરે {d} km દૂર છે.',
-    zone_approaching: 'તમે {name} તરફ જઈ રહ્યા છો: આશરે {d} km, {m} મિનિટ.',
-    zone_uncertain:
-      'તમારું GPS ફક્ત {a} m સુધી ચોક્કસ છે અને {name} {d} km દૂર છે. તમે કદાચ ત્યાં પહોંચી ગયા હો અથવા પાર કરી ગયા હો.',
+    zone_approaching: '{name} આગળ છે, આશરે {d} km દૂર.',
+    eta: 'આ ઝડપે આશરે {m} મિનિટ.',
+    zone_uncertain: 'GPS સિગ્નલ નબળું છે. તમે {name} થી કેટલા દૂર છો તે હું કહી શકતો નથી.',
     line_near: '{country} સાથેની નકશાની દરિયાઈ સીમા લગભગ {d} km દૂર છે.',
-    line_approaching:
-      'તમે {country} સાથેની નકશાની દરિયાઈ સીમા તરફ જતા હો એવું લાગે છે: લગભગ {d} km, આ ઝડપે આશરે {m} મિનિટ.',
+    line_approaching: '{country} સાથેની નકશા પરની દરિયાઈ સીમા આગળ છે, આશરે {d} km દૂર.',
     line_leaving:
       '{country} સાથેની નકશાની દરિયાઈ સીમા લગભગ {d} km દૂર છે, અને તમે તેનાથી દૂર જતા હો એવું લાગે છે.',
     line_uncertain:
-      'તમારું GPS ફક્ત {a} m સુધી ચોક્કસ છે અને {country} સાથેની નકશાની દરિયાઈ સીમા {d} km દૂર છે. તમે તેની કઈ બાજુ છો તે ચોક્કસ કહી શકાતું નથી.',
+      'GPS સિગ્નલ નબળું છે. {country} સાથેની દરિયાઈ સીમાથી તમે કેટલા દૂર છો તે હું કહી શકતો નથી.',
     boundary_crossing:
       'તમે {country} સાથેની નકશાની દરિયાઈ સીમા ઓળંગી હોઈ શકે છે. આ ઍપ તેની ખાતરી કરી શકતી નથી. તમારી જગ્યા તપાસો અને ખાતરી ન હોય તો કોસ્ટ ગાર્ડને ફોન કરો.',
     seabed_near: '{country} સાથેની દરિયાના તળની સીમા લગભગ {d} km દૂર છે. તે ઉપરના પાણીને વહેંચતી નથી.',
@@ -620,8 +613,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     not_rechecked: 'આ હમણાં ફરી તપાસી શકાયું નથી.',
     act_follow_issuer: '{issuer} ની સૂચનાઓનું પાલન કરો.',
     act_check_bulletin: 'IMD નું દરિયાઈ બુલેટિન જુઓ. આશ્રયે જવા તૈયાર રહો.',
-    act_turn_away: 'તેનાથી દૂર વળો અને તમારું સ્થાન ચોક્કસ કરો.',
-    act_confirm_position: 'તમારું સ્થાન ચોક્કસ ન થાય ત્યાં સુધી ઘણા દૂર રહો.',
+    act_turn_away: 'દૂર વળો અને તમારું સ્થાન ચોક્કસ કરો.',
+    act_confirm_position: 'ઘણા દૂર રહો અને તમારું સ્થાન તપાસો.',
     act_confirm_rules: 'અહીં શું માન્ય છે તે મત્સ્ય કે વન વિભાગને પૂછો.',
     act_keep_lookout: 'ત્યાં સારી રીતે નજર રાખો.',
     act_replan_route: 'બીજો રસ્તો પસંદ કરો.',
@@ -654,16 +647,14 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'ଆମ ଆନୁମାନିକ ମାନଚିତ୍ର ଅନୁସାରେ ଆପଣ {name} ଭିତରେ ଥାଇପାରନ୍ତି। ସେଠାରେ ମାଛ ଧରିବାରେ କଟକଣା ଥାଇପାରେ। ଆପଣଙ୍କ ବନ୍ଦରରେ ପଚାରନ୍ତୁ।',
     area_approximate: 'ଏହି ଅଞ୍ଚଳର ଆମ ରୂପରେଖା ଆନୁମାନିକ, ଏହାର ଆଇନଗତ ସୀମା ନୁହେଁ।',
     zone_near: '{name} ପ୍ରାୟ {d} km ଦୂରରେ ଅଛି।',
-    zone_approaching: 'ଆପଣ {name} ଆଡ଼କୁ ଯାଉଛନ୍ତି: ପ୍ରାୟ {d} km, {m} ମିନିଟ୍।',
-    zone_uncertain:
-      'ଆପଣଙ୍କ GPS କେବଳ {a} m ପର୍ଯ୍ୟନ୍ତ ସଠିକ୍, ଏବଂ {name} {d} km ଦୂରରେ ଅଛି। ଆପଣ ହୁଏତ ସେଠାରେ ପହଞ୍ଚିସାରିଛନ୍ତି କିମ୍ବା ପାର ହୋଇସାରିଛନ୍ତି।',
+    zone_approaching: '{name} ଆଗରେ ଅଛି, ପ୍ରାୟ {d} km ଦୂରରେ।',
+    eta: 'ଏହି ବେଗରେ ପ୍ରାୟ {m} ମିନିଟ୍।',
+    zone_uncertain: 'GPS ସିଗନାଲ ଦୁର୍ବଳ। ଆପଣ {name}ଠାରୁ କେତେ ଦୂରରେ ଅଛନ୍ତି, ମୁଁ କହିପାରିବି ନାହିଁ।',
     line_near: '{country} ସହ ମାନଚିତ୍ରର ସମୁଦ୍ର ସୀମା ପ୍ରାୟ {d} km ଦୂରରେ ଅଛି।',
-    line_approaching:
-      'ଆପଣ {country} ସହ ମାନଚିତ୍ରର ସମୁଦ୍ର ସୀମା ଆଡ଼କୁ ଯାଉଥିବା ପରି ଲାଗୁଛି: ପ୍ରାୟ {d} km, ଏହି ବେଗରେ ପାଖାପାଖି {m} ମିନିଟ୍।',
+    line_approaching: '{country} ସହ ମାନଚିତ୍ରର ସମୁଦ୍ର ସୀମା ଆଗରେ ଅଛି, ପ୍ରାୟ {d} km ଦୂରରେ।',
     line_leaving:
       '{country} ସହ ମାନଚିତ୍ରର ସମୁଦ୍ର ସୀମା ପ୍ରାୟ {d} km ଦୂରରେ ଅଛି, ଏବଂ ଆପଣ ସେଠାରୁ ଦୂରକୁ ଯାଉଥିବା ପରି ଲାଗୁଛି।',
-    line_uncertain:
-      'ଆପଣଙ୍କ GPS କେବଳ {a} m ପର୍ଯ୍ୟନ୍ତ ସଠିକ୍, ଏବଂ {country} ସହ ମାନଚିତ୍ରର ସମୁଦ୍ର ସୀମା {d} km ଦୂରରେ ଅଛି। ଆପଣ ତାହାର କେଉଁ ପଟେ ଅଛନ୍ତି, ନିଶ୍ଚିତ କହିହେବ ନାହିଁ।',
+    line_uncertain: 'GPS ସିଗନାଲ ଦୁର୍ବଳ। {country} ସହ ସମୁଦ୍ର ସୀମାଠାରୁ ଆପଣ କେତେ ଦୂରରେ ଅଛନ୍ତି, ମୁଁ କହିପାରିବି ନାହିଁ।',
     boundary_crossing:
       'ଆପଣ ହୁଏତ {country} ସହ ମାନଚିତ୍ରର ସମୁଦ୍ର ସୀମା ପାର ହୋଇଯାଇଛନ୍ତି। ଏହି ଆପ୍ ତାହା ନିଶ୍ଚିତ କରିପାରିବ ନାହିଁ। ନିଜ ସ୍ଥାନ ଦେଖନ୍ତୁ, ସନ୍ଦେହ ଥିଲେ କୋଷ୍ଟ ଗାର୍ଡକୁ ଫୋନ୍ କରନ୍ତୁ।',
     seabed_near: '{country} ସହ ସମୁଦ୍ର ତଳର ସୀମା ପ୍ରାୟ {d} km ଦୂରରେ ଅଛି। ଏହା ଉପର ପାଣିକୁ ଭାଗ କରେ ନାହିଁ।',
@@ -685,8 +676,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     not_rechecked: 'ଏହାକୁ ଏବେ ପୁଣି ଯାଞ୍ଚ କରିହେଲା ନାହିଁ।',
     act_follow_issuer: '{issuer}ଙ୍କ ନିର୍ଦ୍ଦେଶ ମାନନ୍ତୁ।',
     act_check_bulletin: 'IMD ସମୁଦ୍ର ବୁଲେଟିନ୍ ଦେଖନ୍ତୁ। ଆଶ୍ରୟକୁ ଯିବାକୁ ପ୍ରସ୍ତୁତ ରୁହନ୍ତୁ।',
-    act_turn_away: 'ସେଠାରୁ ଦୂରକୁ ବୁଲନ୍ତୁ ଓ ନିଜ ସ୍ଥାନ ନିଶ୍ଚିତ କରନ୍ତୁ।',
-    act_confirm_position: 'ନିଜ ସ୍ଥାନ ନିଶ୍ଚିତ ନହେବା ପର୍ଯ୍ୟନ୍ତ ବହୁତ ଦୂରରେ ରୁହନ୍ତୁ।',
+    act_turn_away: 'ଦୂରକୁ ବୁଲନ୍ତୁ ଓ ନିଜ ସ୍ଥାନ ନିଶ୍ଚିତ କରନ୍ତୁ।',
+    act_confirm_position: 'ବହୁତ ଦୂରରେ ରୁହନ୍ତୁ ଓ ନିଜ ସ୍ଥାନ ଯାଞ୍ଚ କରନ୍ତୁ।',
     act_confirm_rules: 'ଏଠାରେ କଣ ଅନୁମତି ଅଛି, ମତ୍ସ୍ୟ କିମ୍ବା ବନ ବିଭାଗକୁ ପଚାରନ୍ତୁ।',
     act_keep_lookout: 'ସେଠାରେ ଭଲ ଭାବେ ନଜର ରଖନ୍ତୁ।',
     act_replan_route: 'ଅନ୍ୟ ବାଟ ବାଛନ୍ତୁ।',
@@ -776,6 +767,11 @@ export function describeSafetyAlert(alert: AlertWording, locale: string): string
             : {}),
         });
   const notes: string[] = [];
+  // Minutes only from movement the watch measured (it sets `m` only then).
+  const { m } = alert.params;
+  if (alert.code === 'zone_approaching' && typeof m === 'number' && Number.isFinite(m) && m > 0) {
+    notes.push(safetySentence(locale, 'eta', { m }));
+  }
   if (alert.params.destination) notes.push(safetySentence(locale, 'at_destination'));
   if (alert.params.conflict) notes.push(safetySentence(locale, 'conflict'));
   if (alert.params.approximate) {

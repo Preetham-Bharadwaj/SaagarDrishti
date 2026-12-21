@@ -1,4 +1,5 @@
 import {
+  aboutKm,
   isLimitKind,
   SEVERITY_RANK,
   type AlertSeverity,
@@ -438,7 +439,7 @@ function zoneHazard(zone: ZoneMeasurement, state: ZoneState): Hazard {
     params: {
       name: zone.name,
       zoneKind: zone.kind,
-      d: zone.distanceKm < 10 ? roundTo(zone.distanceKm, 1) : Math.round(zone.distanceKm),
+      d: aboutKm(zone.distanceKm),
       a: Math.round(state.accuracyKm * 1000),
       ...(state.etaMinutes === null ? {} : { m: Math.max(1, Math.round(state.etaMinutes)) }),
       ...(zone.neighbour ? { neighbour: zone.neighbour } : {}),

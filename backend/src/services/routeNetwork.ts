@@ -85,6 +85,8 @@ interface Mask {
   outside: Cell[];
   /** Cells a boundary with a neighbour runs through. */
   border: Cell[];
+  /** Cells within the asked clearance of an area closed to boats. */
+  nearClosed: Array<{ row: number; col: number; zones: string[] }>;
   zones: Map<string, RouteZone>;
 }
 
@@ -95,10 +97,47 @@ export function clearRouteMasks(): void {
   masks.clear();
 }
 
-async function loadMask(grid: Grid, days: TripDays | undefined): Promise<Mask> {
+/** Grid points within `metres` of an area a verified source closes to boats. */
+async function cellsNearClosed(
+  grid: Grid,
+  metres: number,
+  days: TripDays | undefined,
+): Promise<Mask['nearClosed']> {
+  if (metres <= 0) return [];
+  const tables = await boundaryTables();
+  const { rows } = await referenceQuery<{ r: number; c: number; zones: string[] }>(
+    `WITH g AS (
+       SELECT r, c, ${POINT('$1::double precision + c * $3::double precision', '$2::double precision + r * $4::double precision')} AS pt
+         FROM generate_series(0, $5::int - 1) AS r, generate_series(0, $6::int - 1) AS c
+     )
+     SELECT g.r, g.c, array_agg(z.id::text) AS zones
+       FROM g
+       JOIN ${tables.zones} z
+         ON z.no_route AND NOT z.out_of_date
+        AND z.kind = ANY($8::text[])
+        AND ${tables.inForce('z', ...DAYS('$9', '$10'))}
+        AND ST_DWithin(z.geom, g.pt::geography, $7::double precision)
+      GROUP BY g.r, g.c`,
+    [
+      grid.minLon,
+      grid.minLat,
+      grid.lonStep,
+      grid.latStep,
+      grid.rows,
+      grid.cols,
+      metres,
+      AREA_KINDS,
+      days?.first ?? null,
+      days?.last ?? null,
+    ],
+  );
+  return rows.map(({ r, c, zones }) => ({ row: Number(r), col: Number(c), zones }));
+}
+
+async function loadMask(grid: Grid, days: TripDays | undefined, clearanceM: number): Promise<Mask> {
   const tables = await boundaryTables();
   const span = [days?.first ?? null, days?.last ?? null];
-  const [{ rows: cells }, { rows: zones }, { rows: borders }] = await Promise.all([
+  const [{ rows: cells }, { rows: zones }, { rows: borders }, nearClosed] = await Promise.all([
     referenceQuery<{
       r: number;
       from: number;
@@ -176,6 +215,7 @@ async function loadMask(grid: Grid, days: TripDays | undefined): Promise<Mask> {
     referenceQuery<{ neighbour: string }>(
       `SELECT DISTINCT l.neighbour FROM ${tables.lines} l WHERE l.neighbour IS NOT NULL`,
     ),
+    cellsNearClosed(grid, clearanceM, days),
   ]);
   const neighbours = borders.map(({ neighbour }) => neighbour);
   // Beside a neighbour whose line is loaded, the line decides and not the edge
@@ -189,6 +229,7 @@ async function loadMask(grid: Grid, days: TripDays | undefined): Promise<Mask> {
     inZone: [],
     outside: [],
     border: [],
+    nearClosed,
     zones: new Map(zones.map((zone) => [zone.id, zone])),
   };
   for (const { r, from, to, land, zones: ids, outside, border } of cells) {
@@ -203,18 +244,19 @@ async function loadMask(grid: Grid, days: TripDays | undefined): Promise<Mask> {
   return mask;
 }
 
-function maskFor(grid: Grid, days: TripDays | undefined): Promise<Mask> {
-  if (sandbox()) return loadMask(grid, days);
+function maskFor(grid: Grid, days: TripDays | undefined, clearanceM = 0): Promise<Mask> {
+  if (sandbox()) return loadMask(grid, days, clearanceM);
   const key = [
     ...[grid.minLon, grid.minLat, grid.lonStep, grid.latStep, grid.rows, grid.cols].map((value) =>
       value.toFixed(5),
     ),
     days?.first,
     days?.last,
+    clearanceM,
   ].join(':');
   const held = masks.get(key);
   if (held && Date.now() - held.at < MASK_TTL_MS) return held.value;
-  const value = loadMask(grid, days);
+  const value = loadMask(grid, days, clearanceM);
   masks.delete(key);
   masks.set(key, { at: Date.now(), value });
   value.catch(() => masks.delete(key));
@@ -359,6 +401,15 @@ export interface TracedPath {
   /** Stretch at each end that was not checked against the coastline, in km. */
   startUncheckedKm: number;
   endUncheckedKm: number;
+  /** Set when a clearance was asked for: how close it came to a closed area. */
+  closest?: AreaDistance | null;
+}
+
+/** How near a line comes to an area closed to boats, measured on the globe. */
+export interface AreaDistance {
+  id: string;
+  name: string;
+  metres: number;
 }
 
 export type TraceResult =
@@ -374,6 +425,13 @@ export interface TraceInput {
   weight?: (at: GeoPoint) => number;
   /** Which days' rules count. */
   days?: TripDays;
+  /**
+   * Metres to keep from an area a verified source closes to boats. Only the
+   * geofencing demonstration sets it: no official margin is known to us, so
+   * real routes keep none beyond the area itself. An approximate or derived
+   * outline is never closed (`no_route`), so this never applies to one.
+   */
+  clearanceM?: number;
 }
 
 const lengthKm = (points: readonly GeoPoint[]): number =>
@@ -404,12 +462,72 @@ async function linksTo(grid: Grid, end: GeoPoint): Promise<Array<Link & { landKm
  */
 export async function tracePath(input: TraceInput): Promise<TraceResult> {
   const inside = await search(input, true);
-  return inside.ok || inside.code !== 'ex_no_path' ? inside : search(input, false);
+  const result = inside.ok || inside.code !== 'ex_no_path' ? inside : await search(input, false);
+  if (result.ok && (input.clearanceM ?? 0) > 0) {
+    result.path.closest = await closestClosedArea(result.path.points, input.days);
+  }
+  return result;
+}
+
+/**
+ * Each segment of a line that comes within `metres` of an area a verified
+ * source closes to boats, with the distance. Geodesic, in metres: a segment is
+ * taken as the shortest way between its ends, which over a few kilometres is
+ * the straight line drawn to within a metre.
+ */
+async function nearClosedAreas(
+  path: readonly GeoPoint[],
+  metres: number,
+  days: TripDays | undefined,
+): Promise<Array<AreaDistance & { segment: number }>> {
+  if (path.length < 2 || metres <= 0) return [];
+  const tables = await boundaryTables();
+  const ends = path.slice(1).map((to, index) => [path[index] as GeoPoint, to] as const);
+  const { rows } = await referenceQuery<AreaDistance & { segment: number }>(
+    `WITH seg AS (
+       SELECT i, ST_MakeLine(${POINT('x1', 'y1')}, ${POINT('x2', 'y2')})::geography AS line
+         FROM unnest($1::double precision[], $2::double precision[], $3::double precision[], $4::double precision[])
+              WITH ORDINALITY AS t(x1, y1, x2, y2, i)
+     )
+     SELECT seg.i::int - 1 AS segment, z.id::text AS id, z.name,
+            ST_Distance(z.geom, seg.line) AS metres
+       FROM seg
+       JOIN ${tables.zones} z
+         ON z.no_route AND NOT z.out_of_date
+        AND z.kind = ANY($6::text[])
+        AND ${tables.inForce('z', ...DAYS('$7', '$8'))}
+        AND ST_DWithin(z.geom, seg.line, $5::double precision)
+      ORDER BY metres`,
+    [
+      ends.map(([a]) => a.longitude),
+      ends.map(([a]) => a.latitude),
+      ends.map(([, b]) => b.longitude),
+      ends.map(([, b]) => b.latitude),
+      metres,
+      AREA_KINDS,
+      days?.first ?? null,
+      days?.last ?? null,
+    ],
+  );
+  return rows.map((row) => ({ ...row, metres: Number(row.metres) }));
+}
+
+/** The nearest an area closed to boats comes to a line, within 50 km; null when none does. */
+export async function closestClosedArea(
+  path: readonly GeoPoint[],
+  days?: TripDays,
+): Promise<AreaDistance | null> {
+  const [nearest] = await nearClosedAreas(path, 50_000, days);
+  return nearest ? { id: nearest.id, name: nearest.name, metres: nearest.metres } : null;
 }
 
 async function search(input: TraceInput, keepInside: boolean): Promise<TraceResult> {
   const { origin, destination, insideZones, days } = input;
   const exempt = new Set(insideZones);
+  const clearanceM = Math.max(0, input.clearanceM ?? 0);
+  // A boat already in an area has to be able to leave it, margin or not.
+  const tooClose = async (path: readonly GeoPoint[]) =>
+    (await nearClosedAreas(path, clearanceM, days)).filter(({ id }) => !exempt.has(id));
   const blockedBy = (zones: readonly RouteZone[]): RouteZone | undefined =>
     zones.find((zone) => zone.prohibited && !exempt.has(zone.id));
   const finish = (
@@ -441,14 +559,23 @@ async function search(input: TraceInput, keepInside: boolean): Promise<TraceResu
       const [land = Infinity] = await landUnder([[origin, destination]]);
       const below = await under(line, days);
       const crosses = keepInside && below.borders.length > 0;
-      if (land <= LAND_TOLERANCE_KM && !blockedBy(below.zones) && !crosses) {
+      if (
+        land <= LAND_TOLERANCE_KM &&
+        !blockedBy(below.zones) &&
+        !crosses &&
+        (await tooClose(line)).length === 0
+      ) {
         return finish(line, below);
       }
     }
 
     const grid = makeGrid(origin, destination);
-    const mask = await maskFor(grid, days);
+    const mask = await maskFor(grid, days, clearanceM);
     grid.blocked = mask.land.map((line) => [...line]);
+    for (const { row, col, zones } of mask.nearClosed) {
+      const line = grid.blocked[row];
+      if (line && zones.some((id) => !exempt.has(id))) line[col] = true;
+    }
     if (keepInside) {
       for (const { row, col } of mask.border) {
         const line = grid.blocked[row];
@@ -538,6 +665,17 @@ async function search(input: TraceInput, keepInside: boolean): Promise<TraceResu
         if (keepInside && below.borders.length > 0) {
           failure = { ok: false, code: 'ex_no_path' };
           bad = segments;
+          continue;
+        }
+        // Checked on the finished line, after straightening, so that no
+        // shortcut between grid points can cut inside the margin.
+        const close = await tooClose(path);
+        if (close.length > 0) {
+          failure = { ok: false, code: 'ex_no_path', name: close[0]?.name };
+          bad = close.flatMap(({ segment }) => {
+            const leg = segments[segment];
+            return leg ? [leg] : [];
+          });
           continue;
         }
         return finish(path, below, {
