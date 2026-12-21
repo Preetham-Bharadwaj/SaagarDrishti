@@ -5,17 +5,31 @@ import { resolve } from 'node:path';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
+import { mayReadEnvFiles, testTargetWanted } from '../db/databaseTarget';
+
 /**
  * Loads environment variables, most specific file first: `backend/.env`, then
  * a repository-root `.env` kept for older checkouts. dotenv never overwrites a
  * variable that is already set, so the real process environment (Render, CI)
  * always wins over the files.
+ *
+ * The files hold the real database, so they are read only by the application
+ * and its maintenance scripts, and never by a test, a benchmark or the
+ * demonstration: a missing setting there must stop the process, not be filled
+ * in with the hosted database (`db/databaseTarget.ts` says why and which).
  */
 function loadEnvFiles(): void {
   // Works from both `src/config` (tsx) and `dist/config` (compiled): both sit
   // one directory below the package root.
   const packageRoot = resolve(__dirname, '../..');
   const repoRoot = resolve(packageRoot, '..');
+
+  if (testTargetWanted(process.env)) {
+    // A test process names its database once, in TEST_DATABASE_URL.
+    process.env.DATABASE_URL ??= process.env.TEST_DATABASE_URL;
+    return;
+  }
+  if (!mayReadEnvFiles(process.env, process.argv[1], packageRoot)) return;
 
   for (const file of [resolve(packageRoot, '.env'), resolve(repoRoot, '.env')]) {
     if (existsSync(file)) {

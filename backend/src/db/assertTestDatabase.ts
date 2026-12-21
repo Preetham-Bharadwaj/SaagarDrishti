@@ -3,23 +3,24 @@
  * test database, and says what it found. Run it before a migration, seed,
  * import or test run that must never reach a real database:
  *
+ *   TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/saagar_phase8c1_test \
  *   EXPECT_DATABASE=saagar_phase8c1_test npm run db:assert-test
  *
- * The URL is resolved exactly as the other database scripts resolve it
- * (`config/env.ts`: the process environment first, then backend/.env, which
- * never overrides it), so what is checked is what they would use. Then the
- * live connection is asked, not only the URL: the database's own name, the
+ * Setting either makes this a test process: like every migration, seed or
+ * import run with them, it reads only its own environment, never backend/.env,
+ * so what is checked is what they would use. Then the live connection is asked, not only the URL: the database's own name, the
  * address and port the server answers on, its version and PostGIS.
  *
- * Refused: a host that is not this computer, anything that names Supabase, a
- * name without "test" in it, a name other than EXPECT_DATABASE, and a
- * TEST_DATABASE_URL that points somewhere else. Credentials are never printed.
+ * Refused: a host that is not this computer or a port other than
+ * EXPECT_DATABASE_PORT (5432), anything that names Supabase, a name without
+ * "test" in it, a name other than EXPECT_DATABASE, and a TEST_DATABASE_URL that
+ * points somewhere else. Credentials are never printed. backend/.env is never
+ * read here (see databaseTarget.ts).
  */
 import { Client } from 'pg';
 
+import { testTargetProblems } from './databaseTarget';
 import { env } from '../config/env';
-
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 export interface DatabaseIdentity {
   database: string;
@@ -30,29 +31,21 @@ export interface DatabaseIdentity {
   postgis: string | null;
 }
 
-/** Everything wrong with the URL alone, before anything is connected to. */
+/**
+ * Everything wrong with the URL alone, before anything is connected to: the
+ * same rules as every test process (`databaseTarget.ts`).
+ */
 export function urlProblems(
   url: string,
   expected: string | undefined,
   testUrl: string | undefined,
 ): string[] {
-  const problems: string[] = [];
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return ['DATABASE_URL cannot be read as a URL'];
-  }
-  const name = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
-  if (!LOCAL_HOSTS.has(parsed.hostname)) problems.push('the host is not this computer');
-  if (/supabase/i.test(url)) problems.push('the URL names Supabase');
-  if (!/test/i.test(name)) problems.push('the database name does not contain "test"');
-  if (!expected) problems.push('EXPECT_DATABASE is not set');
-  else if (name !== expected) problems.push('the database is not the one expected');
-  if (testUrl !== undefined && testUrl !== url) {
-    problems.push('TEST_DATABASE_URL and DATABASE_URL point at different places');
-  }
-  return problems;
+  return testTargetProblems({
+    DATABASE_URL: url,
+    TEST_DATABASE_URL: testUrl ?? url,
+    EXPECT_DATABASE: expected,
+    EXPECT_DATABASE_PORT: process.env.EXPECT_DATABASE_PORT,
+  });
 }
 
 /** Everything wrong with what the server says about itself. */
@@ -105,8 +98,11 @@ async function identify(url: string): Promise<DatabaseIdentity> {
 async function main(): Promise<void> {
   const url = env.database.url;
   const expected = process.env.EXPECT_DATABASE;
-  const before = urlProblems(url, expected, process.env.TEST_DATABASE_URL);
-  if (env.database.ssl) before.push('DATABASE_SSL is on: set DATABASE_SSL=false for this process');
+  const before = testTargetProblems({
+    ...process.env,
+    DATABASE_URL: url,
+    DATABASE_SSL: String(env.database.ssl),
+  });
   if (before.length > 0) throw new Error(`Refused: ${before.join('; ')}.`);
   const identity = await identify(url);
   console.log(
