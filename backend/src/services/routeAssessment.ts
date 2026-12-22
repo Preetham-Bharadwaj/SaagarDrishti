@@ -195,6 +195,8 @@ export interface Findings {
   maxWaveHeightM: number | null;
   /** On the way back, "do not go to sea" is a reason to hurry, not to stay out. */
   returning: boolean;
+  /** A commercial port nobody named: whether a fishing boat may enter is not known. */
+  commercialPort?: boolean;
 }
 
 export type Verdict = Pick<
@@ -234,6 +236,7 @@ export function judgeRoute(findings: Findings): Verdict {
     if (findings.returning) care.push({ code: 'ca_boundary', params: { neighbour } });
     else unsure.push({ code: 'in_boundary', params: { neighbour } });
   }
+  if (findings.commercialPort) unsure.push({ code: 'in_commercial' });
   if (!findings.positionUsable) unsure.push({ code: 'in_position' });
   if (coverage < ROUTE_RULES.minCoverage) unsure.push({ code: 'in_forecast' });
   if (!findings.warningsRead) unsure.push({ code: 'warnings_unverified' });
@@ -428,14 +431,4 @@ export function pathTouchesRing(path: readonly Position[], ring: readonly Positi
   return false;
 }
 
-const STAY_ASHORE = new RegExp(
-  [
-    String.raw`\b(not|never|refrain from|avoid)\b[^.;]{0,60}\b(ventur\w*|(go(ing)?|put(ting)?) (out )?(in)?to (the )?(deep )?seas?)\b`,
-    String.raw`\bfishing( activit(y|ies)| operations?)?\b[^.;]{0,30}\b(suspended|banned|prohibited)\b`,
-    String.raw`\b(total |complete )?suspension of fishing\b`,
-  ].join('|'),
-  'i',
-);
-
-/** Whether an issuer's own words tell fishermen to stay ashore. */
-export const tellsToStayAshore = (text: string): boolean => STAY_ASHORE.test(text);
+export { tellsToStayAshore } from '@saagardrishti/shared';

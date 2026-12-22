@@ -1,4 +1,6 @@
 import {
+  bearsOnTrip,
+  effectOf,
   COMMUNITY_HAZARD_CATEGORIES,
   RISK_ORDER,
   SAFETY_RULES,
@@ -71,6 +73,8 @@ function officialHazards(alerts: readonly MarineAlert[], now: Date): Hazard[] {
   // stands for all of them, so the alert keeps its identity between checks.
   const groups = new Map<string, MarineAlert[]>();
   for (const alert of alerts) {
+    // The Safety tab lists the others below the watch, with the reason.
+    if (!bearsOnTrip(alert)) continue;
     if (warningValidity({ from: alert.effectiveFrom, to: alert.expiresAt }, now) === 'expired') {
       continue;
     }
@@ -87,7 +91,12 @@ function officialHazards(alerts: readonly MarineAlert[], now: Date): Hazard[] {
 
     const facts: Array<[string, string]> = [['Issued by', alert.issuedBy]];
     if (areas.length > 0) facts.push(['Areas named by the issuer', areas.slice(0, 12).join(', ')]);
+    if (alert.event) facts.push(['Event', alert.event]);
     if (alert.description) facts.push(['Issuer text', alert.description.slice(0, 1500)]);
+    if (alert.instruction) facts.push(['Instruction', alert.instruction.slice(0, 600)]);
+    if (effectOf(alert) === 'withholds') {
+      facts.push(['Relevance', 'It could not be confirmed whether this affects the sea here.']);
+    }
     if (validity === 'unknown') facts.push(['Validity', 'The issuer gave no end time.']);
     if (validity === 'upcoming') facts.push(['Validity', 'Not in force yet.']);
 

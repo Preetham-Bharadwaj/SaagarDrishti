@@ -1,9 +1,11 @@
-import type {
-  AlertKind,
-  AlertSeverity,
-  GeoPoint,
-  MarineAlert,
-  Position,
+import {
+  mentionsIn,
+  readWarning,
+  type AlertKind,
+  type AlertSeverity,
+  type GeoPoint,
+  type MarineAlert,
+  type Position,
 } from '@saagardrishti/shared';
 import { XMLParser } from 'fast-xml-parser';
 
@@ -287,6 +289,8 @@ export interface CapDocument {
   /** Earlier messages this one refers to. */
   references: Array<{ sender: string; identifier: string }>;
   problems: Array<'bad_polygon' | 'bad_expiry'>;
+  /** Where the outline is kept, when the document only links to it. */
+  outlineUrl: string | null;
 }
 
 /** Reads one CAP 1.2 document, with everything the store needs to judge it. */
@@ -344,7 +348,16 @@ export function readCapDocument(
 
   const headline = textOf(info.headline) ?? textOf(info.event) ?? fallback.headline;
   const description = textOf(info.description);
-  const classifierInput = `${headline} ${description ?? ''} ${textOf(info.event) ?? ''}`;
+  const event = textOf(info.event);
+  const instruction = textOf(info.instruction);
+  const classifierInput = `${headline} ${description ?? ''} ${event ?? ''}`;
+  // The English block may leave out what the one in the local language says.
+  const mentions = mentionsIn(
+    infos
+      .flatMap((entry) => [entry.headline, entry.description, entry.instruction].map(textOf))
+      .filter(Boolean)
+      .join('. '),
+  );
   const first = shapes[0] ?? null;
 
   return {
@@ -366,7 +379,17 @@ export function readCapDocument(
       centroid: first ? centroidOf(shapes.flat()) : null,
       sourceId: 'ndma-sachet',
       sourceUrl: fallback.link,
+      event,
+      instruction,
+      certainty: textOf(info.certainty),
+      mentions,
     },
+    outlineUrl:
+      infos
+        .flatMap((entry) => nodes(entry.parameter))
+        .filter((entry) => /^polygon url$/i.test(textOf(entry.valueName) ?? ''))
+        .map((entry) => textOf(entry.value))
+        .find((value) => value !== null) ?? null,
     actual: (textOf(alert.status) ?? 'Actual').toLowerCase() === 'actual',
     cancels: textOf(alert.msgType)?.toLowerCase() === 'cancel',
     references: (textOf(alert.references) ?? '').split(/\s+/).flatMap((reference) => {
@@ -418,11 +441,56 @@ async function fetchCapDetail(item: RssItem, link: string, id: string): Promise<
       headline: item.title ?? 'Official warning',
       link,
     });
-    return document ? { document } : { problem: 'details_malformed' };
+    return document
+      ? { document: { ...document, alert: await withOutline(document) } }
+      : { problem: 'details_malformed' };
   } catch (error) {
     logger.debug({ err: error, url: link }, 'Could not parse CAP document');
     return { problem: 'details_malformed' };
   }
+}
+
+/**
+ * The outline of a land hazard, from the file the document links to. A
+ * forest-fire warning for "Gujarat" is drawn as a few patches of forest, and
+ * only the outline says where. Not fetched for weather or the sea: those are
+ * drawn over districts on land, and a boat outside the drawing is still warned.
+ * Without it the warning stands for the whole area it names, as before.
+ */
+async function withOutline({ alert, outlineUrl }: CapDocument): Promise<MarineAlert> {
+  if (!outlineUrl || alert.polygon) return alert;
+  const { relevance } = readWarning({ ...alert, effectiveFrom: null, expiresAt: null });
+  if (relevance === 'marine' || relevance === 'coastal') return alert;
+  try {
+    // Only ever from the feed's own server.
+    if (new URL(outlineUrl).host !== new URL(env.sources.sachetFeedUrl).host) return alert;
+  } catch {
+    return alert;
+  }
+  const outcome = await fetchJson<Position[][] | null>({
+    sourceId: 'ndma-sachet',
+    url: outlineUrl,
+    cacheKey: `sachet:outline:${outlineUrl}`,
+    ttlSeconds: 86_400,
+    as: 'text',
+    parse: (raw) => {
+      const root = nodes((parser.parse(String(raw)) as Node).alert)[0];
+      const shapes = asArray(root?.polygon as string | string[] | undefined).map(parseCapPolygon);
+      // One part unreadable: none of it may be used to rule a place out.
+      return shapes.length > 0 && shapes.every((shape) => shape !== null)
+        ? (shapes as Position[][])
+        : null;
+    },
+  });
+  const shapes = outcome.ok ? outcome.value : null;
+  const first = shapes?.[0];
+  if (!shapes || !first) return alert;
+  return {
+    ...alert,
+    polygon: first,
+    ...(shapes.length > 1 ? { polygons: shapes } : {}),
+    centroid: centroidOf(shapes.flat()),
+  };
 }
 
 /** Runs `work` over every item, a few at a time, keeping the order. */

@@ -59,7 +59,10 @@ export const gisRiskAgent: Agent = {
         day: istDay(windowFor(context.plan).fromIso),
       }),
       boundary: aboutBoundary ? hasInternationalBoundary() : null,
-      alerts: findAlertsNear(context.location, 250, { limit: 10 }),
+      alerts: findAlertsNear(context.location, 250, {
+        limit: 10,
+        trip: { fromIso: windowFor(context.plan).fromIso, toIso: windowFor(context.plan).toIso },
+      }),
       feed: alertFeedStatus(),
     };
     // Each is awaited, and its failure said, below.

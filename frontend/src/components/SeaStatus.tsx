@@ -1,5 +1,6 @@
 'use client';
 
+import { bearsOnTrip, decidesTrip } from '@saagardrishti/shared';
 import type {
   MarineAlert,
   MonitoringState,
@@ -44,11 +45,15 @@ export function seaState(input: {
 }): SeaState {
   const { risk, feed, official, nearbyAlerts, watchAlerts, checking } = input;
   const severeHere =
-    nearbyAlerts.some((alert) => isSevere(alert.severity)) ||
+    nearbyAlerts.some((alert) => decidesTrip(alert) && isSevere(alert.severity)) ||
     (watchAlerts ?? []).some((alert) => isSevere(alert.severity));
   if (severeHere || risk?.level === 'high' || risk?.level === 'severe') return 'danger';
   if (checking) return 'checking';
-  if (risk?.level === 'moderate' || nearbyAlerts.length > 0 || (watchAlerts?.length ?? 0) > 0) {
+  if (
+    risk?.level === 'moderate' ||
+    nearbyAlerts.some(bearsOnTrip) ||
+    (watchAlerts?.length ?? 0) > 0
+  ) {
     return 'care';
   }
   if (!risk) return feed === 'unavailable' ? 'unread' : 'ask';

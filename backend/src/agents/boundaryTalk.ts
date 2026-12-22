@@ -194,7 +194,7 @@ export function boundaryTalk(
   if (line) {
     answer.push(...lineLines(context, reading, line, say));
   } else if (reading.gap && (country === null || reading.gap.neighbour === country)) {
-    answer.push(gapLine(locale, reading, say));
+    answer.push(gapLine(locale, reading, say, placeOf(context, reading)));
   } else if (country === 'PK') {
     answer.push(
       safetySentence(locale, 'boundary_unresolved', { country: countryName('PK', locale) }),
@@ -204,14 +204,28 @@ export function boundaryTalk(
   }
   if (country === null) answer.push(...limits);
   const inside = areas.find((check) => check.inside);
-  if (inside) answer.push(areaLine(inside));
+  // Not what was asked: that it may be there is enough. Its name is in Details.
+  if (inside) answer.push(isDerived(inside.zone) ? say('areaMaybeShort') : areaLine(inside));
   return { answer, notes: [] };
 }
 
-const gapLine = (locale: string, { gap }: BoundaryReading, say: Say): string =>
+/** The place named or picked, when the reading is for that and not for a boat. */
+const placeOf = (context: AgentContext, reading: BoundaryReading): string | null =>
+  reading.basis === 'place'
+    ? ((context.assumedPlace ?? context.client?.harbourName)?.split(',')[0]?.trim() ?? null)
+    : null;
+
+const gapLine = (
+  locale: string,
+  { gap }: BoundaryReading,
+  say: Say,
+  place: string | null = null,
+): string =>
   gap?.reason === 'unresolved'
     ? safetySentence(locale, 'boundary_unresolved', { country: countryName(gap.neighbour, locale) })
-    : say('borderGap');
+    : gap && place
+      ? say('borderGapPlace', { country: countryName(gap.neighbour, locale), place })
+      : say('borderGap');
 
 function lineLines(
   context: AgentContext,
@@ -222,15 +236,19 @@ function lineLines(
   const { locale } = context;
   const country = countryName(line.neighbour ?? '', locale);
   const d = line.distanceKm < 10 ? line.distanceKm.toFixed(1) : line.distanceKm.toFixed(0);
-  const place = (context.assumedPlace ?? context.client?.harbourName)?.split(',')[0]?.trim();
+  const place = placeOf(context, reading);
   if (reading.possibleCrossing) return [safetySentence(locale, 'boundary_crossing', { country })];
 
   const lines: string[] = [];
   if (reading.uncertain) {
     const a = Math.round(context.client?.accuracyM ?? 0);
     lines.push(safetySentence(locale, 'line_uncertain', { a, country, d }));
-  } else if (reading.basis === 'place' && place) {
-    lines.push(say('borderPlace', { country, d, place }), say('borderNotYou'));
+  } else if (place) {
+    return [
+      say('borderPlace', { country, d, place }),
+      ...(line.conflict ? [safetySentence(locale, 'conflict')] : []),
+      say('borderPlaceApprox'),
+    ];
   } else {
     lines.push(safetySentence(locale, 'line_near', { country, d }));
   }

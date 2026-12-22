@@ -5,7 +5,14 @@ import type {
   RiskLevel,
   ZoneCheck,
 } from '@saagardrishti/shared';
-import { RISK_ORDER, WAVE_THRESHOLDS_M, WIND_THRESHOLDS_KMH } from '@saagardrishti/shared';
+import {
+  decidesTrip,
+  effectOf,
+  isSevereAlert,
+  RISK_ORDER,
+  WAVE_THRESHOLDS_M,
+  WIND_THRESHOLDS_KMH,
+} from '@saagardrishti/shared';
 
 /**
  * Hazard scoring.
@@ -195,8 +202,9 @@ export function assessRisk(input: RiskInput): RiskAssessment {
 
   // --- Official alerts nearby ----------------------------------------------
   const alerts = input.nearbyAlerts ?? input.alerts ?? [];
-  const worstAlert = alerts
-    .filter((alert) => alert.severity === 'extreme' || alert.severity === 'severe')
+  const severe = alerts.filter(isSevereAlert);
+  const worstAlert = severe
+    .filter(decidesTrip)
     .sort((a, b) => (a.severity === 'extreme' ? -1 : b.severity === 'extreme' ? 1 : 0))[0];
 
   if (worstAlert) {
@@ -207,6 +215,22 @@ export function assessRisk(input: RiskInput): RiskAssessment {
       observed: worstAlert.headline.slice(0, 160),
       threshold: 'CAP severity of severe or extreme',
       sourceId: worstAlert.sourceId,
+    });
+  }
+
+  // Heat or cold for the people aboard, or a warning nobody could make sense of:
+  // a reason for care, not a ban. A land warning says nothing about the sea.
+  const other = severe.find(
+    (alert) => effectOf(alert) === 'withholds' || alert.reading?.relevance === 'personal',
+  );
+  if (!worstAlert && other) {
+    factors.push({
+      id: 'official_alert_other',
+      label: 'Official warning, effect on the sea not known',
+      level: 'moderate',
+      observed: other.headline.slice(0, 160),
+      threshold: 'a severe warning about people, or one whose relevance is not known',
+      sourceId: other.sourceId,
     });
   }
 

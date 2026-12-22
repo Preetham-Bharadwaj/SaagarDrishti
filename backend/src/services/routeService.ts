@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  bearsOnTrip,
+  strongerReading,
   coverageGap,
   pfzUsable,
   DEFAULT_VESSEL_SPEED_KMH,
@@ -233,11 +235,19 @@ async function zoneTarget(request: RouteRequest): Promise<Target> {
 
 async function harboursFor(request: RouteRequest): Promise<Target[]> {
   const { origin, homeHarbourId } = request;
-  const nearby = await findFeaturesNearby({
+  const listed = await findFeaturesNearby({
     origin,
     radiusKm: ROUTE_RULES.harbourRadiusKm,
-    limit: ROUTE_RULES.harbourShortlist,
+    limit: 50,
   });
+  const fishing = listed.filter(({ properties }) => properties.kind !== 'major_port');
+  // A commercial port that is closer than all of them is shown, with what is not
+  // known about it, and never suggested: see `in_commercial`.
+  const [closest] = listed;
+  const nearby = [
+    ...(closest && closest !== fishing[0] ? [closest] : []),
+    ...fishing.slice(0, ROUTE_RULES.harbourShortlist),
+  ].slice(0, ROUTE_RULES.harbourShortlist);
   for (const id of new Set([homeHarbourId, request.alsoHarbourId])) {
     if (!id || nearby.some((feature) => feature.properties.id === id)) continue;
     const extra = await harbourById(id);
@@ -248,7 +258,13 @@ async function harboursFor(request: RouteRequest): Promise<Target[]> {
       `No harbour in our list is within ${ROUTE_RULES.harbourRadiusKm} km of that position.`,
     );
   }
-  return nearby.map((feature) => harbourTarget(feature, homeHarbourId));
+  const known = new Set([homeHarbourId, request.alsoHarbourId]);
+  return nearby.map((feature) => ({
+    ...harbourTarget(feature, homeHarbourId),
+    ...(feature.properties.kind === 'major_port' && !known.has(feature.properties.id)
+      ? { unasked: true as const }
+      : {}),
+  }));
 }
 
 async function resolveTargets(request: RouteRequest): Promise<Target[]> {
@@ -443,10 +459,18 @@ async function hazardsFor(
   const read = await Promise.all(places.map((point) => shared.alertsAt(point)));
   const alerts = new Map<string, MarineAlert>();
   for (const alert of read.flatMap((list) => list ?? [])) {
+    // A land warning is told in the answer and the Safety tab; it is no reason against a path.
+    if (!bearsOnTrip(alert)) continue;
     // A drawn area concerns the path only if the path enters it.
     const rings = alert.polygons ?? (alert.polygon ? [alert.polygon] : []);
-    if (rings.length === 0 || rings.some((ring) => pathTouchesRing(line, ring))) {
-      alerts.set(alert.id, alert);
+    // One about the harbour concerns the path that starts or ends there.
+    if (
+      rings.length === 0 ||
+      alert.reading?.relevance === 'access' ||
+      rings.some((ring) => pathTouchesRing(line, ring))
+    ) {
+      const held = alerts.get(alert.id);
+      alerts.set(alert.id, held ? strongerReading(held, alert) : alert);
     }
   }
   // Nearest approach of each storm to any point of the path.
@@ -719,6 +743,7 @@ async function assess(
       positionUsable: usable,
       maxWaveHeightM: request.maxWaveHeightM ?? null,
       returning,
+      commercialPort: traced.target.unasked === true,
     });
     const limitations: RouteNote[] = [];
     if (harbour && traced.path.startUncheckedKm > 0) {

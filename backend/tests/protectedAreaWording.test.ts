@@ -93,23 +93,23 @@ describe('a protected area in an answer', () => {
   it('is never "inside" for a named place in an approximate circle', () => {
     const said = answer([park()]);
     expect(said).not.toMatch(/inside|this spot/i);
-    expect(said).toContain(talk('en', 'areaMaybeNear', { name: PARK }));
+    expect(said).toContain(talk('en', 'areaMaybeShort'));
     // The boundary is still measured, from the place, and said to be approximate.
     expect(said).toMatch(/about 24 km from Rameswaram/);
-    expect(said).toContain(talk('en', 'borderApprox'));
+    expect(said).toContain(talk('en', 'borderPlaceApprox'));
   });
 
   it('says the same in Kannada and Tamil, and never the old sentence', () => {
     for (const locale of ['kn', 'ta']) {
       const said = answer([park()], { locale });
-      expect(said, locale).toContain(talk(locale, 'areaMaybeNear', { name: PARK }));
+      expect(said, locale).toContain(talk(locale, 'areaMaybeShort'));
       expect(said, locale).not.toContain(talk(locale, 'areaInside', { name: PARK }));
     }
   });
 
   it('is not "inside" a circle even for a measured GPS position', () => {
     const said = answer([park()], { gps: true });
-    expect(said).toContain(talk('en', 'areaMaybeNear', { name: PARK }));
+    expect(said).toContain(talk('en', 'areaMaybeShort'));
     expect(said).not.toMatch(/you are inside|this spot is inside/i);
   });
 

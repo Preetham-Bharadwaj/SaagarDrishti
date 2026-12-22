@@ -1,5 +1,9 @@
 import {
   assessTrip,
+  decidesTrip,
+  effectOf,
+  tellsToStayAshore,
+  wordsOf,
   type AgentFindings,
   type RiskLevel,
   type TripAssessment,
@@ -7,7 +11,6 @@ import {
   type TripZone,
 } from '@saagardrishti/shared';
 
-import { tellsToStayAshore } from './routeAssessment';
 import { windowFor } from '../agents/types';
 import type { QueryPlan } from '../llm/planner';
 
@@ -20,7 +23,7 @@ import type { QueryPlan } from '../llm/planner';
 /** Whether an official warning tells fishermen to stay ashore. */
 export const warnedAshore = (findings: AgentFindings): boolean =>
   [
-    ...(findings.alerts ?? []).map((alert) => `${alert.headline}. ${alert.description ?? ''}`),
+    ...(findings.alerts ?? []).filter(decidesTrip).map(wordsOf),
     ...(findings.bulletins ?? []).map((bulletin) => bulletin.warning ?? ''),
   ].some(tellsToStayAshore);
 
@@ -77,7 +80,10 @@ export function tripFrom(
         findings.risk?.incomplete === false &&
         findings.marine?.summary.maxWaveHeightM != null &&
         findings.weather?.summary.maxWindSpeedKmh != null,
-      feedRead: findings.alertFeed?.status === 'checked',
+      // A warning nobody could make sense of is not a warning checked.
+      feedRead:
+        findings.alertFeed?.status === 'checked' &&
+        !(findings.alerts ?? []).some((alert) => effectOf(alert) === 'withholds'),
       bulletinRead: findings.bulletinsRead === true,
       stayAshore: warnedAshore(findings),
       route: routeFacts(findings, zone, routeWithheld),

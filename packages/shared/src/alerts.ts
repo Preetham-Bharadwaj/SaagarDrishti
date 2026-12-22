@@ -1,4 +1,5 @@
 import type { GeoPoint, Position } from './geo';
+import type { WarningMention, WarningReading } from './warningRelevance';
 
 export type AlertSeverity = 'extreme' | 'severe' | 'moderate' | 'minor' | 'unknown';
 export type AlertKind =
@@ -30,6 +31,15 @@ export interface MarineAlert {
   sourceUrl: string | null;
   /** Distance from the user's position, set only on proximity queries. */
   distanceKm?: number;
+  /** The event as the issuer named it ("Pre Fire Alert"). Null when it could not be read. */
+  event?: string | null;
+  /** The issuer's instruction and certainty, unchanged. */
+  instruction?: string | null;
+  certainty?: string | null;
+  /** What the words speak of, over every language they were issued in. */
+  mentions?: WarningMention[];
+  /** What it has to do with the trip asked about. Absent: read at full weight. */
+  reading?: WarningReading;
 }
 
 /**
