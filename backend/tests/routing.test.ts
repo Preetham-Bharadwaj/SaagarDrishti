@@ -404,6 +404,27 @@ describe('returning to shore', () => {
     }
   });
 
+  it('shows a commercial port that is nearer, and never suggests it', async () => {
+    const [near] = HARBOURS;
+    if (!near) throw new Error('no harbour');
+    near.properties.kind = 'major_port';
+    try {
+      const result = await assess(gps({ mode: 'return' }));
+      const port = result.options.find(({ destination }) => destination.id === uuid(1));
+      expect(port?.status).toBe('insufficient_evidence');
+      expect(port?.reasons.map(({ code }) => code)).toContain('in_commercial');
+      expect(result.options.find(({ id }) => id === result.selectedId)?.destination.id).toBe(
+        uuid(2),
+      );
+      // Theirs by their own choice: the harbour they left from.
+      const home = await assess(gps({ mode: 'return', homeHarbourId: uuid(1) }));
+      const own = home.options.find(({ destination }) => destination.id === uuid(1));
+      expect(own?.reasons.map(({ code }) => code)).not.toContain('in_commercial');
+    } finally {
+      near.properties.kind = 'fishing_harbour';
+    }
+  });
+
   it('still brings a boat home under a stay-ashore warning', async () => {
     world.alerts.mockResolvedValue([
       warning('High waves. Fishermen are advised not to venture into the sea'),

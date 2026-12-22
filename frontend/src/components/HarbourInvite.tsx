@@ -44,6 +44,7 @@ export function HarbourInvite({
           {nearest.length > 0 ? t('inviteOther') : t('chooseHarbour')}
         </button>
       </div>
+      {nearest.length > 0 ? <p className="text-xs text-muted">{t('locStraight')}</p> : null}
     </section>
   );
 }

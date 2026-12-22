@@ -22,6 +22,7 @@ import {
 import { boundaryTables, TODAY } from '../db/boundaryTables';
 import { query } from '../db/pool';
 import { referenceQuery } from '../db/referenceQuery';
+import { isSettlement } from './locationRegistry';
 import type { TrackLeg } from './track';
 import { roundTo } from '../utils/geo';
 
@@ -118,6 +119,8 @@ export async function checkGeofence(
   options: SurveyOptions = {},
 ): Promise<GeofenceReport> {
   const survey = await surveyZones(location, radiusKm, options);
+  // Gangolli lies in the water of our coastline, 1 km "outside" the EEZ's beach edge.
+  const onLand = survey.onLand || isSettlement(location);
   const inTerritorialWaters = survey.zones.some(
     (zone) => zone.kind === 'territorial_waters' && zone.inside,
   );
@@ -153,7 +156,7 @@ export async function checkGeofence(
           official,
           inside: zone.inside,
           boundary_km: zone.distanceKm,
-          on_land: survey.onLand,
+          on_land: onLand,
           ...(zone.line ? { data_class: zone.dataClass } : {}),
         },
         inTerritorialWaters,
@@ -171,7 +174,7 @@ export async function checkGeofence(
     ),
     internationalBoundaryLoaded: survey.internationalBoundaryLoaded,
     boundary: {
-      basis: survey.onLand ? 'land' : 'place',
+      basis: onLand ? 'land' : 'place',
       lines: survey.zones.flatMap((zone) =>
         zone.line
           ? [

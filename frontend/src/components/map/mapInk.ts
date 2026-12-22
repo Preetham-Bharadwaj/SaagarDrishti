@@ -111,6 +111,12 @@ export function harbourSign(chosen: boolean, small: boolean): L.DivIcon {
   );
 }
 
+/** The place a question was about: a pin, so it is neither the boat nor a harbour. */
+export const askedSign = (): L.DivIcon =>
+  sign(
+    '<div class="asked-mark"><svg viewBox="0 0 24 32" width="26" height="34"><path d="M12 1C5.900 1 1 5.900 1 12c0 8 11 19 11 19s11-11 11-19C23 5.900 18.100 1 12 1Z" fill="#b45309" stroke="#ffffff" stroke-width="2"/><circle cx="12" cy="12" r="4" fill="#ffffff"/></svg></div>',
+  );
+
 /** A name or a figure beside a mark. White edge, no box. */
 export function wordSign(text: string, side: 'left' | 'right' | 'below', strong = false) {
   return sign(

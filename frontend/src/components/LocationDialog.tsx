@@ -1,9 +1,10 @@
 'use client';
 
-import type { CoastalFeature } from '@saagardrishti/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CoastalFeature, GeoPoint, PlaceMatch } from '@saagardrishti/shared';
+import { useEffect, useMemo, useRef } from 'react';
 
 import { Dialog } from './CommunityControls';
+import { PlaceSearch } from './PlaceSearch';
 import {
   LOCATION_PROBLEM_TEXT,
   type GeolocationStatus,
@@ -64,7 +65,11 @@ interface LocationDialogProps {
   mode: TripMode | null;
   onModeChange: (mode: TripMode) => void;
   onUseGps: () => void;
+  /** Only to say how far a place is; it is not sent with a search. */
+  position?: GeoPoint | null;
   onChoose: (feature: CoastalFeature) => void;
+  /** A place that is no harbour: asked about, never left from. */
+  onAsk?: (place: PlaceMatch) => void;
   onClear: () => void;
   onClose: () => void;
 }
@@ -86,12 +91,13 @@ export function LocationDialog({
   mode,
   onModeChange,
   onUseGps,
+  position = null,
   onChoose,
+  onAsk = () => undefined,
   onClear,
   onClose,
 }: LocationDialogProps) {
   const t = uiText(locale);
-  const [query, setQuery] = useState('');
   // Closes once the position is there. While it is looked for, or when it was
   // refused, it stays: the reason and the list of harbours are in it.
   const asked = useRef(false);
@@ -100,23 +106,7 @@ export function LocationDialog({
     if (asked.current && before.current === 'locating' && status === 'granted') onClose();
     before.current = status;
   }, [status, onClose]);
-  const matches = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return harbours
-      .filter(isHarbour)
-      .filter(
-        (feature) =>
-          q.length === 0 ||
-          feature.properties.name.toLowerCase().includes(q) ||
-          feature.properties.state.toLowerCase().includes(q),
-      )
-      .sort(
-        (a, b) =>
-          (a.properties.distanceKm ?? Infinity) - (b.properties.distanceKm ?? Infinity) ||
-          a.properties.name.localeCompare(b.properties.name),
-      )
-      .slice(0, 40);
-  }, [harbours, query]);
+  const listed = useMemo(() => harbours.filter(isHarbour), [harbours]);
 
   return (
     <Dialog title={t('locDialogTitle')} onClose={onClose}>
@@ -179,47 +169,19 @@ export function LocationDialog({
           </p>
         ) : null}
 
-        <label className="block">
-          <span className="sr-only">{t('locSearch')}</span>
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('locSearch')}
-            className="min-h-12 w-full rounded-xl border border-line bg-surface px-3 text-base text-ink placeholder:text-muted focus:border-ocean focus:outline-none"
-          />
-        </label>
-        <ul className="max-h-[40dvh] divide-y divide-line overflow-y-auto rounded-xl border border-line">
-          {matches.length === 0 ? (
-            <li className="p-3 text-sm text-muted">{t('locNoMatch', { q: query })}</li>
-          ) : (
-            matches.map((feature) => (
-              <li key={feature.properties.id}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChoose(feature);
-                    onClose();
-                  }}
-                  className="flex min-h-12 w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-surface-2"
-                >
-                  <span>
-                    <span className="block text-base font-medium text-ink">
-                      <span aria-hidden>⚓ </span>
-                      {feature.properties.name}
-                    </span>
-                    <span className="block text-xs text-muted">{feature.properties.state}</span>
-                  </span>
-                  {feature.properties.distanceKm !== undefined ? (
-                    <span className="shrink-0 text-sm text-muted">
-                      {feature.properties.distanceKm.toFixed(0)} km
-                    </span>
-                  ) : null}
-                </button>
-              </li>
-            ))
-          )}
-        </ul>
+        <PlaceSearch
+          locale={locale}
+          harbours={listed}
+          from={position}
+          onChoose={(feature) => {
+            onChoose(feature);
+            onClose();
+          }}
+          onAsk={(place) => {
+            onAsk(place);
+            onClose();
+          }}
+        />
 
         {located ? (
           <button

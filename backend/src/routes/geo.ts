@@ -8,6 +8,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import * as geoService from '../services/geoService';
+import { searchPlaces } from '../services/placeService';
 import { checkGeofence, listDatasets, listZoneGeometries } from '../services/zoneService';
 import { asyncRoute } from '../utils/asyncRoute';
 import { HttpError } from '../utils/httpError';
@@ -107,6 +108,32 @@ geoRouter.get(
         limit,
       });
       res.json(toFeatureCollection(features));
+    } catch (error) {
+      assertMigrated(error);
+    }
+  }),
+);
+
+const PlaceSearchQuery = z
+  .object({
+    q: z.string().trim().min(2).max(80),
+    lat: z.coerce.number().min(-90).max(90).optional(),
+    lon: z.coerce.number().min(-180).max(180).optional(),
+  })
+  .refine((query) => (query.lat === undefined) === (query.lon === undefined), {
+    message: 'Give both lat and lon, or neither',
+  });
+
+/** Villages, harbours, islands and other places by name, for the search box. */
+geoRouter.get(
+  '/places',
+  asyncRoute(async (req, res) => {
+    const { q, lat, lon } = parseOrThrow(PlaceSearchQuery, req.query);
+    try {
+      const harbours = await geoService.listFeatures({ limit: 500 });
+      const near =
+        lat === undefined || lon === undefined ? null : { latitude: lat, longitude: lon };
+      res.json(searchPlaces(q, harbours, near));
     } catch (error) {
       assertMigrated(error);
     }

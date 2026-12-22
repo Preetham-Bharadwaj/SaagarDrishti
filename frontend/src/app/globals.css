@@ -370,6 +370,11 @@ body {
   background: #123e50;
   border: 2.5px solid #ffffff;
 }
+.asked-mark {
+  /* The point of the pin, not its middle, stands on the place. */
+  margin-top: -17px;
+  filter: drop-shadow(0 1px 2px rgb(15 45 60 / 0.45));
+}
 .harbour-dot {
   width: 8px;
   height: 8px;

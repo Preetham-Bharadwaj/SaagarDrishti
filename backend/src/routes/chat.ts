@@ -72,6 +72,11 @@ const ClientContextBody = z.object({
   mode: z.enum(['shore', 'sea']).optional(),
   timezone: z.string().max(64).refine(isTimezone, 'Unknown time zone').optional(),
   selectedPfzId: z.string().max(200).optional(),
+  // A place of our own registry, looked up by its id: no position is taken from here.
+  placeId: z
+    .string()
+    .regex(/^(geonames|wikidata|osm):[A-Za-z0-9/_-]{1,40}$/)
+    .optional(),
   monitorId: uuidString('monitorId').optional(),
   languageChosen: z.boolean().optional(),
   homeHarbourId: uuidString('homeHarbourId').optional(),

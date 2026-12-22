@@ -14,6 +14,7 @@ import { Marker, Popup, useMap } from 'react-leaflet';
 import {
   ALERT_INK,
   alertSign,
+  askedSign,
   harbourSign,
   MAP_INK,
   routeLabelSign,
@@ -56,6 +57,8 @@ export interface MapMarksProps {
   keyHarbourIds: ReadonlySet<string>;
   alerts: MarineAlert[];
   position: GeoPoint | null;
+  /** The place a question was about, when it is not where the user is or leaves from. */
+  asked?: { point: GeoPoint; name: string } | null;
   route: {
     label: string;
     doubtful: boolean;
@@ -106,6 +109,7 @@ export const MapMarks = memo(function MapMarks({
   keyHarbourIds,
   alerts,
   position,
+  asked = null,
   route,
   seaMarks,
   t,
@@ -124,6 +128,11 @@ export const MapMarks = memo(function MapMarks({
       taken.push(boxAround(x, y, size));
     };
     if (position) take(position, 24);
+    // Its name is worth a place of its own before any other word.
+    if (asked) {
+      const { x, y } = at(asked.point);
+      taken.push(boxAround(x, y - 12, 34), wordBox(at(asked.point), asked.name, 'below', 13));
+    }
 
     const zoneItems = zones
       .map((zone) => ({ id: zone.advisory.id, zone, ...xy(at(zone.point)) }))
@@ -142,6 +151,7 @@ export const MapMarks = memo(function MapMarks({
           at({ latitude: coordinates[1], longitude: coordinates[0] }),
         ),
       ...(position ? [at(position)] : []),
+      ...(asked ? [at(asked.point)] : []),
     ];
     const zonePlaces = new Map<string, [number, number]>();
     for (const { lead, members } of zoneGroups) {
@@ -268,6 +278,7 @@ export const MapMarks = memo(function MapMarks({
     keyHarbourIds,
     alerts,
     position,
+    asked,
     route,
     seaMarks,
   ]);
@@ -288,6 +299,27 @@ export const MapMarks = memo(function MapMarks({
           />
         ) : null,
       )}
+
+      {asked && inView(asked.point) ? (
+        <>
+          <Marker
+            // Leaflet keeps the title a marker was made with.
+            key={t('mapAsked', { name: asked.name })}
+            position={[asked.point.latitude, asked.point.longitude]}
+            icon={askedSign()}
+            title={t('mapAsked', { name: asked.name })}
+            zIndexOffset={400}
+          >
+            <Popup>{t('mapAsked', { name: asked.name })}</Popup>
+          </Marker>
+          <Marker
+            position={[asked.point.latitude, asked.point.longitude]}
+            icon={wordSign(asked.name, 'below', true)}
+            interactive={false}
+            keyboard={false}
+          />
+        </>
+      ) : null}
 
       {layout.harbourGroups.map(({ id, point, name, key, harbour }) => {
         if (!inView(point)) return null;
