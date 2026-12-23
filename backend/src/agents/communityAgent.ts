@@ -1,58 +1,23 @@
-import {
-  pfzUsable,
-  COMMUNITY_LIMITS,
-  type CommunityFindings,
-  type GeoPoint,
-  type PfzAdvisory,
-} from '@saagardrishti/shared';
+import { COMMUNITY_LIMITS, ZONE_ACTIVITY, type CommunityFindings } from '@saagardrishti/shared';
 
 import { emptyOutput, makeEvidence, type Agent, type AgentOutput } from './types';
 import { buildSourceRef } from '../datasources';
-import {
-  summariseArea,
-  summariseAroundPoints,
-  unavailableEvidence,
-} from '../services/communityService';
+import { comparablePfz, summariseArea, unavailableEvidence } from '../services/communityService';
 import { logger } from '../utils/logger';
 
 /** Radius around the user for "near me" questions. */
 export const COMMUNITY_RADIUS_KM = 25;
-/** Radius around each advisory point when comparing fishing areas. */
-export const PFZ_COMMUNITY_RADIUS_KM = 15;
-const MAX_PFZ_COMPARED = 5;
-
-/** The nearest advisories that have a point to measure around. */
-export function comparablePfz(
-  pfz: PfzAdvisory[] | undefined,
-): Array<{ id: string; point: GeoPoint }> {
-  const located: Array<{ id: string; point: GeoPoint; distanceKm: number }> = [];
-  for (const advisory of pfz ?? []) {
-    // Boats around a line from an old advisory say nothing about a zone today.
-    const { checkedFor } = advisory;
-    const trip = checkedFor
-      ? { from: new Date(checkedFor.from), to: new Date(checkedFor.to) }
-      : { from: new Date() };
-    if (advisory.nearestPoint && pfzUsable(advisory, trip)) {
-      located.push({
-        id: advisory.id,
-        point: advisory.nearestPoint,
-        distanceKm: advisory.distanceKm ?? Number.POSITIVE_INFINITY,
-      });
-    }
-  }
-  return located
-    .sort((a, b) => a.distanceKm - b.distanceKm)
-    .slice(0, MAX_PFZ_COMPARED)
-    .map(({ id, point }) => ({ id, point }));
-}
+/** Asked while zones farther out are talked about, the boats near those are meant too. */
+const FARTHEST_KM = 60;
+/** Kept here for its callers; the zones themselves are compared in `zone_comparison`. */
+export { comparablePfz };
 
 /**
  * Community Agent.
  *
  * Retrieval is entirely deterministic PostGIS: the model never sees a report
- * and never decides what one says. Runs after the data agents so it can
- * measure community activity around the INCOIS advisories the PFZ Agent
- * found ("which fishing areas have fewer reported boats?").
+ * and never decides what one says. This is what was shared around one place; how the
+ * fishing zones compare is read for every answer with zones, in `zone_comparison`.
  *
  * What it hands on is counts and categories only. The reports' free-text
  * descriptions go to the map, where they are displayed as text, and never
@@ -74,16 +39,17 @@ export const communityAgent: Agent = {
     }
 
     const windowHours = COMMUNITY_LIMITS.summaryWindowHours;
+    const zones = context.zonesReachKm ?? 0;
+    const radiusKm = Math.round(
+      zones > 0 && zones < FARTHEST_KM
+        ? Math.max(COMMUNITY_RADIUS_KM, zones + ZONE_ACTIVITY.radiusKm)
+        : COMMUNITY_RADIUS_KM,
+    );
     try {
       const area = await summariseArea(
         context.location,
-        COMMUNITY_RADIUS_KM,
+        radiusKm,
         windowHours,
-        context.viewerId ?? null,
-      );
-      const aroundPfz = await summariseAroundPoints(
-        comparablePfz(context.findings.pfz),
-        PFZ_COMMUNITY_RADIUS_KM,
         context.viewerId ?? null,
       );
 
@@ -91,7 +57,6 @@ export const communityAgent: Agent = {
         evidence: area.evidence,
         reports: area.reports.slice(0, 50),
         activity: area.activity,
-        aroundPfz,
       };
 
       const { evidence } = area;
@@ -100,7 +65,7 @@ export const communityAgent: Agent = {
         findings: { community },
         evidence: [
           makeEvidence(
-            `Participating boats within ${COMMUNITY_RADIUS_KM} km (user-shared)`,
+            `Participating boats within ${radiusKm} km (user-shared)`,
             String(evidence.participatingVessels),
             'saagardrishti-community',
           ),
@@ -121,17 +86,16 @@ export const communityAgent: Agent = {
         status: 'ok',
         summary:
           `Found ${evidence.activityReports} community report(s) and ${evidence.participatingVessels} ` +
-          `participating boat(s) within ${COMMUNITY_RADIUS_KM} km; compared ${aroundPfz.length} fishing zone(s).`,
+          `participating boat(s) within ${radiusKm} km.`,
       };
     } catch (error) {
       logger.warn({ err: error }, 'Community store could not be read');
       return {
         findings: {
           community: {
-            evidence: unavailableEvidence(context.location, COMMUNITY_RADIUS_KM, windowHours),
+            evidence: unavailableEvidence(context.location, radiusKm, windowHours),
             reports: [],
             activity: [],
-            aroundPfz: [],
           },
         },
         evidence: [],

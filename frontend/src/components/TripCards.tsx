@@ -11,6 +11,8 @@ import { useState } from 'react';
 
 import { SpotLabels } from './SpotLabels';
 import { TripNote } from './TripNote';
+import { ZoneActivityNote } from './ZoneActivityNote';
+import { ZoneComparison } from './ZoneComparison';
 import { uiText, type UiKey } from '@/lib/i18n';
 import { tripHours, type RankedPfz } from '@/lib/pfzRanking';
 import { restrictionReason } from '@/lib/boundaryLook';
@@ -49,21 +51,27 @@ interface TripCardsProps {
   selectedPfzId: string | null;
   onShowOnMap: (advisoryId: string, point: GeoPoint) => void;
   onCompare: () => void;
+  /** The question was to compare them: the comparison stands open. */
+  compare?: boolean;
   locale?: string;
   /** The boat speed the user set in the route planner, if they did. */
   speedKmh?: number | null;
   /** The checked way by sea that is drawn, and the zone it goes to. */
   way?: { zoneId: string; km: number } | null;
+  /** Km by sea of every zone whose way was checked for this answer. */
+  ways?: Readonly<Record<string, number>>;
 }
+
+const NO_WAYS: Readonly<Record<string, number>> = {};
 
 /**
  * The fishing spots an answer named, as compact cards.
  *
  * Numbering, distance, "nearest", "lower waves" and the reason line all come
  * from the shared `rankPfz` through `spotText`, the same source the chat
- * sentence and the map labels use, so the three can never disagree. Nothing
- * here says a spot is quieter: crowding is known only from community
- * reports, and says so when there are none.
+ * sentence and the map labels use, so the three can never disagree. Other
+ * boats come from what fishermen share (`PfzAdvisory.activity`): a fact to
+ * compare by, apart from the decision, and said to be unknown when it is.
  */
 export function TripCards({
   zones,
@@ -75,14 +83,16 @@ export function TripCards({
   selectedPfzId,
   onShowOnMap,
   onCompare,
+  compare = false,
   locale = 'en',
   speedKmh = null,
   way = null,
+  ways = NO_WAYS,
 }: TripCardsProps) {
   const t = uiText(locale);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const [comparing, setComparing] = useState(false);
+  const [comparing, setComparing] = useState(compare);
 
   if (zones.length === 0) {
     return null;
@@ -144,6 +154,14 @@ export function TripCards({
                       <span className="text-sm text-muted">{t('distanceUnknown')}</span>
                     )}
                   </div>
+                  {trip ? (
+                    <p className="text-sm text-muted">
+                      {t('zoneBySea', {
+                        d: (way?.km ?? 0).toFixed(0),
+                        h: durationText(trip.outHours, locale),
+                      })}
+                    </p>
+                  ) : null}
                   <div className="mt-1">
                     <SpotLabels zone={zone} standing={standing} t={t} />
                   </div>
@@ -207,9 +225,7 @@ export function TripCards({
                       <dd className="font-medium">{t(SEA_TEXT[seaState])}</dd>
                     </div>
                   ) : null}
-                  <div>
-                    <dd className="text-muted">{t('spotsCrowdUnknown')}</dd>
-                  </div>
+                  <ZoneActivityNote zone={zone} t={t} locale={locale} />
                   {zone.advisory.geofenceWarning ? (
                     <div>
                       <dd className="text-danger-ink">
@@ -277,36 +293,14 @@ export function TripCards({
       </div>
 
       {comparing ? (
-        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-          <table className="w-full text-left text-sm text-ink">
-            <thead className="bg-surface-2 text-xs font-semibold text-muted">
-              <tr>
-                <th className="px-3 py-2">{t('cmpSpot')}</th>
-                <th className="px-3 py-2">km</th>
-                <th className="px-3 py-2">{t('cmpWaves')}</th>
-                <th className="px-3 py-2">{t('cmpWind')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {zones.map((zone) => (
-                <tr key={zone.advisory.id} className="border-t border-line">
-                  <td className="px-3 py-2 font-semibold">
-                    {zone.rank}
-                    {zoneStanding(assessed, zone.advisory.id) === 'recommended' ? ' ★' : ''}
-                    {zone.usable ? '' : ` (${t('pfzOldBadge')})`}
-                  </td>
-                  <td className="px-3 py-2">{zone.distanceKm?.toFixed(0) ?? '—'}</td>
-                  <td className="px-3 py-2">
-                    {zone.advisory.conditions?.maxWaveHeightM?.toFixed(1) ?? '—'} m
-                  </td>
-                  <td className="px-3 py-2">
-                    {zone.advisory.conditions?.maxWindKmh?.toFixed(0) ?? '—'} km/h
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ZoneComparison
+          zones={zones}
+          trip={assessed}
+          ways={way ? { ...ways, [way.zoneId]: way.km } : ways}
+          speedKmh={speedKmh}
+          t={t}
+          locale={locale}
+        />
       ) : null}
     </section>
   );

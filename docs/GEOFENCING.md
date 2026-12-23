@@ -107,6 +107,15 @@ community position sharing.
   line the search keeps to India's side of it. If the only way out crosses a mapped
   line, the route gets `insufficient_evidence` and no suggestion. A way **home** that
   crosses one is drawn with a caution: a boat on the far side must be able to get back.
+- **Clearance (simulation only).** `tracePath({ clearanceM })` closes grid cells within
+  the margin of an area a verified source closes to boats (`no_route`, not out of date),
+  then measures every segment of the finished line, first and last included, after
+  smoothing (`ST_DWithin` and `ST_Distance` on geography, metres). A line that comes too
+  close is rejected and searched again; with no way left, nothing is drawn. The margin is
+  a demonstration setting, never an official limit, and never includes GPS error, which
+  the watch judges separately. Measured on the "route around" scenario: the planned way
+  passes 217 m from the area (217.77 m measured; figures are shown rounded down), so it is kept at 100 m and replaced at 250 m and 500 m by a
+  way 762 m clear (36.46 km against 35.72 km).
 - **Dataset changes.** Trips carry `boundaryVersion` (a digest of datasets, rules and
   shapes). When it changes, an older route is marked outdated and a recheck offered;
   it is never swapped silently.
@@ -168,8 +177,8 @@ conflicting.
 
 ### Showing it to judges
 
-1. `powershell -ExecutionPolicy Bypass -File scripts\geofence-demo.ps1` (local test
-   database only).
+1. `npm run demo:geofencing` (local test database only; stop with
+   `npm run demo:geofencing:stop`).
 2. Open `http://127.0.0.1:3100/simulation`.
 3. Pick "Approaching a reference boundary" and step through: notice → close →
    urgent, with distance and "roughly N minutes at this pace".
@@ -181,13 +190,37 @@ conflicting.
 8. On the real app, ask "Am I near the border?" from a harbour (Rameswaram) and from
    Gujarat to show the held line and the unresolved-boundary wording.
 
+### Fishing zones and other boats
+
+The same demonstration has a second page, `http://127.0.0.1:3100/simulation/zones`, for
+which the app does not yet have enough real fishermen. The zones, sea and boats are
+invented; the privacy rules, the order, the trip judgement and the sentences are the app's
+own (`services/zoneSimulation.ts`). Each scenario lists what it proves, checked from its
+own result.
+
+| Scenario             | What to point at                                                     |
+| -------------------- | -------------------------------------------------------------------- |
+| 1. Fewer boats       | The zone 3 km farther comes first, and the nearer is still "nearest" |
+| 2. No reports        | The usual order; boats "unknown", not "none"                         |
+| 3. Dangerous         | Fewer boats never put a zone under a warning first                   |
+| 4. Expired           | Old positions count for nothing                                      |
+| 5. Small group       | Two boats and no boats give the very same answer                     |
+| 6. Boats move        | The answer changes; zone numbers and the open route do not           |
+| 7. No bulletin       | Boats are compared, the trip is still not recommended                |
+| 8. Overlapping zones | Boats near both make neither busier                                  |
+| 9. Three wishes      | Nearest, fewer boats and lower waves each give another first zone    |
+| 10. Another coast    | Nothing of the first coast is carried over                           |
+
 ## Limitations
 
 - No authoritative operational boundary or restricted-area data exists in the app.
 - Treaty coordinates match the printed UN texts (checked 2026-12-21, see
   [PHASE_8C1_VERIFICATION.md](PHASE_8C1_VERIFICATION.md)); their datum is unstated and
   their accuracy at sea unknown.
-- Routes keep no clearance margin from a closed area.
+- Real routes keep no clearance margin from a closed area: no official margin is known.
+  The simulation demonstrates one (100, 250 or 500 m), which is not an official limit.
+- A point check takes 120–150 ms (median) on a local database, most of it measuring to
+  the derived outlines (the EEZ outline has 8,101 points).
 - The basemap draws its own boundary lines.
 - No Maldives line; no Pakistan line (none agreed).
 - No seasonal fishing bans, port restrictions or MPA rules are loaded.

@@ -6,11 +6,12 @@
  *    High/Moderate; we order only by what we can truthfully say about a zone
  *    for THIS user: whether it is current, whether its sea was read, whether a
  *    warning or boundary speaks against it, and how far away it is.
- *  - say anything about how busy a zone is. A harbour-proximity "pressure"
- *    model used to sink the nearest zone and then call the winner "closest and
- *    likely quieter" — two claims nothing supported. Crowding is known only
- *    from real community reports (`compareCrowding`); without them it is
- *    unknown, and it never moves a zone up or down here.
+ *  - guess how busy a zone is. A harbour-proximity "pressure" model used to
+ *    sink the nearest zone and then call the winner "closest and likely
+ *    quieter" — two claims nothing supported. Boats are known only from
+ *    positions fishermen share (`compareZoneActivity`); without them nothing
+ *    moves. With them, they decide last: between zones that stand alike on
+ *    safety, on the sea and on distance, never against any of those.
  *
  * Every label this returns (`nearest`, `lowerWaves`, `recommended`) is a plain
  * comparison of figures the zone itself carries, so the text, the cards and the
@@ -22,22 +23,8 @@ import type { CoastalFeature, GeoPoint } from './geo';
 import { DEFAULT_VESSEL_SPEED_KMH } from './constants';
 import type { PfzAdvisory } from './marine';
 import { PFZ_REACH_KM, pfzUsable, pfzWayKm } from './pfzValidity';
-
-const EARTH_RADIUS_KM = 6371;
-
-function toRad(deg: number): number {
-  return (deg * Math.PI) / 180;
-}
-
-/** Great-circle distance in km (same formula the API uses server-side). */
-function haversineKm(a: GeoPoint, b: GeoPoint): number {
-  const dLat = toRad(b.latitude - a.latitude);
-  const dLon = toRad(b.longitude - a.longitude);
-  const lat1 = toRad(a.latitude);
-  const lat2 = toRad(b.latitude);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
-}
+import { greatCircleKm } from './safety';
+import { ZONE_ACTIVITY, type ActivityLevel } from './zoneActivity';
 
 /** A point we can route to and label a zone at. */
 export function representativePoint(advisory: PfzAdvisory): GeoPoint | null {
@@ -119,7 +106,7 @@ export interface RankedPfz {
    *
    * The one zone worth looking at first: current, within reach, fully
    * checked, with no warning, rough water or boundary against it, and the
-   * nearest such zone. Often none is.
+   * nearest such zone, or one about as near with fewer boats. Often none is.
    */
   recommended: boolean;
   /** True only when no other current zone with a known distance is closer. */
@@ -129,6 +116,13 @@ export interface RankedPfz {
    * by a clear margin, than every other zone whose waves were read.
    */
   lowerWaves: boolean;
+  /**
+   * Clearly fewer boats are shared near it than near another listed zone. False for a
+   * zone with a danger against it: being less busy is nothing in its favour.
+   */
+  fewerBoats: boolean;
+  /** Whole km farther than the nearest current zone; null when not known, or none. */
+  extraKm: number | null;
   /** Plain-language one-liner explaining the place in the order (English). */
   why: string;
   /**
@@ -145,8 +139,13 @@ export interface RankedPfz {
     | 'nearest'
     | 'nearestChecked'
     | 'lowerWaves'
+    | 'fewerBoats'
+    | 'fewerBoatsWaves'
     | 'alternative';
 }
+
+/** What the fisherman asked the order to go by. Safety comes before each of them. */
+export type ZonePreference = 'overall' | 'nearest' | 'fewer_boats' | 'lower_waves';
 
 /**
  * Where a zone falls before distance is looked at: anything that speaks
@@ -170,10 +169,85 @@ function byWay(a: RankedPfz, b: RankedPfz): number {
   return left - right;
 }
 
+interface Scored {
+  zone: RankedPfz;
+  tier: number;
+  far: boolean;
+  fresh: number;
+}
+
+const SEA_ORDER = ['low', 'moderate', 'high', 'severe'];
+const LEVEL_ORDER: Readonly<Partial<Record<ActivityLevel, number>>> = {
+  lower: 0,
+  similar: 1,
+  higher: 2,
+};
+
+/** The sea at `zone` is read, and no worse than at `than`. */
+function seaAsGood(zone: RankedPfz, than: RankedPfz): boolean {
+  const [own, other] = [zone.advisory.conditions, than.advisory.conditions];
+  if (own?.maxWaveHeightM == null || other?.maxWaveHeightM == null) return false;
+  return (
+    SEA_ORDER.indexOf(own.level) <= SEA_ORDER.indexOf(other.level) &&
+    own.maxWaveHeightM - other.maxWaveHeightM < WAVE_MARGIN_M
+  );
+}
+
 /**
- * Order advisories for THIS user. Honest inputs only: whether the advisory is
- * current, what was read at the zone, warnings and boundaries, then distance.
+ * Lets shared boat positions settle the order among zones that are otherwise alike:
+ * the same standing on safety, about as near as the first of them, and a sea no worse.
+ * Zones whose boats are not known keep their places. Zones are grouped from the
+ * nearest outwards and sorted by a class, never two by two, so the order given in
+ * cannot change the order that comes out.
+ */
+function settleByBoats(sorted: Scored[]): Scored[] {
+  const out = [...sorted];
+  for (let start = 0; start < sorted.length;) {
+    const first = sorted[start] as Scored;
+    const near = (entry: Scored): boolean =>
+      entry.tier === first.tier &&
+      entry.zone.wayKm !== null &&
+      first.zone.wayKm !== null &&
+      entry.zone.wayKm - first.zone.wayKm <= ZONE_ACTIVITY.similarWayKm;
+    let end = start + 1;
+    while (end < sorted.length && near(sorted[end] as Scored)) end += 1;
+    const places: number[] = [];
+    for (let at = start; at < end; at += 1) {
+      const { zone, tier: standing } = sorted[at] as Scored;
+      const known = LEVEL_ORDER[zone.advisory.activity?.level ?? 'insufficient'] !== undefined;
+      if (standing <= 1 && known && seaAsGood(zone, first.zone)) places.push(at);
+    }
+    const level = (at: number): number =>
+      LEVEL_ORDER[(sorted[at] as Scored).zone.advisory.activity?.level ?? 'similar'] ?? 1;
+    [...places]
+      .sort((a, b) => level(a) - level(b) || a - b)
+      .forEach((from, index) => {
+        out[places[index] as number] = sorted[from] as Scored;
+      });
+    start = end;
+  }
+  return out;
+}
+
+/** Brings the zones with what was asked for to the front of those that stand alike. */
+function bringForward(sorted: Scored[], wanted: (zone: RankedPfz) => boolean): Scored[] {
+  return [...new Set(sorted.map(({ tier: standing }) => standing))].flatMap((standing) => {
+    const alike = sorted.filter((entry) => entry.tier === standing);
+    const chosen = alike.filter(({ zone }) => standing < 4 && wanted(zone));
+    return [...chosen, ...alike.filter((entry) => !chosen.includes(entry))];
+  });
+}
+
+/**
+ * Order advisories for THIS user. Honest inputs only, in this order:
+ *  1. whether the advisory is current, what speaks against the zone, and how much of
+ *     the sea there was read (`tier`);
+ *  2. how far it is, by sea where land is in the way;
+ *  3. between zones alike in both, where fewer boats are shared (`settleByBoats`).
  * The advisory date breaks a tie between zones at the same distance.
+ *
+ * `prefer` puts what was asked for in front of 2 and 3, never of 1. Zones that carry
+ * the number they were shown under (`shownAs`) keep that order while they stand alike.
  *
  * `harbours` is accepted for callers that still pass it; it no longer shapes
  * the order (see the file comment).
@@ -183,15 +257,16 @@ export function rankPfz(
   userLocation: GeoPoint | null,
   harbours: CoastalFeature[] = [],
   now: Date = new Date(),
+  prefer: ZonePreference = 'overall',
 ): RankedPfz[] {
   void harbours;
-  const scored = advisories.flatMap((advisory) => {
+  let scored: Scored[] = advisories.flatMap((advisory) => {
     const point = representativePoint(advisory);
     if (!point) {
       return [];
     }
     const distanceKm =
-      advisory.distanceKm ?? (userLocation ? haversineKm(userLocation, point) : null);
+      advisory.distanceKm ?? (userLocation ? greatCircleKm(userLocation, point) : null);
     const wayKm = pfzWayKm({ ...advisory, distanceKm });
     // An answer left open overnight is ranked against now, not against the day
     // it was asked; one about tomorrow is ranked against tomorrow.
@@ -211,6 +286,8 @@ export function rankPfz(
       recommended: false,
       nearest: false,
       lowerWaves: false,
+      fewerBoats: false,
+      extraKm: null,
       why: '',
       whyKind: 'alternative',
     };
@@ -229,7 +306,10 @@ export function rankPfz(
       a.tier - b.tier ||
       // A few hundred metres is not a reason to reorder.
       byWay(a.zone, b.zone) ||
-      b.fresh - a.fresh,
+      b.fresh - a.fresh ||
+      (a.zone.wayKm ?? 0) - (b.zone.wayKm ?? 0) ||
+      // The same order whatever order they came in.
+      (a.zone.advisory.id < b.zone.advisory.id ? -1 : 1),
   );
 
   // Compared among current zones only: an old advisory is shown as old, and
@@ -238,9 +318,15 @@ export function rankPfz(
     zone.wayKm === null || !zone.usable ? [] : [zone.wayKm],
   );
   const closest = known.length > 1 ? Math.min(...known) : null;
+  const tierOf = new Map(scored.map((entry) => [entry.zone, entry.tier]));
   const read = scored.filter(
     ({ zone }) => zone.usable && zone.check !== 'none' && zone.advisory.conditions,
   );
+  // First by number, wish or waves, but not the nearest that passed: it must not say so.
+  const nearerClean = (zone: RankedPfz): boolean =>
+    scored.some(
+      (other) => other.tier === 0 && (other.zone.wayKm ?? Infinity) < (zone.wayKm ?? Infinity),
+    );
   const lowestWaves = (zone: RankedPfz): boolean => {
     const own = zone.advisory.conditions?.maxWaveHeightM;
     if (own == null || zone.check === 'none' || !zone.usable || read.length < 2) return false;
@@ -251,6 +337,23 @@ export function rankPfz(
     );
   };
 
+  for (const { zone, tier: zoneTier } of scored) {
+    zone.lowerWaves = lowestWaves(zone);
+    zone.fewerBoats = zoneTier < 4 && zone.advisory.activity?.level === 'lower';
+  }
+  if (scored.some(({ zone }) => zone.advisory.shownAs !== undefined)) {
+    const place = ({ zone }: Scored): number => zone.advisory.shownAs ?? Number.MAX_SAFE_INTEGER;
+    scored = [...scored].sort((a, b) => a.tier - b.tier || place(a) - place(b));
+  } else if (prefer === 'overall') {
+    scored = settleByBoats(scored);
+  } else if (prefer === 'lower_waves') {
+    scored = bringForward(scored, (zone) => zone.lowerWaves);
+  } else if (prefer === 'fewer_boats') {
+    const first = (zone: RankedPfz): RankedPfz =>
+      scored.find((entry) => entry.tier === tierOf.get(zone))?.zone ?? zone;
+    scored = bringForward(scored, (zone) => zone.fewerBoats && seaAsGood(zone, first(zone)));
+  }
+
   scored.forEach(({ zone, tier: zoneTier, far }, index) => {
     zone.rank = index + 1;
     zone.nearest =
@@ -259,7 +362,11 @@ export function rankPfz(
       zone.wayKm !== null &&
       Number.isFinite(zone.wayKm) &&
       Math.round(zone.wayKm) === Math.round(closest);
-    zone.lowerWaves = lowestWaves(zone);
+    const extra =
+      zone.usable && closest !== null && zone.wayKm !== null
+        ? Math.round(zone.wayKm) - Math.round(closest)
+        : 0;
+    zone.extraKm = extra > 0 ? extra : null;
     // Only the first zone can be recommended, and only when nothing at all
     // speaks against it: a zone that merely sorted first is not a pick.
     zone.recommended = index === 0 && zoneTier === 0;
@@ -283,7 +390,10 @@ export function rankPfz(
     } else if (zone.check === 'partial') {
       zone.whyKind = 'partial';
       zone.why = `Waves and wind read, but official warnings there could not be checked (${distanceText}).`;
-    } else if (zone.recommended) {
+    } else if (zone.fewerBoats && zone.extraKm !== null && index === 0) {
+      zone.whyKind = zone.lowerWaves ? 'fewerBoatsWaves' : 'fewerBoats';
+      zone.why = `${zone.extraKm} km farther than the nearest zone, with ${zone.lowerWaves ? 'lower waves and ' : ''}fewer boats reported (${distanceText}). Only boats using SaagarDrishti are counted.`;
+    } else if (zone.recommended && !nearerClean(zone)) {
       zone.whyKind = zone.nearest || closest === null ? 'nearest' : 'nearestChecked';
       zone.why =
         zone.whyKind === 'nearest'

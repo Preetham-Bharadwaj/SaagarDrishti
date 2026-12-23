@@ -1,22 +1,26 @@
 import {
+  decidesTrip,
+  isSevereAlert,
   rankPfz,
+  unavailableActivity,
   WAVE_THRESHOLDS_M,
   WIND_THRESHOLDS_KMH,
-  type CommunityEvidence,
-  type CoastalFeature,
   type GeoPoint,
   type PfzAdvisory,
-  type PfzCommunityEvidence,
-  type RankedPfz,
   type RiskLevel,
   type SourceRef,
+  type ZoneActivity,
   type ZoneConditions,
+  type ZonePreference,
+  type ZoneRankFact,
 } from '@saagardrishti/shared';
 
 import { forecastDaysFor, type TimeWindow } from '../agents/types';
 import { fetchMarineForecast, fetchWeatherForecast, sliceHours } from '../datasources';
 import { logger } from '../utils/logger';
 import { alertFeedStatus, findAlertsNear } from './alertService';
+import { activityAroundZones, comparablePfz } from './communityService';
+import { matchShownZone, type ShownZone } from './conversationContext';
 import { worstRiskLevel } from './riskService';
 
 /**
@@ -25,8 +29,8 @@ import { worstRiskLevel } from './riskService';
  * alert whose area reaches it.
  *
  * INCOIS does not rank its zones and neither does this claim to on its behalf.
- * The order comes from `rankPfz` (the checks here, then distance, then
- * advisory date) and is always presented as SaagarDrishti's own.
+ * The order comes from `rankPfz` (the checks here, then distance, then boats shared
+ * near zones that are otherwise alike, then advisory date) and is always presented as SaagarDrishti's own.
  */
 
 const ZONE_ALERT_RADIUS_KM = 5;
@@ -57,12 +61,14 @@ async function conditionsAt(
     fetchWeatherForecast(point, days),
     alertFeedStatus().catch(() => null),
     // Only alerts that PostGIS can actually place over the zone.
-    findAlertsNear(point, ZONE_ALERT_RADIUS_KM, { limit: 3, includeUnlocated: false }).catch(
-      (error: unknown) => {
-        logger.debug({ err: error }, 'Could not check alerts at a fishing zone');
-        return null;
-      },
-    ),
+    findAlertsNear(point, ZONE_ALERT_RADIUS_KM, {
+      limit: 3,
+      includeUnlocated: false,
+      trip: window,
+    }).catch((error: unknown) => {
+      logger.debug({ err: error }, 'Could not check alerts at a fishing zone');
+      return null;
+    }),
   ]);
 
   const wave = marine.ok
@@ -99,8 +105,8 @@ async function conditionsAt(
         ]),
       ]),
       officialWarning:
-        (alerts ?? []).find((alert) => alert.severity === 'extreme' || alert.severity === 'severe')
-          ?.headline ?? null,
+        (alerts ?? []).find((alert) => decidesTrip(alert) && isSevereAlert(alert))?.headline ??
+        null,
       warningsChecked: alerts !== null && feed?.status === 'checked',
     },
     sources: [marine.source, weather.source],
@@ -130,36 +136,75 @@ export async function attachZoneConditions(
   return { advisories: compared, sources, checked };
 }
 
-/** The numbering used in the answer, on the cards and on the map. */
-export function rankZones(
-  advisories: PfzAdvisory[],
+/**
+ * The numbering used in the answer, on the cards and on the map. Zones among `shown`,
+ * the list the question is still about, keep its numbers while they stand alike. Each
+ * zone carries its number away with it: the phone sorts them again by itself, and must
+ * come to the same ones.
+ */
+export function numberZones(
+  zones: PfzAdvisory[],
   location: GeoPoint | null,
-  harbours: CoastalFeature[],
-): RankedPfz[] {
-  return rankPfz(advisories, location, harbours);
+  prefer: ZonePreference = 'overall',
+  shown: readonly ShownZone[] = [],
+): { zones: PfzAdvisory[]; facts: ZoneRankFact[] } {
+  const before = new Map<string, number>();
+  for (const zone of shown) {
+    const same = matchShownZone(zone, zones);
+    if (same && !before.has(same.id)) before.set(same.id, zone.rank);
+  }
+  const ranked = rankPfz(
+    zones.map((zone) => {
+      const shownAs = before.get(zone.id);
+      return shownAs === undefined ? zone : { ...zone, shownAs };
+    }),
+    location,
+    [],
+    new Date(),
+    prefer,
+  );
+  const rankOf = new Map(ranked.map((zone) => [zone.advisory.id, zone.rank]));
+  return {
+    zones: zones.map((zone) => {
+      const shownAs = rankOf.get(zone.id);
+      return shownAs === undefined ? zone : { ...zone, shownAs };
+    }),
+    facts: ranked.map((zone) => ({
+      id: zone.advisory.id,
+      rank: zone.rank,
+      recommended: zone.recommended,
+      nearest: zone.nearest,
+      lowerWaves: zone.lowerWaves,
+      fewerBoats: zone.fewerBoats,
+      extraKm: zone.extraKm,
+      check: zone.check,
+    })),
+  };
 }
 
-export type CrowdingComparison =
-  | { kind: 'fewest'; pfzId: string; observed: number }
-  /** Nobody reported from enough zones to compare them. */
-  | { kind: 'not_comparable'; observed: number };
-
-const activity = (evidence: CommunityEvidence): number =>
-  evidence.participatingVessels + evidence.crowdingReports;
-
 /**
- * Which zone has the fewest reported boats.
- *
- * Only zones somebody has actually reported from take part. A zone with no
- * reports is unknown, not quiet, so it can never win; with fewer than two
- * observed zones, or a tie, there is nothing honest to conclude.
+ * Adds what fishermen share near each zone. It is read beside the conditions and never
+ * mixed with them: nothing here can change what a zone's sea or warnings say. When it
+ * cannot be read every zone says so, and the order is what it would have been.
  */
-export function compareCrowding(around: readonly PfzCommunityEvidence[]): CrowdingComparison {
-  const observed = around
-    .filter(({ evidence }) => evidence.status === 'available' || evidence.status === 'limited')
-    .sort((a, b) => activity(a.evidence) - activity(b.evidence));
-  const [least, next] = observed;
-  return least && next && activity(least.evidence) < activity(next.evidence)
-    ? { kind: 'fewest', pfzId: least.pfzId, observed: observed.length }
-    : { kind: 'not_comparable', observed: observed.length };
+export async function attachZoneActivity(
+  advisories: PfzAdvisory[],
+  window: TimeWindow,
+  viewerId: string | null,
+): Promise<PfzAdvisory[]> {
+  let activity: Map<string, ZoneActivity>;
+  try {
+    activity = await activityAroundZones(
+      comparablePfz(advisories),
+      { from: new Date(window.fromIso) },
+      viewerId,
+    );
+  } catch (error) {
+    logger.warn({ err: error }, 'Shared boat activity near the fishing zones could not be read');
+    return advisories.map((advisory) => ({ ...advisory, activity: unavailableActivity() }));
+  }
+  return advisories.map((advisory) => {
+    const near = activity.get(advisory.id);
+    return near ? { ...advisory, activity: near } : advisory;
+  });
 }

@@ -61,6 +61,14 @@ export interface AnswerDetails {
   limits: string[];
 }
 
+/** A harbour of the platform's list the user said they now leave from. */
+export interface DepartureHarbour {
+  id: string;
+  name: string;
+  state: string;
+  point: GeoPoint;
+}
+
 export interface AssistantMetadata {
   phase: number;
   locale: string;
@@ -76,9 +84,13 @@ export interface AssistantMetadata {
    * was used instead, e.g. "Chennai Port, Tamil Nadu". The UI must show it.
    */
   assumedLocation: string | null;
+  /** Set only when the user asked, in words, to leave from another harbour. */
+  departure?: DepartureHarbour | null;
   layers: MapLayerPayload | null;
   /** Fixed rescue guidance, sent without any planning. */
   emergency?: boolean;
+  /** Whether this phone's reading may be read out to the rescuers. */
+  emergencyPlace?: 'phone' | 'unknown' | 'other_vessel';
   llm: {
     provider: 'gemini' | 'groq' | 'rule-based';
     model: string | null;
@@ -132,6 +144,10 @@ export interface ZoneRankFact {
   nearest?: boolean;
   /** Forecast waves clearly lower than at every other zone whose waves were read. */
   lowerWaves?: boolean;
+  /** Clearly fewer boats are shared near it than near another: `compareZoneActivity`. */
+  fewerBoats?: boolean;
+  /** How much farther than the nearest current zone, in whole km. */
+  extraKm?: number | null;
   /** How much of the sea there was read: see `zoneCheck`. */
   check?: 'full' | 'partial' | 'none';
 }

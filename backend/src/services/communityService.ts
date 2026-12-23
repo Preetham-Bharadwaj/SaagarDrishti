@@ -2,6 +2,10 @@ import {
   COMMUNITY_HAZARD_CATEGORIES,
   COMMUNITY_LIMITS,
   COMMUNITY_REPORT_CATEGORIES,
+  compareZoneActivity,
+  greatCircleKm,
+  pfzUsable,
+  ZONE_ACTIVITY,
   type CommunityCrowding,
   type CommunityDataStatus,
   type CommunityEvidence,
@@ -9,8 +13,9 @@ import {
   type CommunityReportCategory,
   type GeoPoint,
   type LocationShareStatus,
-  type PfzCommunityEvidence,
+  type PfzAdvisory,
   type SharedActivityCell,
+  type ZoneActivity,
 } from '@saagardrishti/shared';
 
 import { query } from '../db/pool';
@@ -448,17 +453,111 @@ export async function summariseArea(
   };
 }
 
-/** Community evidence around each INCOIS advisory point, for future ranking. */
-export async function summariseAroundPoints(
-  points: Array<{ id: string; point: GeoPoint }>,
-  radiusKm: number,
+/** The nearest usable advisories that have a point to measure around. */
+export function comparablePfz(
+  pfz: PfzAdvisory[] | undefined,
+): Array<{ id: string; point: GeoPoint }> {
+  const located: Array<{ id: string; point: GeoPoint; distanceKm: number }> = [];
+  for (const advisory of pfz ?? []) {
+    // Boats around a line from an old advisory say nothing about a zone today.
+    const { checkedFor } = advisory;
+    const trip = checkedFor
+      ? { from: new Date(checkedFor.from), to: new Date(checkedFor.to) }
+      : { from: new Date() };
+    if (advisory.nearestPoint && pfzUsable(advisory, trip)) {
+      located.push({
+        id: advisory.id,
+        point: advisory.nearestPoint,
+        distanceKm: advisory.distanceKm ?? Number.POSITIVE_INFINITY,
+      });
+    }
+  }
+  return located
+    .sort((a, b) => a.distanceKm - b.distanceKm)
+    .slice(0, MAX_PFZ_COMPARED)
+    .map(({ id, point }) => ({ id, point }));
+}
+
+const MAX_PFZ_COMPARED = 6;
+
+/**
+ * What is shared near each fishing zone, and how the zones compare: two queries for
+ * all of them together. The same rules as everywhere here: whole published cells
+ * only, reports by their published point, the asker left out of both.
+ */
+export async function activityAroundZones(
+  zones: ReadonlyArray<{ id: string; point: GeoPoint }>,
+  trip: { from: Date; now?: Date },
   viewerId: string | null = null,
-): Promise<PfzCommunityEvidence[]> {
-  return Promise.all(
-    points.map(async ({ id, point }) => ({
-      pfzId: id,
-      evidence: (await summariseArea(point, radiusKm, undefined, viewerId)).evidence,
+): Promise<Map<string, ZoneActivity>> {
+  if (zones.length === 0) return new Map();
+  // One box around all the circles, wider by more than a cell, so that every cell kept
+  // below was counted whole. The circles themselves are cut from published points, in
+  // code: measuring to each zone in the database took four times as long.
+  const { radiusKm } = ZONE_ACTIVITY;
+  const marginLat = radiusKm / 110 + COMMUNITY_LIMITS.activityGridDeg * 2;
+  const lats = zones.map(({ point }) => point.latitude);
+  const lons = zones.map(({ point }) => point.longitude);
+  const marginLon = marginLat / Math.cos((Math.max(...lats.map(Math.abs)) * Math.PI) / 180);
+  const box = [
+    Math.min(...lons) - marginLon,
+    Math.min(...lats) - marginLat,
+    Math.max(...lons) + marginLon,
+    Math.max(...lats) + marginLat,
+  ];
+  const inBox = 'position && ST_MakeEnvelope($1, $2, $3, $4, 4326)::geography';
+  const [boats, said] = await Promise.all([
+    query<CellRow>(
+      `SELECT floor(ST_Y(position::geometry) / $5) AS cell_lat,
+              floor(ST_X(position::geometry) / $5) AS cell_lon,
+              count(*)::int AS vessels,
+              max(updated_at) AS latest
+         FROM community_location_shares
+        WHERE expires_at > now()
+          AND updated_at > now() - $6::double precision * interval '1 minute'
+          AND ($7::uuid IS NULL OR user_id <> $7::uuid)
+          AND ${inBox}
+        GROUP BY 1, 2
+       HAVING count(*) >= $8`,
+      [
+        ...box,
+        COMMUNITY_LIMITS.activityGridDeg,
+        COMMUNITY_LIMITS.shareStaleMinutes,
+        viewerId,
+        COMMUNITY_LIMITS.minBoatsPerCell,
+      ],
+    ),
+    // One person saying the same thing of the same place many times said it once.
+    query<{ category: CommunityReportCategory; latitude: number; longitude: number }>(
+      `SELECT category, latitude, longitude FROM (
+       SELECT DISTINCT user_id, category,
+              (floor(ST_Y(position::geometry) / $5) + 0.5) * $5 AS latitude,
+              (floor(ST_X(position::geometry) / $5) + 0.5) * $5 AS longitude
+         FROM community_reports
+        WHERE status = 'visible'
+          AND expires_at > now()
+          AND created_at > now() - $6::double precision * interval '1 hour'
+          AND ($7::uuid IS NULL OR user_id <> $7::uuid)
+          AND ${inBox}) AS said
+        LIMIT 2000`,
+      [...box, COMMUNITY_LIMITS.reportGridDeg, COMMUNITY_LIMITS.summaryWindowHours, viewerId],
+    ),
+  ]);
+  const cells = boats.rows.map(toActivityCell);
+  const reports = said.rows.map(({ category, latitude, longitude }) => ({
+    category,
+    position: { latitude: Number(latitude), longitude: Number(longitude) },
+  }));
+  const near = <T extends { position: GeoPoint }>(entries: T[], point: GeoPoint): T[] =>
+    entries.filter(({ position }) => greatCircleKm(position, point) <= radiusKm);
+  return compareZoneActivity(
+    zones.map(({ id, point }) => ({
+      id,
+      point,
+      cells: near(cells, point),
+      reports: near(reports, point),
     })),
+    { from: trip.from, now: trip.now ?? new Date() },
   );
 }
 

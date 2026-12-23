@@ -20,8 +20,19 @@ export const WHY_TEXT: Record<RankedPfz['whyKind'], UiKey> = {
   nearest: 'pfzWhyNearest',
   nearestChecked: 'pfzWhyNearestChecked',
   lowerWaves: 'pfzWhyLowerWaves',
+  fewerBoats: 'pfzWhyFewerBoats',
+  fewerBoatsWaves: 'pfzWhyFewerBoatsWaves',
   alternative: 'pfzWhyAlternative',
 };
+
+/** Shared positions say who is out now; after this long they no longer do. */
+const ACTIVITY_HOLDS_MS = 60 * 60_000;
+
+/** An answer left open: its boats may have moved on, so it is no longer called less busy. */
+export function activityIsOld(zone: RankedPfz, now = Date.now()): boolean {
+  const at = zone.advisory.activity?.observedAt;
+  return at != null && now - Date.parse(at) > ACTIVITY_HOLDS_MS;
+}
 
 /** "27 km away", or "distance unknown". */
 export function distanceText(zone: RankedPfz, t: Translate): string {
@@ -42,7 +53,7 @@ export function whyText(zone: RankedPfz, t: Translate, locale = 'en'): string {
       w: restrictionReason(restriction, t, locale) ?? geofenceWarning ?? '',
     });
   }
-  return t(WHY_TEXT[zone.whyKind], { d: distanceText(zone, t) });
+  return t(WHY_TEXT[zone.whyKind], { d: distanceText(zone, t), e: zone.extraKm ?? 0 });
 }
 
 export type SpotTag = {
@@ -62,23 +73,20 @@ const STANDING_TAG: Readonly<Record<Exclude<ZoneStanding, null>, SpotTag>> = {
 
 /**
  * One decision, then the plain facts to compare by. "Nearest" is a distance, not
- * advice, so it is never a badge beside the decision. `fewerBoats` is
- * set only from real community reports (`compareCrowding`); there is no
+ * advice, so it is never a badge beside the decision. "Fewer boats" comes
+ * only from positions fishermen share (`compareZoneActivity`); there is no
  * other way for a spot to be called less busy. `standing` comes from the one
  * judgement of the trip: a place in the list alone never says "Recommended".
  */
-export function spotTags(
-  zone: RankedPfz,
-  standing: ZoneStanding = null,
-  fewerBoats = false,
-): SpotTag[] {
+export function spotTags(zone: RankedPfz, standing: ZoneStanding = null): SpotTag[] {
   const tags: SpotTag[] = [];
   if (!zone.usable) return [{ key: 'pfzOldBadge', tone: 'warn' }];
   if (zone.advisory.geofenceWarning) tags.push({ key: 'pfzAvoidBadge', tone: 'bad' });
   else if (standing) tags.push(STANDING_TAG[standing]);
   if (zone.nearest) tags.push({ key: 'tagNearest', tone: 'info', quiet: true });
   if (zone.lowerWaves) tags.push({ key: 'tagLowerWaves', tone: 'info', quiet: true });
-  if (fewerBoats) tags.push({ key: 'tagFewerBoats', tone: 'info', quiet: true });
+  if (zone.fewerBoats && !activityIsOld(zone))
+    tags.push({ key: 'tagFewerBoats', tone: 'info', quiet: true });
   if (zone.check !== 'full' && !zone.advisory.geofenceWarning && standing === null) {
     tags.push({ key: 'tagMoreInfo', tone: 'warn' });
   }

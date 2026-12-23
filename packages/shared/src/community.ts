@@ -103,7 +103,7 @@ export type CommunityDataStatus = 'available' | 'limited' | 'none' | 'unavailabl
  */
 export type CommunityCrowding = 'reported_crowded' | 'activity_reported' | 'unknown';
 
-/** Structured evidence, shaped for the future Smart PFZ ranking. */
+/** What was shared around one place. Zones are compared by `compareZoneActivity`. */
 export interface CommunityEvidence {
   status: CommunityDataStatus;
   centre: GeoPoint;
@@ -126,18 +126,11 @@ export interface CommunityEvidence {
   source: 'community_user_reported';
 }
 
-/** Evidence for one INCOIS advisory, keyed by its id. */
-export interface PfzCommunityEvidence {
-  pfzId: string;
-  evidence: CommunityEvidence;
-}
-
 /** What a chat answer carries for the map and the brief. */
 export interface CommunityFindings {
   evidence: CommunityEvidence;
   reports: CommunityReport[];
   activity: SharedActivityCell[];
-  aroundPfz: PfzCommunityEvidence[];
 }
 
 export interface CommunityLayer {

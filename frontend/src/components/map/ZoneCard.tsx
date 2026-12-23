@@ -8,13 +8,17 @@ import {
 } from '@saagardrishti/shared';
 
 import { ROUTE_STATUS_STYLE } from '../RouteCards';
+import { SaveTripButton, type OfflineKit } from '../SavedTripCard';
 import { SpotLabels } from '../SpotLabels';
 import { TripNote } from '../TripNote';
+import { ZoneActivityNote } from '../ZoneActivityNote';
 import type { RoutePlanner } from '@/hooks/useRoutePlanner';
 import { uiText } from '@/lib/i18n';
 import type { RankedPfz } from '@/lib/pfzRanking';
 import { distanceText, whyText } from '@/lib/spotText';
 import { dayText } from '@/lib/tripContext';
+
+const KNOWN_ACTIVITY: ReadonlySet<string> = new Set(['lower', 'similar', 'higher']);
 
 /**
  * The fishing zone picked on the map or in the chat. Same number, distance and
@@ -30,6 +34,7 @@ export function ZoneCard({
   onClose,
   locale,
   compact = false,
+  offline = null,
 }: {
   zone: RankedPfz;
   /** The one judgement of the trip, or null when no answer made one. */
@@ -40,6 +45,8 @@ export function ZoneCard({
   locale: string;
   /** A phone with its sheet open: the map is a strip, and must stay a map. */
   compact?: boolean;
+  /** For keeping the trip on the phone, once a way there has been drawn. */
+  offline?: OfflineKit | null;
 }) {
   const t = uiText(locale);
   const { conditions, geofenceWarning } = zone.advisory;
@@ -125,6 +132,13 @@ export function ZoneCard({
         <p className="mt-1 text-sm font-medium text-danger-ink">{whyText(zone, t, locale)}</p>
       ) : null}
 
+      {/* Only for the zone that was picked, and only when there is something to say. */}
+      {conditions && zone.usable && KNOWN_ACTIVITY.has(zone.advisory.activity?.level ?? '') ? (
+        <dl className={`mt-1 text-sm text-ink ${extra}`}>
+          <ZoneActivityNote zone={zone} t={t} locale={locale} />
+        </dl>
+      ) : null}
+
       <div aria-live="polite" className={`mt-1 text-sm ${extra}`}>
         {planner.loading ? (
           <p className="text-ocean">{t(way ? 'tripUpdating' : 'routePlanning')}</p>
@@ -146,13 +160,19 @@ export function ZoneCard({
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={onPlan}
-        className="mt-2 min-h-11 w-full rounded-full bg-ocean px-4 lg:mt-3 lg:min-h-12 text-base font-semibold text-white hover:bg-ocean-dark"
-      >
-        {t('viewDetails')}
-      </button>
+      <div className="mt-2 flex flex-wrap items-start gap-2 lg:mt-3 lg:flex-col lg:items-stretch">
+        <button
+          type="button"
+          onClick={onPlan}
+          className="min-h-11 flex-1 rounded-full bg-ocean px-4 text-base font-semibold text-white hover:bg-ocean-dark lg:min-h-12 lg:flex-none"
+        >
+          {t('viewDetails')}
+        </button>
+        {/* With no connection there is nothing to save, and little room. */}
+        {offline && way && !offline.offline ? (
+          <SaveTripButton kit={offline} planner={planner} locale={locale} t={t} />
+        ) : null}
+      </div>
     </section>
   );
 }

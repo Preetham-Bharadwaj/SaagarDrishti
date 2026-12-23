@@ -4,7 +4,6 @@ import type {
   AnswerClaim,
   AnswerDetails,
   Capability,
-  CommunityEvidence,
   CommunityReportCategory,
   Evidence,
   MarineAlert,
@@ -13,6 +12,8 @@ import type {
   PfzState,
 } from '@saagardrishti/shared';
 import {
+  decidesTrip,
+  type WarningRelevance,
   askDeparture,
   describeSafetyAlert,
   durationText,
@@ -31,6 +32,7 @@ import {
   type RouteNote,
   type RouteOption,
   type SafetyAlert,
+  type ZoneActivity,
 } from '@saagardrishti/shared';
 
 import { formatIst, windowFor, type Agent, type AgentContext, type AgentOutput } from './types';
@@ -55,7 +57,6 @@ import type { LlmProviderName } from '../llm/providers';
 import { localeLabel } from '../llm/language';
 import type { QueryIntent } from '../llm/planner';
 import { matchShownZone } from '../services/conversationContext';
-import { compareCrowding } from '../services/zoneComparison';
 import { logger } from '../utils/logger';
 import { bearingDeg, compassLabel, haversineKm } from '../utils/geo';
 
@@ -69,6 +70,14 @@ import { bearingDeg, compassLabel, haversineKm } from '../utils/geo';
  */
 const MAX_ZONES_IN_ANSWER = 3;
 const MAX_ALERTS_IN_ANSWER = 2;
+/** Why an official warning was not counted against the trip. */
+const WHY_ASIDE: Partial<Record<WarningRelevance, string>> = {
+  land: 'A warning about the land; nothing in it says it reaches the harbour or the sea.',
+  personal: 'About heat or cold for people, not about the sea.',
+  uncertain: 'It could not be confirmed whether it affects the harbour or the fishing area.',
+  outside_area: 'Drawn for an area away from this trip.',
+  outside_time: 'Not in force at the time of this trip.',
+};
 const MAX_FACTORS_IN_ANSWER = 3;
 
 /**
@@ -96,6 +105,8 @@ const MAX_FACTORS_IN_ANSWER = 3;
 export type SectionKey =
   | 'conditions'
   | 'warnings'
+  /** Official, but about the land, about people, or about elsewhere: with the reason. */
+  | 'other_warnings'
   | 'pfz'
   /** "Which zones should I stay away from?" */
   | 'avoid'
@@ -130,7 +141,7 @@ export interface ResponseBrief {
  * a fisherman cannot be left to find for himself in a tab. Withholding either
  * to keep an answer short is the wrong direction of error.
  */
-const ALWAYS_KEEP: ReadonlySet<SectionKey> = new Set(['warnings', 'zones']);
+const ALWAYS_KEEP: ReadonlySet<SectionKey> = new Set(['warnings', 'other_warnings', 'zones']);
 
 /**
  * What each intent asks for, beyond `ALWAYS_KEEP`.
@@ -192,6 +203,12 @@ const SECTIONS_BY_CAPABILITY: Readonly<Record<Capability, readonly SectionKey[]>
   EXPLAIN_ROUTE: ['route'],
   EXPLAIN_PREVIOUS_RESULT: ['choice'],
   EXPLAIN_ALERT: ['monitoring'],
+  COMPARE_TIMES: ['conditions', 'checked'],
+  PLAN_RETURN_TIME: ['conditions', 'checked'],
+  TRAVEL_TIME: ['route'],
+  EXPLAIN_DECISION: ['conditions', 'why', 'checked'],
+  EXPLAIN_SOURCES: [],
+  EXPLAIN_LIMIT: [],
   GENERAL_MARINE_QUERY: [],
 };
 
@@ -199,6 +216,7 @@ const SECTIONS_BY_CAPABILITY: Readonly<Record<Capability, readonly SectionKey[]>
 const SECTION_AGENTS: Readonly<Record<SectionKey, readonly AgentName[]>> = {
   conditions: ['weather_agent'],
   warnings: ['weather_agent', 'gis_risk_agent'],
+  other_warnings: ['gis_risk_agent'],
   checked: ['weather_agent', 'gis_risk_agent'],
   pfz: ['pfz_agent'],
   avoid: ['pfz_agent', 'weather_agent', 'gis_risk_agent'],
@@ -353,9 +371,9 @@ function choiceLines(context: AgentContext, findings: AgentFindings): string[] {
       ? `Marked to avoid: ${target.geofenceWarning}`
       : 'No boundary or restricted-area warning was found for it.',
   );
-  // How busy a zone is comes only from real reports, never from a model.
+  // How busy a zone is comes only from positions people share, never from a model.
   lines.push(
-    'How many boats are there is not part of this order: only community reports could tell, and they are counted separately.',
+    `${describeActivity(target.activity)} Boats decide the order only between zones that are alike in safety, sea and distance.`,
   );
   return lines;
 }
@@ -655,22 +673,24 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-function describeCommunityArea(evidence: CommunityEvidence): string {
-  if (evidence.status === 'none') {
-    return 'no community reports — crowding unknown';
-  }
-  const parts: string[] = [];
-  if (evidence.participatingVessels > 0) {
-    parts.push(plural(evidence.participatingVessels, 'participating boat', 'participating boats'));
-  }
-  if (evidence.crowdingReports > 0) {
-    parts.push(plural(evidence.crowdingReports, 'crowding report', 'crowding reports'));
-  }
-  const others = evidence.activityReports - evidence.crowdingReports;
-  if (others > 0) {
-    parts.push(plural(others, 'other report', 'other reports'));
-  }
-  return parts.join(', ');
+/** What is shared near one zone, in English for the brief. Unknown is never "none". */
+function describeActivity(activity: ZoneActivity | undefined): string {
+  if (!activity || activity.level === 'unavailable') return 'Shared boat positions: not read.';
+  if (activity.level === 'later') return 'Shared boat positions: only about now, not this trip.';
+  const boats =
+    activity.boats === null
+      ? 'too few boats share a position near it to say how many are there'
+      : `${plural(activity.boats, 'participating boat', 'participating boats')} within ${activity.radiusKm} km`;
+  const beside = { lower: ', fewer than near other zones', higher: ', more than near other zones' };
+  return `Shared boat positions: ${boats}${activity.level === 'lower' || activity.level === 'higher' ? beside[activity.level] : ''}.`;
+}
+
+/** The reports near a zone by kind: "2 rough sea, 1 good catch". */
+function reportedNear(activity: ZoneActivity | undefined): string {
+  return (Object.entries(activity?.reports ?? {}) as Array<[CommunityReportCategory, number]>)
+    .sort((a, b) => b[1] - a[1])
+    .map(([category, count]) => `${count} ${CATEGORY_WORDS[category]}`)
+    .join(', ');
 }
 
 /**
@@ -731,18 +751,14 @@ export function communityLines(findings: AgentFindings): string[] {
     }
   }
 
-  // Around each INCOIS zone. Listed by distance, never ranked as "quieter":
-  // a zone with no reports may simply be one nobody using the app has visited.
-  const pfzById = new Map((findings.pfz ?? []).map((advisory) => [advisory.id, advisory]));
-  for (const { pfzId, evidence: around } of community.aroundPfz) {
-    const advisory = pfzById.get(pfzId);
-    if (!advisory || advisory.distanceKm === null) {
-      continue;
-    }
-    const bearing =
-      advisory.bearingDeg === null ? '' : ` to the ${compassLabel(advisory.bearingDeg)}`;
+  // Around each INCOIS zone. One with nothing shared may simply be one nobody using
+  // the app has visited, so it is never called quiet.
+  for (const zone of findings.pfz ?? []) {
+    if (!zone.activity || zone.distanceKm === null) continue;
+    const number = zoneNumber(findings, zone.id);
+    const reported = reportedNear(zone.activity);
     lines.push(
-      `Fishing zone ${((n) => (n === null ? '' : `${n}, `))(zoneNumber(findings, pfzId))}${advisory.distanceKm.toFixed(0)} km${bearing}: ${describeCommunityArea(around)}.`,
+      `Fishing zone${number === null ? '' : ` ${number}`} (${zone.distanceKm.toFixed(0)} km): ${describeActivity(zone.activity)}${reported ? ` Reported there: ${reported}.` : ''}`,
     );
   }
 
@@ -924,7 +940,7 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
   // One headline issued separately for several states is one warning to a
   // reader, not three; listing each copy pushed the real answer off screen.
   const alertsByHeadline = new Map<string, { alert: MarineAlert; areas: string[] }>();
-  for (const alert of findings.alerts ?? []) {
+  for (const alert of (findings.alerts ?? []).filter(decidesTrip)) {
     const key = `${alert.issuedBy}::${alert.headline}`;
     const entry = alertsByHeadline.get(key) ?? { alert, areas: [] };
     for (const area of alert.areas) {
@@ -958,6 +974,25 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
   }
   if (officialLines.length > 0) {
     sections.push({ key: 'warnings', heading: 'Official warnings in force', lines: officialLines });
+  }
+  const others = (findings.alerts ?? []).filter((alert) => !decidesTrip(alert));
+  if (others.length > 0) {
+    sections.push({
+      key: 'other_warnings',
+      heading: 'Other official warnings (not counted as a danger at sea)',
+      lines: [
+        ...new Set(
+          others.map(
+            (alert) =>
+              `${alert.issuedBy} (${alert.severity}): ${quoteExternal(alert.headline).replace(/\.\s*$/, '')}${
+                alert.areas.length > 0
+                  ? ` — ${alert.areas.slice(0, 2).map(quoteExternal).join(', ')}`
+                  : ''
+              }. ${WHY_ASIDE[alert.reading?.relevance ?? 'uncertain'] ?? ''}`,
+          ),
+        ),
+      ].slice(0, MAX_ALERTS_IN_ANSWER),
+    });
   }
 
   // --- Fishing zones -------------------------------------------------------
@@ -1356,11 +1391,10 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
     findings.community.evidence.status !== 'unavailable' &&
     context.plan.capabilities.includes('FIND_LESS_CROWDED_PFZ')
   ) {
-    const crowding = compareCrowding(findings.community.aroundPfz);
-    const number = crowding.kind === 'fewest' ? zoneNumber(findings, crowding.pfzId) : null;
+    const less = (findings.zoneRanking ?? []).find((zone) => zone.fewerBoats);
     community.unshift(
-      crowding.kind === 'fewest'
-        ? `Fewest reported boats: ${number === null ? 'the zone marked below' : `zone ${number}`}, among the ${crowding.observed} zones with reports. Zones with no reports are unknown, not empty.`
+      less
+        ? `Fewer reported boats: zone ${less.rank}, among the zones with enough boats sharing to compare. Zones with no reports are unknown, not empty.`
         : 'There are not enough reports to say which zone has fewer boats. No reports does not mean no boats.',
     );
   }
@@ -1534,6 +1568,8 @@ export interface ComposedAnswer {
   /** Set when part of the text had to stay in English. */
   partlyEnglish?: boolean;
   brief?: ResponseBrief;
+  /** What the answer lacked of what was asked: see `answerRelevance.ts`. */
+  repaired?: string[];
   modelCalls: number;
 }
 
@@ -1600,6 +1636,7 @@ export async function composeAnswer(
     usedModel: false,
     brief,
     modelCalls: 0,
+    ...(said.repaired ? { repaired: said.repaired } : {}),
     ...(partlyEnglish ? { partlyEnglish } : {}),
     ...more,
   });

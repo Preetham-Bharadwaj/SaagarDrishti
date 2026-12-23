@@ -4,6 +4,7 @@ import type {
   AgentName,
   AgentStatus,
   ConversationTurn,
+  DepartureHarbour,
   Evidence,
   GeoPoint,
   SafetyReport,
@@ -36,6 +37,8 @@ export interface AgentContext {
    * what this conversation was shown. Null when it points at none.
    */
   shownZone?: ShownZone | null;
+  /** How far the zones shown before lie, so that "any reports?" looks as far as they do. */
+  zonesReachKm?: number;
   /** They pointed at a zone that was shown for another harbour or coast. */
   zoneElsewhere?: boolean;
   /** Set when the position is not a fresh fix of the user's own. */
@@ -43,6 +46,8 @@ export interface AgentContext {
   /** True when the answer is for a place named over the user's real position. */
   placeIsNamed?: boolean;
   /** Set when the user is inland and the nearest port stands in for them. */
+  /** The harbour they have just said they leave from now. */
+  departure?: DepartureHarbour | null;
   nearestPort?: { label: string; km: number } | null;
   /** What the safety layer found, for the writer. */
   safety?: SafetyReport | null;

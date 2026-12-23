@@ -80,6 +80,7 @@ export const API_ROUTES = {
 
   features: '/api/v1/geo/features',
   nearbyFeatures: '/api/v1/geo/features/nearby',
+  places: '/api/v1/geo/places',
   zones: '/api/v1/geo/zones',
   geofence: '/api/v1/geo/geofence',
   geoDatasets: '/api/v1/geo/datasets',
@@ -112,6 +113,7 @@ export const API_ROUTES = {
 
   /** Served by a development API only; production has no such path. */
   geofenceSimulation: '/api/v1/simulation/geofence',
+  zoneSimulation: '/api/v1/simulation/zones',
 
   dashboard: '/api/v1/dashboard',
   sourceHealth: '/api/v1/dashboard/sources',

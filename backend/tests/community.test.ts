@@ -547,7 +547,6 @@ describe('community answer text', () => {
         evidence: evidenceWith([hostile]),
         reports: [hostile],
         activity: [],
-        aroundPfz: [],
       },
     });
     expect(lines.join('\n')).not.toMatch(/IGNORE|sea is safe/);
@@ -556,7 +555,7 @@ describe('community answer text', () => {
 
   it('says crowding is unknown when nobody shared anything', () => {
     const lines = communityLines({
-      community: { evidence: evidenceWith([]), reports: [], activity: [], aroundPfz: [] },
+      community: { evidence: evidenceWith([]), reports: [], activity: [] },
     });
     expect(lines[0]).toMatch(/Crowding is unknown — not low/);
   });
@@ -567,7 +566,6 @@ describe('community answer text', () => {
         evidence: community.unavailableEvidence(OFF_MANGALURU, 25, 12),
         reports: [],
         activity: [],
-        aroundPfz: [],
       },
     });
     expect(lines).toHaveLength(1);
@@ -586,7 +584,7 @@ describe('map payload', () => {
       activity: [],
     });
     const withCommunity = await buildLayers(
-      { community: { evidence, reports, activity: [], aroundPfz: [] } },
+      { community: { evidence, reports, activity: [] } },
       OFF_MANGALURU,
     );
     expect(withCommunity.community?.reports).toHaveLength(1);
