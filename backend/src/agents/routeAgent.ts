@@ -73,7 +73,14 @@ async function destinationFor(context: AgentContext): Promise<Destination | { no
 
   const onMap = client.route;
   const aboutShownRoute =
-    has('EXPLAIN_ROUTE') || has('COMPARE_ROUTES') || asksAboutRouteCrossing(context.question);
+    has('EXPLAIN_ROUTE') ||
+    has('COMPARE_ROUTES') ||
+    asksAboutRouteCrossing(context.question) ||
+    // "How long will it take?" names no trip: it is the one on their map.
+    ((has('TRAVEL_TIME') || has('PLAN_FISHING_ROUTE')) &&
+      !has('RETURN_TO_SHORE') &&
+      hint === null &&
+      !namesFishingZone(context.question));
   const otherTrip = namesFishingZone(context.question) && onMap?.destinationType !== 'fishing_zone';
   if (aboutShownRoute && !named && !context.shownZone && onMap && !otherTrip) {
     // Another way home is another harbour; another way to a zone is another path.

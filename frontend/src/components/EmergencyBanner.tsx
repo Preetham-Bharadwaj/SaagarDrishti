@@ -1,6 +1,6 @@
 'use client';
 
-import { emergencyText, RESCUE_CONTACTS, type GeoPoint } from '@saagardrishti/shared';
+import { emergencyText, RESCUE_CONTACTS, type EmergencyPlace } from '@saagardrishti/shared';
 
 import { uiText } from '@/lib/i18n';
 
@@ -9,12 +9,12 @@ import { uiText } from '@/lib/i18n';
  * before anything is sent. Works with no network: a phone can often still call.
  */
 export function EmergencyBanner({
-  position,
+  place,
   locale,
   onClose,
 }: {
-  /** Only a recent fix: a wrong position is worse than none here. */
-  position: GeoPoint | null;
+  /** Only what may honestly be read out: a wrong position is worse than none here. */
+  place: EmergencyPlace;
   locale: string;
   onClose: () => void;
 }) {
@@ -24,7 +24,7 @@ export function EmergencyBanner({
       role="alert"
       className="relative z-[1600] shrink-0 border-b-2 border-signal-coral bg-[#7f1d1d] px-4 py-3 text-white"
     >
-      <p className="text-base leading-snug font-medium">🆘 {emergencyText(locale, position)}</p>
+      <p className="text-base leading-snug font-medium">🆘 {emergencyText(locale, place)}</p>
       <div className="mt-2 flex flex-wrap gap-2">
         {[RESCUE_CONTACTS.coastGuard, RESCUE_CONTACTS.national].map((number) => (
           <a

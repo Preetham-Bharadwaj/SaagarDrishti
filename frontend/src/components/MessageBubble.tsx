@@ -1,8 +1,6 @@
 'use client';
 
 import {
-  SAFETY_DISCLAIMER,
-  SAFETY_DISCLAIMER_TEXT,
   SUPPORTED_LOCALES,
   type AssistantMetadata,
   type ChatMessage,
@@ -17,7 +15,8 @@ import { RiskBadge } from './RiskBadge';
 import { dayText } from '@/lib/tripContext';
 import { uiText, type UiKey } from '@/lib/i18n';
 import { downloadReport } from '@/lib/report';
-import { isVoiceOutputSupported, speakText, spokenAnswer, stopSpeaking } from '@/lib/speech';
+import { isVoiceOutputSupported, speakText, stopSpeaking } from '@/lib/speech';
+import { isStandingNote } from '@/lib/standingNote';
 
 type Panel = 'details' | 'sources' | 'agents';
 
@@ -45,12 +44,6 @@ function languageBadge(metadata: AssistantMetadata): string | null {
   return `${entry?.endonym ?? metadata.locale} + English`;
 }
 
-/** The app shows the standing safety note itself, always, by the message box. */
-const STANDING_NOTES: ReadonlySet<string> = new Set([
-  SAFETY_DISCLAIMER,
-  ...Object.values(SAFETY_DISCLAIMER_TEXT),
-]);
-
 /** The answer, with any caveat of its own set apart beneath it. */
 function AnswerText({ content }: { content: string }) {
   const lines = content.split('\n');
@@ -58,7 +51,7 @@ function AnswerText({ content }: { content: string }) {
   const caveats = lines
     .filter(isCaveat)
     .map((line) => line.replace(/^\s*⚠\s*/, '').trim())
-    .filter((line) => line.length > 0 && !STANDING_NOTES.has(line));
+    .filter((line) => line.length > 0 && !isStandingNote(line));
   const body = lines
     .filter((line) => !isCaveat(line))
     .join('\n')
@@ -123,6 +116,7 @@ export function MessageBubble({
     setIsDeveloper(new URLSearchParams(window.location.search).get('dev') === '1');
   }, []);
   const [speaking, setSpeaking] = useState(false);
+  const [noVoice, setNoVoice] = useState(false);
 
   const language = metadata ? languageBadge(metadata) : null;
 
@@ -230,11 +224,13 @@ export function MessageBubble({
                   return;
                 }
                 setSpeaking(true);
+                setNoVoice(false);
                 // Even an answer no model could translate opens with a
                 // summary in this language, and that is the part to hear.
-                speakText(spokenAnswer(message.content), metadata?.locale ?? 'en', () =>
-                  setSpeaking(false),
-                );
+                speakText(message.content, metadata?.locale ?? 'en', (outcome) => {
+                  setSpeaking(false);
+                  setNoVoice(outcome === 'no_voice');
+                });
               }}
               className={`${iconButton} ${speaking ? 'bg-ocean-soft text-ocean' : ''}`}
             >
@@ -294,6 +290,13 @@ export function MessageBubble({
           ) : null}
           <span className="px-1 text-xs text-muted">{formatTime(message.createdAt)}</span>
         </div>
+        {noVoice ? (
+          <p role="status" className="text-sm text-muted">
+            {t('voiceNoVoice', {
+              lang: SUPPORTED_LOCALES.find(({ code }) => code === metadata?.locale)?.endonym ?? '',
+            })}
+          </p>
+        ) : null}
       </div>
     </div>
   );

@@ -29,7 +29,7 @@ const { pfzAgent } = await import('../src/agents/pfzAgent');
 const { buildBrief, composeAnswer } = await import('../src/agents/responseAgent');
 const { planWithRules } = await import('../src/llm/planner');
 const { buildDirectives } = await import('../src/services/agentOrchestrator');
-const { rankZones } = await import('../src/services/zoneComparison');
+const { numberZones } = await import('../src/services/zoneComparison');
 
 const HERE = { latitude: 12.87, longitude: 74.75 };
 const NOW = new Date('2026-12-17T06:00:00Z');
@@ -334,13 +334,7 @@ async function answer(question = 'Where is the nearest fishing zone?', locale = 
   const output = await pfzAgent.run(context);
   const { findings } = output;
   findings.pfz = findings.pfz?.map((zone) => ({ ...zone, conditions: CHECKED }));
-  findings.zoneRanking = rankZones(findings.pfz ?? [], HERE, []).map((zone) => ({
-    id: zone.advisory.id,
-    rank: zone.rank,
-    recommended: zone.recommended,
-    nearest: zone.nearest,
-    check: zone.check,
-  }));
+  findings.zoneRanking = numberZones(findings.pfz ?? [], HERE).facts;
   const brief = buildBrief(context, findings);
   const text = brief.sections.flatMap((section) => section.lines).join('\n');
   return { context, output, findings, text };
@@ -393,6 +387,23 @@ describe('from the INCOIS reply to the answer', () => {
         buildDirectives(context.plan, findings, layers as never, null).selectedPfzId,
       ).toBeNull();
     }
+  });
+
+  it('opens the zone that the route of the answer goes to, not the first in the list', async () => {
+    serve(collection(feature('near', 0, 74.7), feature('far', 0, 74.5)));
+    const { findings, context } = await answer();
+    const layers = { route: null, cyclones: [], alerts: [], zones: [], community: null };
+    const opened = (more: object) =>
+      buildDirectives(context.plan, { ...findings, ...more }, layers as never, null).selectedPfzId;
+    const to = (id: string, type = 'fishing_zone') => ({
+      routeAssessment: { options: [{ destination: { type, id } }] } as never,
+    });
+    expect(opened({})).toBe('near');
+    expect(opened(to('far'))).toBe('far');
+    expect(opened(to('far', 'harbour'))).toBe('near');
+    expect(opened(to('gone'))).toBe('near');
+    // Told to stay ashore: a route changes nothing about that.
+    expect(opened({ ...to('far'), risk: { ...findings.risk, level: 'severe' } })).toBeNull();
   });
 
   it('puts a current zone before an old one that is closer', async () => {

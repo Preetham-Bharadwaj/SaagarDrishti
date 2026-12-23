@@ -415,6 +415,36 @@ describe('another harbour in the same conversation', () => {
     expectTripFrom(await ask(ZONE_AND_ROUTE('Chennai Port', 'tomorrow')), 'Chennai Port', 1);
   });
 
+  it.each(['How far is it?', 'How long will it take?', 'Show me the route.'])(
+    'answers "%s" for the zone that is open, whichever route is still on the phone',
+    async (question) => {
+      const ask = conversationAt('Chennai Port');
+      await ask('Where are the closest fishing zones?');
+      await ask('Show me the second one.');
+      const [first, second] = [1, 2].map((n) =>
+        ZONES.find(({ id }) => id === zoneId('Chennai Port', n))!,
+      ) as [(typeof ZONES)[number], (typeof ZONES)[number]];
+      const routeTo = (zone: (typeof ZONES)[number]): ChatClientContext['route'] => ({
+        destinationType: 'fishing_zone',
+        destinationId: zone.id,
+        destination: zone.point,
+        origin: at('Chennai Port'),
+        mode: 'outbound',
+        assessedAt: new Date().toISOString(),
+        waveM: 1,
+        windKmh: 10,
+      });
+      for (const onPhone of [first, second]) {
+        const answer = await ask(question, {
+          selectedPfzId: second.id,
+          route: routeTo(onPhone),
+        });
+        expect(answer.metadata.layers?.routeAssessment?.options[0]?.destination.id).toBe(second.id);
+        expect(answer.metadata.map?.selectedPfzId).toBe(second.id);
+      }
+    },
+  );
+
   it('is the same from a stored advisory list', async () => {
     const read = advisories.getMockImplementation() as (origin: GeoPoint) => Promise<object>;
     advisories.mockImplementation(async (origin: GeoPoint) => ({

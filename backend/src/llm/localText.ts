@@ -10,7 +10,10 @@
 const EN = {
   askLocation: 'Where are you? Share your location, or tell me the nearest harbour.',
   askUnknownPlace:
-    'I do not know a coastal place in India called “{name}”. Which place do you mean?',
+    "I couldn't find {name}. Can you tell me the nearby fishing harbour or district?",
+  askDidYouMean: "I couldn't find {name}. Did you mean {list}?",
+  askPlaceAgain: 'All right. Which harbour or village is it?',
+  askWhichOne: 'Which {name} do you mean?',
   askWhichPlace: '“{name}” covers more than one stretch of coast. Which place do you mean?',
   placeOptions: 'For example: {list}.',
   askZone:
@@ -38,7 +41,10 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   en: EN,
   hi: {
     askLocation: 'आप कहाँ हैं? अपनी जगह साझा करें, या पास के बंदरगाह का नाम बताएँ।',
-    askUnknownPlace: 'मुझे भारत के तट पर “{name}” नाम की जगह नहीं मिली। आप किस जगह की बात कर रहे हैं?',
+    askUnknownPlace: 'मुझे {name} नहीं मिला। क्या आप पास का मछली बंदरगाह या ज़िला बता सकते हैं?',
+    askDidYouMean: 'मुझे {name} नहीं मिला। क्या आप {list} कह रहे हैं?',
+    askPlaceAgain: 'ठीक है। कौन सा बंदरगाह या गाँव है?',
+    askWhichOne: 'आप किस {name} की बात कर रहे हैं?',
     askWhichPlace: '“{name}” में तट के कई हिस्से आते हैं। आप किस जगह की बात कर रहे हैं?',
     placeOptions: 'जैसे: {list}।',
     askZone: 'आप किस मछली क्षेत्र की बात कर रहे हैं? पहले मुझसे मछली के क्षेत्र ढूँढने को कहें।',
@@ -58,8 +64,10 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   mr: {
     askLocation: 'तुम्ही कुठे आहात? तुमचे ठिकाण शेअर करा, किंवा जवळच्या बंदराचे नाव सांगा.',
-    askUnknownPlace:
-      'भारताच्या किनाऱ्यावर “{name}” नावाचे ठिकाण मला सापडले नाही. तुम्हाला कोणते ठिकाण म्हणायचे आहे?',
+    askUnknownPlace: 'मला {name} सापडले नाही. जवळचे मासेमारी बंदर किंवा जिल्हा सांगाल का?',
+    askDidYouMean: 'मला {name} सापडले नाही. तुम्हाला {list} म्हणायचे आहे का?',
+    askPlaceAgain: 'ठीक आहे. कोणते बंदर किंवा गाव आहे?',
+    askWhichOne: 'तुम्हाला कोणते {name} म्हणायचे आहे?',
     askWhichPlace: '“{name}” मध्ये किनाऱ्याचे अनेक भाग येतात. तुम्हाला कोणते ठिकाण म्हणायचे आहे?',
     placeOptions: 'उदाहरणार्थ: {list}.',
     askZone: 'तुम्ही कोणत्या मासेमारी क्षेत्राबद्दल विचारत आहात? आधी मला मासेमारी क्षेत्रे शोधायला सांगा.',
@@ -79,7 +87,10 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   bn: {
     askLocation: 'আপনি কোথায় আছেন? আপনার অবস্থান জানান, অথবা কাছের বন্দরের নাম বলুন।',
-    askUnknownPlace: 'ভারতের উপকূলে “{name}” নামে কোনো জায়গা পেলাম না। আপনি কোন জায়গার কথা বলছেন?',
+    askUnknownPlace: 'আমি {name} খুঁজে পাইনি। কাছের মাছ ধরার বন্দর বা জেলার নাম বলবেন?',
+    askDidYouMean: 'আমি {name} খুঁজে পাইনি। আপনি কি {list} বলতে চাইছেন?',
+    askPlaceAgain: 'ঠিক আছে। কোন বন্দর বা গ্রাম?',
+    askWhichOne: 'আপনি কোন {name}-এর কথা বলছেন?',
     askWhichPlace: '“{name}” বলতে উপকূলের একাধিক অংশ বোঝায়। আপনি কোন জায়গার কথা বলছেন?',
     placeOptions: 'যেমন: {list}।',
     askZone: 'আপনি কোন মাছ ধরার এলাকার কথা বলছেন? আগে আমাকে মাছ ধরার এলাকা খুঁজতে বলুন।',
@@ -100,7 +111,11 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   ta: {
     askLocation:
       'நீங்கள் எங்கே இருக்கிறீர்கள்? உங்கள் இடத்தைப் பகிருங்கள், அல்லது அருகிலுள்ள துறைமுகத்தின் பெயரைச் சொல்லுங்கள்.',
-    askUnknownPlace: 'இந்தியக் கடற்கரையில் “{name}” என்ற இடம் எனக்குத் தெரியவில்லை. எந்த இடத்தைச் சொல்கிறீர்கள்?',
+    askUnknownPlace:
+      '{name} எனக்குக் கிடைக்கவில்லை. அருகிலுள்ள மீன்பிடித் துறைமுகம் அல்லது மாவட்டத்தைச் சொல்ல முடியுமா?',
+    askDidYouMean: '{name} கிடைக்கவில்லை. {list} என்று சொல்கிறீர்களா?',
+    askPlaceAgain: 'சரி. எந்தத் துறைமுகம் அல்லது ஊர்?',
+    askWhichOne: 'எந்த {name} என்று சொல்கிறீர்கள்?',
     askWhichPlace: '“{name}” கடற்கரையின் பல பகுதிகளைக் குறிக்கும். எந்த இடத்தைச் சொல்கிறீர்கள்?',
     placeOptions: 'உதாரணமாக: {list}.',
     askZone: 'எந்த மீன்பிடி பகுதியைக் கேட்கிறீர்கள்? முதலில் மீன்பிடி பகுதிகளைத் தேடச் சொல்லுங்கள்.',
@@ -122,7 +137,10 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   te: {
     askLocation: 'మీరు ఎక్కడ ఉన్నారు? మీ స్థానాన్ని పంచుకోండి, లేదా దగ్గరి ఓడరేవు పేరు చెప్పండి.',
-    askUnknownPlace: 'భారత తీరంలో “{name}” అనే చోటు నాకు దొరకలేదు. మీరు ఏ చోటు గురించి అడుగుతున్నారు?',
+    askUnknownPlace: 'నాకు {name} దొరకలేదు. దగ్గరలోని చేపల రేవు లేదా జిల్లా పేరు చెప్పగలరా?',
+    askDidYouMean: 'నాకు {name} దొరకలేదు. మీరు {list} అంటున్నారా?',
+    askPlaceAgain: 'సరే. ఏ ఓడరేవు లేదా ఊరు?',
+    askWhichOne: 'మీరు ఏ {name} గురించి అడుగుతున్నారు?',
     askWhichPlace: '“{name}” అంటే తీరంలో చాలా భాగాలు వస్తాయి. మీరు ఏ చోటు గురించి అడుగుతున్నారు?',
     placeOptions: 'ఉదాహరణకు: {list}.',
     askZone: 'మీరు ఏ చేపల వేట ప్రాంతం గురించి అడుగుతున్నారు? ముందుగా చేపల వేట ప్రాంతాలు వెతకమని అడగండి.',
@@ -142,7 +160,10 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   ml: {
     askLocation: 'നിങ്ങൾ എവിടെയാണ്? നിങ്ങളുടെ സ്ഥലം പങ്കിടുക, അല്ലെങ്കിൽ അടുത്ത തുറമുഖത്തിന്റെ പേര് പറയുക.',
-    askUnknownPlace: 'ഇന്ത്യയുടെ തീരത്ത് “{name}” എന്ന സ്ഥലം എനിക്ക് കണ്ടെത്താനായില്ല. ഏത് സ്ഥലമാണ് ഉദ്ദേശിക്കുന്നത്?',
+    askUnknownPlace: '{name} കണ്ടെത്താനായില്ല. അടുത്തുള്ള മത്സ്യബന്ധന തുറമുഖമോ ജില്ലയോ പറയാമോ?',
+    askDidYouMean: '{name} കണ്ടെത്താനായില്ല. {list} ആണോ ഉദ്ദേശിച്ചത്?',
+    askPlaceAgain: 'ശരി. ഏത് തുറമുഖമോ ഗ്രാമമോ ആണ്?',
+    askWhichOne: 'ഏത് {name} ആണ് ഉദ്ദേശിക്കുന്നത്?',
     askWhichPlace: '“{name}” തീരത്തിന്റെ പല ഭാഗങ്ങൾ ഉൾപ്പെടുന്നതാണ്. ഏത് സ്ഥലമാണ് ഉദ്ദേശിക്കുന്നത്?',
     placeOptions: 'ഉദാഹരണത്തിന്: {list}.',
     askZone: 'ഏത് മീൻപിടിത്ത മേഖലയെക്കുറിച്ചാണ് ചോദിക്കുന്നത്? ആദ്യം മീൻപിടിത്ത മേഖലകൾ കണ്ടെത്താൻ പറയുക.',
@@ -162,7 +183,10 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   kn: {
     askLocation: 'ನೀವು ಎಲ್ಲಿದ್ದೀರಿ? ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಹಂಚಿಕೊಳ್ಳಿ, ಅಥವಾ ಹತ್ತಿರದ ಬಂದರಿನ ಹೆಸರು ಹೇಳಿ.',
-    askUnknownPlace: 'ಭಾರತದ ಕರಾವಳಿಯಲ್ಲಿ “{name}” ಎಂಬ ಸ್ಥಳ ನನಗೆ ಸಿಗಲಿಲ್ಲ. ನೀವು ಯಾವ ಸ್ಥಳದ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಿ?',
+    askUnknownPlace: 'ನನಗೆ {name} ಸಿಗಲಿಲ್ಲ. ಹತ್ತಿರದ ಮೀನುಗಾರಿಕೆ ಬಂದರು ಅಥವಾ ಜಿಲ್ಲೆಯನ್ನು ಹೇಳುತ್ತೀರಾ?',
+    askDidYouMean: 'ನನಗೆ {name} ಸಿಗಲಿಲ್ಲ. ನೀವು {list} ಎಂದು ಹೇಳುತ್ತಿದ್ದೀರಾ?',
+    askPlaceAgain: 'ಸರಿ. ಯಾವ ಬಂದರು ಅಥವಾ ಊರು?',
+    askWhichOne: 'ನೀವು ಯಾವ {name} ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಿ?',
     askWhichPlace: '“{name}” ಕರಾವಳಿಯ ಹಲವು ಭಾಗಗಳನ್ನು ಒಳಗೊಂಡಿದೆ. ನೀವು ಯಾವ ಸ್ಥಳದ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಿ?',
     placeOptions: 'ಉದಾಹರಣೆಗೆ: {list}.',
     askZone: 'ನೀವು ಯಾವ ಮೀನುಗಾರಿಕೆ ವಲಯದ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಿ? ಮೊದಲು ಮೀನುಗಾರಿಕೆ ವಲಯಗಳನ್ನು ಹುಡುಕಲು ಹೇಳಿ.',
@@ -182,7 +206,10 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   gu: {
     askLocation: 'તમે ક્યાં છો? તમારું સ્થાન શેર કરો, અથવા નજીકના બંદરનું નામ કહો.',
-    askUnknownPlace: 'ભારતના દરિયાકાંઠે “{name}” નામની જગ્યા મને મળી નહીં. તમે કઈ જગ્યાની વાત કરો છો?',
+    askUnknownPlace: 'મને {name} મળ્યું નહીં. નજીકનું માછીમારી બંદર કે જિલ્લો કહેશો?',
+    askDidYouMean: 'મને {name} મળ્યું નહીં. શું તમે {list} કહો છો?',
+    askPlaceAgain: 'ઠીક છે. કયું બંદર કે ગામ છે?',
+    askWhichOne: 'તમે કયા {name} ની વાત કરો છો?',
     askWhichPlace: '“{name}” માં કાંઠાના ઘણા ભાગ આવે છે. તમે કઈ જગ્યાની વાત કરો છો?',
     placeOptions: 'જેમ કે: {list}.',
     askZone: 'તમે કયા માછીમારી વિસ્તારની વાત કરો છો? પહેલાં મને માછીમારી વિસ્તારો શોધવા કહો.',
@@ -202,7 +229,10 @@ const TEXT: Readonly<Record<string, Readonly<Record<LocalTextKey, string>>>> = {
   },
   or: {
     askLocation: 'ଆପଣ କେଉଁଠି ଅଛନ୍ତି? ଆପଣଙ୍କ ସ୍ଥାନ ସେୟାର କରନ୍ତୁ, କିମ୍ବା ପାଖ ବନ୍ଦରର ନାମ କୁହନ୍ତୁ।',
-    askUnknownPlace: 'ଭାରତର ଉପକୂଳରେ “{name}” ନାମକ ସ୍ଥାନ ମୋତେ ମିଳିଲା ନାହିଁ। ଆପଣ କେଉଁ ସ୍ଥାନ କଥା କହୁଛନ୍ତି?',
+    askUnknownPlace: 'ମୋତେ {name} ମିଳିଲା ନାହିଁ। ପାଖ ମାଛଧରା ବନ୍ଦର କିମ୍ବା ଜିଲ୍ଲାର ନାମ କହିବେ କି?',
+    askDidYouMean: 'ମୋତେ {name} ମିଳିଲା ନାହିଁ। ଆପଣ {list} କହୁଛନ୍ତି କି?',
+    askPlaceAgain: 'ଠିକ୍ ଅଛି। କେଉଁ ବନ୍ଦର କିମ୍ବା ଗାଁ?',
+    askWhichOne: 'ଆପଣ କେଉଁ {name} କଥା କହୁଛନ୍ତି?',
     askWhichPlace: '“{name}” ରେ ଉପକୂଳର ଅନେକ ଅଂଶ ଆସେ। ଆପଣ କେଉଁ ସ୍ଥାନ କଥା କହୁଛନ୍ତି?',
     placeOptions: 'ଯେପରି: {list}।',
     askZone: 'ଆପଣ କେଉଁ ମାଛ ଧରିବା ଅଞ୍ଚଳ କଥା କହୁଛନ୍ତି? ପ୍ରଥମେ ମୋତେ ମାଛ ଧରିବା ଅଞ୍ଚଳ ଖୋଜିବାକୁ କୁହନ୍ତୁ।',

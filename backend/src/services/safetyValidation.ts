@@ -5,7 +5,7 @@ import type {
   SafetyReport,
   SourceRef,
 } from '@saagardrishti/shared';
-import { pfzUsable } from '@saagardrishti/shared';
+import { decidesTrip, pfzUsable } from '@saagardrishti/shared';
 
 import { windowFor } from '../agents/types';
 
@@ -101,7 +101,7 @@ export function validateSafety(input: SafetyInput): SafetyReport {
   }
 
   const inForce =
-    (findings.alerts ?? []).length +
+    (findings.alerts ?? []).filter(decidesTrip).length +
     (findings.bulletins ?? []).filter((bulletin) => bulletin.warning?.trim()).length +
     (findings.highSeas?.stormWarning ? 1 : 0);
   if (inForce > 0) {

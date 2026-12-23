@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import HomePage from '@/app/page';
 import { AuthProvider } from '@/hooks/useAuth';
 import * as api from '@/lib/api';
+import { uiText } from '@/lib/i18n';
 
 const map = vi.hoisted(() => ({ props: null as null | { selectedPfzId: string | null } }));
 vi.mock('next/dynamic', () => ({
@@ -481,5 +482,18 @@ describe('what went wrong', () => {
     await ask('Can I go today?');
     expect(document.body.textContent).toContain('Your question could not be answered');
     expect(document.body.innerHTML).not.toMatch(/API_KEY|localhost/);
+  });
+});
+
+describe('the way back, from a phone not known to be at sea', () => {
+  it('is asked in the chat and draws no trip out', async () => {
+    const plan = vi.spyOn(api, 'planRoute').mockRejectedValue(new Error('not to be called'));
+    const send = vi.spyOn(api, 'sendMessage').mockResolvedValue(answer('gps', null));
+    fireEvent.click(
+      screen.getAllByRole('button', { name: new RegExp(uiText('en')('qaReturnShore')) })[0]!,
+    );
+    await settle();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(plan).not.toHaveBeenCalled();
   });
 });

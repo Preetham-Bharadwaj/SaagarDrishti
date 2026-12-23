@@ -4,6 +4,7 @@ import type {
   ChatClientContext,
   Clarification,
   ConversationTurn,
+  DepartureHarbour,
   Evidence,
   ExecutionTask,
   GeoPoint,
@@ -80,6 +81,11 @@ export const GraphState = Annotation.Root({
     default: () => 'none',
   }),
   /** The port used because the user is inland, and how far from them it is. */
+  /** The harbour they said they now leave from: "Leave from Malpe instead." */
+  departure: Annotation<DepartureHarbour | null>({
+    reducer: (previous, next) => (next === undefined ? previous : next),
+    default: () => null,
+  }),
   nearestPort: Annotation<{ label: string; km: number } | null>({
     reducer: (_c, n) => n,
     default: () => null,
@@ -98,6 +104,12 @@ export const GraphState = Annotation.Root({
    */
   seaWide: Annotation<boolean>({ reducer: (_c, n) => n, default: () => false }),
   shownZone: Annotation<ShownZone | null>({ reducer: (_c, n) => n, default: () => null }),
+  /** The place given in reply to "which harbour?"; `question` is then the first one again. */
+  replyPlace: Annotation<string | null>({ reducer: (_c, n) => n, default: () => null }),
+  /** They said they are at sea, although the phone is on land. */
+  saysAtSea: Annotation<boolean>({ reducer: (_c, n) => n, default: () => false }),
+  /** Kinds of answer that were missing and were put right before sending. */
+  repaired: Annotation<string[]>({ reducer: (_c, n) => n, default: () => [] }),
   clarification: Annotation<Clarification | null>({ reducer: (_c, n) => n, default: () => null }),
 
   tasks: Annotation<ExecutionTask[]>({ reducer: (_c, n) => n, default: () => [] }),
