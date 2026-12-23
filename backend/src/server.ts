@@ -2,9 +2,10 @@ import type { Server } from 'node:http';
 
 import { createApp } from './app';
 import { env } from './config/env';
-import { checkDatabaseHealth, closePool, warmPool } from './db/pool';
+import { answerWithin, checkDatabaseHealth, closePool, warmPool } from './db/pool';
 import { startAlertPoller, stopAlertPoller } from './jobs/alertPoller';
 import { listFeatures } from './services/geoService';
+import { warmPlaces } from './services/placeService';
 import { hasInternationalBoundary, listZoneGeometries } from './services/zoneService';
 import { logger } from './utils/logger';
 
@@ -28,8 +29,12 @@ function reportRiskySettings(): void {
   }
 }
 
+/** Longer than the slowest honest read of the hosted database, and not for ever. */
+const DATABASE_ANSWER_MS = 60_000;
+
 async function start(): Promise<void> {
   reportRiskySettings();
+  answerWithin(DATABASE_ANSWER_MS);
   const app = createApp();
 
   const server: Server = app.listen(env.port, env.host, () => {
@@ -66,6 +71,7 @@ async function start(): Promise<void> {
       // Tables that hardly change, so that the first question finds them read.
       .then(() => Promise.all([listFeatures({ limit: 500 }), hasInternationalBoundary()]))
       .then(() => listZoneGeometries())
+      .then(warmPlaces)
       .catch(() => undefined);
     startAlertPoller();
   } else {

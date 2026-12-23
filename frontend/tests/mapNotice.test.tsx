@@ -67,6 +67,15 @@ afterEach(() => {
 });
 
 describe('what the map could not be drawn with', () => {
+  it('never keeps the chat waiting for a list that does not come', async () => {
+    vi.mocked(api.listZones).mockReturnValue(new Promise(() => undefined));
+    vi.mocked(api.listFeatures).mockReturnValue(new Promise(() => undefined));
+    await open();
+    const box = document.querySelector('textarea')!;
+    expect(box.placeholder).toBe(t('placeholderSea'));
+    expect(box.placeholder).not.toBe(t('connecting'));
+  });
+
   it('says nothing when all of it was read', async () => {
     await open();
     await pick('Chennai Port');

@@ -1,27 +1,61 @@
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
 
+import { testTargetRefusal, type UnsafeDatabaseError } from './databaseTarget';
 import { sandbox } from './sandbox';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
 import { MEASURING, noteTiming } from '../utils/turnTiming';
 
-export const pool = new Pool({
-  connectionString: env.database.url,
-  max: env.database.poolMax,
-  // Without the provider's CA the connection is encrypted but not verified;
-  // server.ts says so at start-up.
-  ssl: env.database.ssl
-    ? env.database.sslCa
-      ? { ca: env.database.sslCa, rejectUnauthorized: true }
-      : { rejectUnauthorized: false }
-    : undefined,
-  // Fail fast when the database is down instead of hanging the request.
-  connectionTimeoutMillis: 5_000,
-  // Opening a connection to a hosted database takes seconds, so one that is
-  // idle between two questions is kept.
-  idleTimeoutMillis: 5 * 60_000,
-  keepAlive: true,
+/**
+ * In a test process (the suite, a benchmark, the demonstration, a test
+ * migration) the database is checked before any pool exists: only this
+ * computer's approved test database is connected to. Otherwise the pool is a
+ * closed one that refuses every request, so a missing or wrong setting can
+ * never become a connection to a real database. The application itself is
+ * unaffected: it is not a test process.
+ */
+const refusal = testTargetRefusal({
+  ...process.env,
+  DATABASE_URL: env.database.url,
+  DATABASE_SSL: String(env.database.ssl),
 });
+
+function closedPool(reason: UnsafeDatabaseError): Pool {
+  const refuse = (): Promise<never> => Promise.reject(reason);
+  const closed = {
+    connect: refuse,
+    query: refuse,
+    end: () => Promise.resolve(),
+    on: () => closed,
+    totalCount: 0,
+    idleCount: 0,
+    waitingCount: 0,
+  };
+  return closed as unknown as Pool;
+}
+
+export const pool: Pool = refusal
+  ? closedPool(refusal)
+  : new Pool({
+      connectionString: env.database.url,
+      max: env.database.poolMax,
+      // Without the provider's CA the connection is encrypted but not verified;
+      // server.ts says so at start-up.
+      ssl: env.database.ssl
+        ? env.database.sslCa
+          ? { ca: env.database.sslCa, rejectUnauthorized: true }
+          : { rejectUnauthorized: false }
+        : undefined,
+      // Fail fast when the database is down instead of hanging the request.
+      connectionTimeoutMillis: 5_000,
+      // Opening a connection to a hosted database takes seconds, so one that is
+      // idle between two questions is kept.
+      idleTimeoutMillis: 5 * 60_000,
+      keepAlive: true,
+    });
+
+// The reason only: fixed sentences, never the URL.
+if (refusal) logger.warn({ reason: refusal.message }, 'No database connection will be made');
 
 /**
  * Idle clients can emit errors (for example when the database restarts).
@@ -38,6 +72,19 @@ pool.on('error', (error) => {
  */
 const FULL_WAIT_MS = 400;
 
+/**
+ * How long one statement may go unanswered. A connection to a hosted database can die
+ * without a word, and a read on it then waits for ever: the boundary lines are shared by
+ * everybody who asks, so one such read left every page without them until a restart.
+ * Past the limit the statement fails and its connection is thrown away.
+ *
+ * Set by the server only: an import or a migration may rightly take minutes.
+ */
+let answerWithinMs: number | undefined;
+export function answerWithin(ms: number | undefined): void {
+  answerWithinMs = ms;
+}
+
 /** Names a statement in the timings: its first table, never its values. */
 const tableOf = (text: string): string =>
   /\b(?:from|into|update)\s+([a-z_]+)/i.exec(text)?.[1]?.toLowerCase() ?? 'other';
@@ -49,11 +96,16 @@ export async function query<T extends QueryResultRow>(
   const apart = sandbox();
   if (apart) return apart.query<T>(text, params);
   const startedAt = Date.now();
-  const result = await pool.query<T>(text, params as unknown[]).catch(async (error: unknown) => {
+  const statement = {
+    text,
+    values: params as unknown[],
+    ...(answerWithinMs === undefined ? {} : { query_timeout: answerWithinMs }),
+  };
+  const result = await pool.query<T>(statement).catch(async (error: unknown) => {
     // No connection was given, so nothing was run: asking again is safe.
     if (!/max clients reached/i.test(describeDbError(error))) throw error;
     await new Promise((resolve) => setTimeout(resolve, FULL_WAIT_MS));
-    return pool.query<T>(text, params as unknown[]);
+    return pool.query<T>(statement);
   });
   const sent = MEASURING ? JSON.stringify(result.rows).length : 0;
   noteTiming('sql', tableOf(text), 'ok', startedAt, sent);

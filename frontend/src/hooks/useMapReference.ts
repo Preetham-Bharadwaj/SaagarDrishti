@@ -13,6 +13,9 @@ export type MapReference = 'harbours' | 'lines' | 'distances';
 /** How often something that could not be read is asked for again, unasked. */
 const RETRY_MS = 30_000;
 
+/** After this a list counts as not read, and is asked for again by itself. */
+const GIVE_UP_MS = 25_000;
+
 const isAbort = (error: unknown): boolean =>
   error instanceof DOMException && error.name === 'AbortError';
 
@@ -51,7 +54,7 @@ export function useMapReference(position: GeoPoint | null) {
 
   const readHarbours = useCallback(async (): Promise<void> => {
     try {
-      setFeatures(await api.listFeatures());
+      setFeatures(await api.listFeatures(AbortSignal.timeout(GIVE_UP_MS)));
       mark('harbours', false);
     } catch {
       mark('harbours', true);
@@ -59,7 +62,7 @@ export function useMapReference(position: GeoPoint | null) {
   }, [mark]);
   const readLines = useCallback(async (): Promise<void> => {
     try {
-      setZones(await api.listZones());
+      setZones(await api.listZones(AbortSignal.timeout(GIVE_UP_MS)));
       mark('lines', false);
     } catch {
       mark('lines', true);
