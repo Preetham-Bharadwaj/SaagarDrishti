@@ -13,6 +13,20 @@
  * partial translation degrades to a readable mix rather than a blank label.
  */
 
+import { OFFLINE_EN, OFFLINE_KEYS, OFFLINE_TRANSLATIONS, type OfflineKey } from './i18nOffline';
+import { VOICE_EN, VOICE_KEYS, VOICE_TRANSLATIONS, type VoiceKey } from './i18nVoice';
+import {
+  ACTIVITY_EN,
+  ACTIVITY_KEYS,
+  ACTIVITY_TRANSLATIONS,
+  type ActivityKey,
+} from './i18nActivity';
+import {
+  FOLLOW_UP_EN,
+  FOLLOW_UP_KEYS,
+  FOLLOW_UP_TRANSLATIONS,
+  type FollowUpKey,
+} from './i18nFollowUps';
 import { SAFETY_DISCLAIMER, SAFETY_DISCLAIMER_TEXT } from '@saagardrishti/shared';
 
 import {
@@ -42,7 +56,19 @@ import {
   BOUNDARY_TRANSLATIONS,
   type BoundaryKey,
 } from './i18nBoundary';
+import {
+  SIMULATION_EN,
+  SIMULATION_KEYS,
+  SIMULATION_TRANSLATIONS,
+  type SimulationKey,
+} from './i18nSimulation';
 import { TRIP_EN, TRIP_KEYS, TRIP_TRANSLATIONS, type TripKey } from './i18nTrip';
+import {
+  LOCATION_EN,
+  LOCATION_KEYS,
+  LOCATION_TRANSLATIONS,
+  type LocationKey,
+} from './i18nLocation';
 import { PLACE_EN, PLACE_KEYS, PLACE_TRANSLATIONS, type PlaceKey } from './i18nPlace';
 import { ROUTING_EN, ROUTING_KEYS, ROUTING_TRANSLATIONS, type RoutingKey } from './i18nRouting';
 import { SAFETY_EN, SAFETY_KEYS, SAFETY_TRANSLATIONS, type SafetyKey } from './i18nSafety';
@@ -140,13 +166,19 @@ export const UI_KEYS = [
   ...REDESIGN_KEYS,
   ...COMMUNITY_KEYS,
   ...ASSISTANT_KEYS,
+  ...FOLLOW_UP_KEYS,
+  ...ACTIVITY_KEYS,
+  ...OFFLINE_KEYS,
+  ...VOICE_KEYS,
   ...SAFETY_KEYS,
   ...ROUTING_KEYS,
   ...AUTH_KEYS,
   ...MAP_KEYS,
   ...TRIP_KEYS,
   ...PLACE_KEYS,
+  ...LOCATION_KEYS,
   ...BOUNDARY_KEYS,
+  ...SIMULATION_KEYS,
 ] as const;
 
 export type UiKey = (typeof UI_KEYS)[number];
@@ -156,13 +188,19 @@ const EN: Record<UiKey, string> = {
   ...REDESIGN_EN,
   ...COMMUNITY_EN,
   ...ASSISTANT_EN,
+  ...FOLLOW_UP_EN,
+  ...ACTIVITY_EN,
+  ...OFFLINE_EN,
+  ...VOICE_EN,
   ...SAFETY_EN,
   ...ROUTING_EN,
   ...AUTH_EN,
   ...MAP_EN,
   ...TRIP_EN,
   ...PLACE_EN,
+  ...LOCATION_EN,
   ...BOUNDARY_EN,
+  ...SIMULATION_EN,
   tagline: 'Agentic marine intelligence for the Indian coastline',
   ask: 'Ask SaagarDrishti',
   useMyLocation: 'Use my location',
@@ -1130,13 +1168,19 @@ export function uiText(locale: string): Translate {
       REDESIGN_TRANSLATIONS[locale]?.[key as RedesignKey] ??
       COMMUNITY_TRANSLATIONS[locale]?.[key as CommunityKey] ??
       ASSISTANT_TRANSLATIONS[locale]?.[key as AssistantKey] ??
+      FOLLOW_UP_TRANSLATIONS[locale]?.[key as FollowUpKey] ??
+      ACTIVITY_TRANSLATIONS[locale]?.[key as ActivityKey] ??
+      OFFLINE_TRANSLATIONS[locale]?.[key as OfflineKey] ??
+      VOICE_TRANSLATIONS[locale]?.[key as VoiceKey] ??
       SAFETY_TRANSLATIONS[locale]?.[key as SafetyKey] ??
       ROUTING_TRANSLATIONS[locale]?.[key as RoutingKey] ??
       AUTH_TRANSLATIONS[locale]?.[key as AuthKey] ??
       MAP_TRANSLATIONS[locale]?.[key as MapKey] ??
       TRIP_TRANSLATIONS[locale]?.[key as TripKey] ??
       PLACE_TRANSLATIONS[locale]?.[key as PlaceKey] ??
+      LOCATION_TRANSLATIONS[locale]?.[key as LocationKey] ??
       BOUNDARY_TRANSLATIONS[locale]?.[key as BoundaryKey] ??
+      SIMULATION_TRANSLATIONS[locale]?.[key as SimulationKey] ??
       EN[key];
     if (!values) {
       return text;

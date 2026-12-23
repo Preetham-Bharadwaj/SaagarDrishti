@@ -22,7 +22,9 @@ const answer = (over: Partial<AssistantMetadata> = {}, text?: string): ChatMessa
   role: 'assistant',
   content: text ?? `Yes, you can plan to go.\n\n⚠ ${SAFETY_DISCLAIMER_TEXT.en}`,
   location: null,
-  createdAt: new Date().toISOString(),
+  // A fixed 09:30 on any computer's clock: the bubble prints this time, and at 10:17 the
+  // real one was taken for the hidden score of 17.
+  createdAt: new Date(2026, 0, 5, 9, 30).toISOString(),
   metadata: {
     phase: 4,
     locale: 'en',
