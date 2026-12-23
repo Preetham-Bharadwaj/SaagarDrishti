@@ -18,6 +18,7 @@ import {
 } from '@saagardrishti/shared';
 import { useState } from 'react';
 
+import { SavedTripCard, SaveTripButton, type OfflineKit } from './SavedTripCard';
 import { TripNote } from './TripNote';
 import type { RoutePlanner } from '@/hooks/useRoutePlanner';
 import { uiText, type Translate } from '@/lib/i18n';
@@ -50,6 +51,8 @@ interface RouteCardsProps {
   onOpenWatch: () => void;
   onShowOnMap: () => void;
   locale: string;
+  /** Keeping the trip for use without internet. */
+  offline?: OfflineKit | null;
 }
 
 export function optionName(option: RouteOption, t: Translate, saved = false): string {
@@ -71,6 +74,7 @@ export function RouteCards({
   onOpenWatch,
   onShowOnMap,
   locale,
+  offline = null,
 }: RouteCardsProps) {
   const t = uiText(locale);
   const { assessment, chosen, trigger, update, loading, problem, departures, home } = planner;
@@ -159,6 +163,9 @@ export function RouteCards({
             </div>
           ) : null}
 
+          {planner.kept && offline?.pack ? (
+            <SavedTripCard trip={offline.pack} onRemove={offline.onRemove} locale={locale} t={t} />
+          ) : null}
           {trip ? <TripNote trip={trip} t={t} /> : null}
           {assessment.selectedId === null && (!trip || detailed) ? (
             <p className="rounded-lg border border-signal-amber/50 bg-signal-amber/10 px-3 py-2 text-sm text-signal-amber">
@@ -207,6 +214,9 @@ export function RouteCards({
             {detailed ? t('tripHideDetails') : t('viewDetails')}{' '}
             <span aria-hidden>{detailed ? '▴' : '▾'}</span>
           </button>
+          {offline ? (
+            <SaveTripButton kit={offline} planner={planner} locale={locale} t={t} />
+          ) : null}
           <p className="text-xs leading-snug text-signal-amber">⚠ {t('safetyDisclaimer')}</p>
         </>
       ) : null}
@@ -385,9 +395,16 @@ function OptionCard({
               .join(' · ')}
           </p>
         </div>
-        <span className="shrink-0 pt-1 text-xs font-medium" style={{ color: style.color }}>
-          <span aria-hidden>{style.sign}</span> {routeStatusLabel(option.status, locale)}
-        </span>
+        {/* How it stood when it was checked is not how it stands: a kept route says so. */}
+        {saved && option.status !== 'excluded' ? (
+          <span className="max-w-[55%] shrink-0 pt-1 text-right text-xs font-medium text-signal-amber">
+            {t('routeSaved')}
+          </span>
+        ) : (
+          <span className="shrink-0 pt-1 text-xs font-medium" style={{ color: style.color }}>
+            <span aria-hidden>{style.sign}</span> {routeStatusLabel(option.status, locale)}
+          </span>
+        )}
       </div>
 
       {plan && open && !detailed ? (

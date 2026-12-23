@@ -12,6 +12,7 @@ import {
   type GeoPoint,
   type MarineAlert,
   type OceanField,
+  type PfzAdvisory,
   type Position,
   type RegionAnswer,
   type RouteOption,
@@ -27,6 +28,7 @@ import { Basemap } from './map/Basemap';
 import type { BasemapId } from './map/basemaps';
 import { Limits, WatchFindings } from './map/Hazards';
 import { MapMarks } from './map/MapMarks';
+import { OfflineCoast, SavedZoneLine } from './map/OfflineCoast';
 import { People, You } from './map/People';
 import { isDoubtful, RouteLines, routeLabel } from './map/RouteLines';
 import { sampledLayer, seaMarks, SeaPicture } from './map/SeaPicture';
@@ -54,6 +56,7 @@ export interface MarineMapProps {
   locationIsAssumed: boolean;
   /** Where to look when the answer is about somewhere the user is not. */
   viewPoint: GeoPoint | null;
+  viewedName?: string | null;
   /** Name of an assumed location, e.g. "Chennai Port". */
   assumedLocationLabel: string | null;
   rankedPfz: RankedPfz[];
@@ -95,6 +98,12 @@ export interface MarineMapProps {
   cover: 'card' | 'plan' | null;
   /** A harbour just picked, with no answer for it yet: the map goes to it. */
   atHarbour?: string | null;
+  /** The map's pictures cannot be fetched: the plain coastline is drawn under them. */
+  plainCoast?: boolean;
+  /** Counts the times the connection came back. */
+  attempt?: number;
+  /** The zone of the saved trip, when the list it came from is not here. */
+  savedZone?: PfzAdvisory | null;
 }
 
 const NO_FEATURES: CoastalFeature[] = [];
@@ -122,6 +131,7 @@ export default memo(function MarineMap(props: MarineMapProps) {
     safetyFeatures,
     locationIsAssumed,
     viewPoint,
+    viewedName = null,
     assumedLocationLabel,
     rankedPfz,
     selectedPfzId,
@@ -150,6 +160,9 @@ export default memo(function MarineMap(props: MarineMapProps) {
     answerKey,
     cover,
     atHarbour = null,
+    plainCoast = false,
+    attempt = 0,
+    savedZone = null,
   } = props;
   const shows = (layer: MapLayerId): boolean => visibleLayers.includes(layer);
   const t = useMemo(() => uiText(locale), [locale]);
@@ -182,17 +195,19 @@ export default memo(function MarineMap(props: MarineMapProps) {
     };
   }, [route, routeDoubtful, routeUpdating, samplesShown, onOpenRoute, t, locale]);
 
+  // Asked about, with no position and no harbour picked: a pin, and nobody's place.
+  const onlyAsked = viewPoint === null && viewedName !== null && locationIsAssumed;
   // The harbour the user picked is drawn as a harbour, not as a second dot on it.
   const pickedHarbour = useMemo(
     () =>
-      locationIsAssumed && userLocation
+      locationIsAssumed && userLocation && !onlyAsked
         ? (features.find(
             ({ geometry: { coordinates } }) =>
               Math.abs(coordinates[0] - userLocation.longitude) < SAME_PLACE_DEG &&
               Math.abs(coordinates[1] - userLocation.latitude) < SAME_PLACE_DEG,
           ) ?? null)
         : null,
-    [features, locationIsAssumed, userLocation],
+    [features, locationIsAssumed, onlyAsked, userLocation],
   );
   const headedFor = route?.destination.type === 'fishing_zone' ? null : route?.destination.id;
   const keyHarbourIds = useMemo(
@@ -218,6 +233,14 @@ export default memo(function MarineMap(props: MarineMapProps) {
   );
 
   const origin = viewPoint ?? userLocation;
+  const asked = useMemo(
+    // With no place of the user's own known, the place asked about is all there is.
+    () => {
+      const point = viewPoint ?? (locationIsAssumed ? userLocation : null);
+      return point && viewedName ? { point, name: viewedName } : null;
+    },
+    [locationIsAssumed, userLocation, viewPoint, viewedName],
+  );
   // A harbour or a named place is said by its name: it is not where somebody is.
   const measuredFrom = useMemo(
     () =>
@@ -299,7 +322,8 @@ export default memo(function MarineMap(props: MarineMapProps) {
         minZoom={4}
         maxZoom={16}
       >
-        <Basemap view={basemap} onUnreachable={onBasemapUnreachable} />
+        {plainCoast ? <OfflineCoast /> : null}
+        <Basemap view={basemap} attempt={attempt} onUnreachable={onBasemapUnreachable} />
         <ViewDirector
           results={results}
           focus={origin}
@@ -324,6 +348,7 @@ export default memo(function MarineMap(props: MarineMapProps) {
           locale={locale}
           t={t}
         />
+        {savedZone && showZones ? <SavedZoneLine zone={savedZone} locale={locale} t={t} /> : null}
         <ZoneLines zones={drawnZones} selectedId={selectedId} onSelect={onSelectPfz} t={t} />
         {showRoute ? (
           <RouteLines
@@ -345,7 +370,7 @@ export default memo(function MarineMap(props: MarineMapProps) {
             {...(onWithdrawReport ? { onWithdraw: onWithdrawReport } : {})}
           />
         ) : null}
-        {userLocation && !pickedHarbour ? (
+        {userLocation && !pickedHarbour && !onlyAsked ? (
           <You
             position={userLocation}
             accuracyM={locationIsAssumed ? null : accuracyM}
@@ -361,7 +386,8 @@ export default memo(function MarineMap(props: MarineMapProps) {
           harbours={harbours}
           keyHarbourIds={keyHarbourIds}
           alerts={shows('alerts') ? alerts : NO_ALERTS}
-          position={pickedHarbour ? null : userLocation}
+          position={pickedHarbour || onlyAsked ? null : userLocation}
+          asked={asked}
           route={routeMark}
           seaMarks={marks}
           t={t}

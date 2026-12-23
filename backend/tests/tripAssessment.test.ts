@@ -3,6 +3,7 @@ import {
   durationText,
   tripDeparture,
   tripHour,
+  withoutConnection,
   withRoute,
   zoneStanding,
   type TripFacts,
@@ -49,6 +50,32 @@ describe('the one judgement of a trip', () => {
     expect(assessTrip(facts({ stayAshore: true })).verdict).toBe('not_advised');
     expect(assessTrip(facts({ sea: 'high' })).verdict).toBe('not_advised');
     expect(assessTrip(facts({ route: 'excluded' })).verdict).toBe('not_advised');
+  });
+
+  it('tells a line that was measured from a way that was checked', () => {
+    // Each of these has a length and a time, and none of them is a go-ahead.
+    for (const [route, gap] of [
+      ['line_only', 'route_sea'],
+      ['outdated', 'route_outdated'],
+      ['saved', 'route_saved'],
+    ] as const) {
+      const trip = assessTrip(facts({ route }));
+      expect(trip.verdict).toBe('not_verified');
+      expect(trip.gaps).toEqual([gap]);
+      expect(trip.gaps).not.toContain('route_unchecked');
+      expect(zoneStanding(trip, 'z1')).toBe('route_not_verified');
+    }
+    expect(assessTrip(facts({ route: 'not_checked' })).gaps).toEqual(['route_unchecked']);
+  });
+
+  it('lets no go-ahead stand without a connection, and every "no"', () => {
+    const offline = withoutConnection(assessTrip(facts()));
+    expect(offline.verdict).toBe('not_verified');
+    expect(offline.gaps[0]).toBe('offline');
+    expect(zoneStanding(offline, 'z1')).not.toBe('recommended');
+    expect(withoutConnection(assessTrip(facts({ stayAshore: true }))).verdict).toBe('not_advised');
+    expect(withoutConnection(assessTrip(facts({ sea: 'high' }))).verdict).toBe('not_advised');
+    expect(withoutConnection(assessTrip(facts({ zone: null }))).verdict).toBe('no_zone');
   });
 
   it('follows the route once it has been looked at', () => {

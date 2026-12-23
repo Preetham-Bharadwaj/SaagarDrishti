@@ -22,11 +22,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import * as api from '@/lib/api';
 import type { UiKey } from '@/lib/i18n';
+import { HOME_KEY, ROUTE_KEY, tripOwner } from '@/lib/offlineTrip';
 import { isFarFromTrip } from '@/lib/tripPlace';
 import type { GeolocationControls } from './useGeolocation';
 
-const ROUTE_KEY = 'saagardrishti.route';
-const HOME_KEY = 'saagardrishti.home';
 const SPEED_KEY = 'saagardrishti.speedKmh';
 
 /** A trip that began this near a harbour began from it. */
@@ -41,7 +40,7 @@ type Trip = Omit<
   'origin' | 'originSource' | 'locatedAt' | 'accuracyM' | 'speedKmh' | 'preferCalm'
 >;
 
-interface Held {
+export interface Held {
   assessment: RouteAssessment;
   chosenId: string | null;
   trip: Trip;
@@ -53,6 +52,10 @@ interface Held {
    * becomes the harbour to come home to.
    */
   from?: GeoPoint;
+  /** Kept on purpose with "Save trip offline": it stays however far off the user is. */
+  kept?: boolean;
+  /** Whose route it is. One stored before this was written belongs to nobody signed in. */
+  owner?: string;
 }
 
 export interface RouteUpdate {
@@ -92,6 +95,7 @@ const isHeld = (value: unknown): value is Held => {
   return (
     typeof held?.assessment?.assessedAt === 'string' &&
     Array.isArray(held.assessment.options) &&
+    (held.owner ?? 'guest') === tripOwner() &&
     Date.now() - Date.parse(held.assessment.assessedAt) < ROUTE_RULES.savedMaxAgeMs
   );
 };
@@ -211,7 +215,7 @@ export function useRoutePlanner(options: Options) {
     setTrigger(null);
     setChoices(null);
     setProblem(null);
-    store(ROUTE_KEY, next);
+    store(ROUTE_KEY, { ...next, owner: tripOwner() });
 
     const { assessment } = next;
     if (assessment.mode !== 'outbound' || next.from) return;
@@ -384,7 +388,7 @@ export function useRoutePlanner(options: Options) {
     if (newest.current?.held.assessment === before.assessment) newest.current.held = next;
     joined.current = false;
     setHeld(next);
-    store(ROUTE_KEY, next);
+    store(ROUTE_KEY, { ...next, owner: tripOwner() });
   }, []);
 
   const clear = useCallback(() => {
@@ -402,8 +406,34 @@ export function useRoutePlanner(options: Options) {
   // A trip kept from another coast is nobody's trip here.
   const { position } = geolocation;
   useEffect(() => {
-    if (held?.saved && position && path && isFarFromTrip(position, path)) clear();
+    if (held?.saved && !held.kept && position && path && isFarFromTrip(position, path)) clear();
   }, [held, position, path, clear]);
+
+  /** The trip as it stands, to be kept for use without internet. */
+  const keep = useCallback((): Held | null => latest.current.held, []);
+
+  /** Puts a kept trip back, as something read earlier and not checked since. */
+  const restore = useCallback((trip: Held) => {
+    ticket.current += 1;
+    const { assessment } = trip;
+    const next: Held = {
+      ...trip,
+      saved: true,
+      kept: true,
+      // Checked again, it starts where it started: not at a phone since carried home.
+      ...(assessment.mode === 'outbound' ? { from: trip.from ?? assessment.origin } : {}),
+    };
+    newest.current = { held: next, known: null };
+    known.current = null;
+    joined.current = false;
+    setHeld(next);
+    setUpdate(null);
+    setTrigger(null);
+    setChoices(null);
+    setProblem(null);
+    setLoading(false);
+    setOpened(true);
+  }, []);
 
   /** The harbour the next trip leaves from, as picked from the list. */
   const leaveFrom = useCallback((harbour: { id: string; name: string }) => {
@@ -500,6 +530,10 @@ export function useRoutePlanner(options: Options) {
     /** The option on the map. */
     chosen,
     saved: held?.saved ?? false,
+    /** This route is the one kept for use without internet. */
+    kept: held?.kept ?? false,
+    keep,
+    restore,
     /** Whether the chosen option belongs on the map yet. */
     onMap: held !== null && (!held.saved || opened),
     open: () => setOpened(true),

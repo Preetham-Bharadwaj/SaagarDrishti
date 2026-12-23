@@ -27,6 +27,7 @@ import {
   type ProgressStep,
   type SeaReading,
   type TurnFinding,
+  type PlaceSearchResult,
   type RoutePlanResponse,
   type RouteRequest,
   type SafetyAlert,
@@ -34,12 +35,18 @@ import {
   type SafetyCheckResult,
   type SendMessageRequest,
   type SendMessageResponse,
+  type SimulationClearance,
+  type SimulationGpsAccuracy,
   type SimulationScenarioId,
+  type ZoneScenarioId,
+  type ZoneSimulation,
   type SourceRef,
   type WeatherForecast,
   type WindField,
   type ZoneRule,
 } from '@saagardrishti/shared';
+
+import { reportReach } from './reach';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000').replace(
   /\/+$/,
@@ -58,6 +65,10 @@ export class ApiRequestError extends Error {
     this.code = code;
   }
 }
+
+/** The request never got an answer: no network, or nothing at the other end of it. */
+export const isUnreachable = (error: unknown): boolean =>
+  error instanceof TypeError || (error instanceof ApiRequestError && error.status === 0);
 
 function isApiErrorBody(value: unknown): value is ApiErrorBody {
   if (typeof value !== 'object' || value === null || !('error' in value)) {
@@ -141,7 +152,7 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
       headers.Accept = accept;
     }
 
-    return await fetch(`${API_BASE_URL}${path}`, {
+    const response = await fetch(`${API_BASE_URL}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -151,10 +162,13 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
       // browser's own. Scripts, ours included, cannot read it.
       credentials: 'include',
     });
+    reportReach(true);
+    return response;
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
       throw error;
     }
+    reportReach(false);
     throw new ApiRequestError(
       `Cannot reach the API at ${API_BASE_URL}. Is it running?`,
       0,
@@ -767,14 +781,45 @@ export async function stopSafetyWatch(monitorId: string): Promise<void> {
   await request<null>(API_ROUTES.safetyStatus(monitorId), { method: 'DELETE' });
 }
 
+/** Places by name. The phone's position is not sent: distances are worked out here. */
+export async function searchPlaces(
+  query: string,
+  signal?: AbortSignal,
+): Promise<PlaceSearchResult> {
+  return request<PlaceSearchResult>(
+    `${API_ROUTES.places}?${new URLSearchParams({ q: query }).toString()}`,
+    { ...(signal ? { signal } : {}) },
+  );
+}
+
 /** Development only: the route does not exist in production. */
 export async function simulateGeofence(
   scenario: SimulationScenarioId,
+  clearanceM: SimulationClearance,
+  gpsAccuracyM: SimulationGpsAccuracy,
   signal?: AbortSignal,
 ): Promise<GeofenceSimulation> {
   const { simulation } = await request<{ simulation: GeofenceSimulation }>(
     API_ROUTES.geofenceSimulation,
-    { method: 'POST', body: { scenario }, ...(signal ? { signal } : {}) },
+    {
+      method: 'POST',
+      body: { scenario, clearanceM, gpsAccuracyM },
+      ...(signal ? { signal } : {}),
+    },
   );
+  return simulation;
+}
+
+/** Development only, like the one above. */
+export async function simulateZones(
+  scenario: ZoneScenarioId,
+  locale: string,
+  signal?: AbortSignal,
+): Promise<ZoneSimulation> {
+  const { simulation } = await request<{ simulation: ZoneSimulation }>(API_ROUTES.zoneSimulation, {
+    method: 'POST',
+    body: { scenario, locale },
+    ...(signal ? { signal } : {}),
+  });
   return simulation;
 }

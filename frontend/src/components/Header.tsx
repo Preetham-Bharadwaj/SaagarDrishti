@@ -3,6 +3,7 @@
 import type { GeolocationStatus } from '@/hooks/useGeolocation';
 import { uiText } from '@/lib/i18n';
 import { LanguageSelect } from './LanguageSelect';
+import { NetDot, type NetState } from './OfflineStrip';
 import { UserMenu } from './UserMenu';
 
 interface HeaderProps {
@@ -19,6 +20,8 @@ interface HeaderProps {
   warningCount: number | null;
   warningCritical: boolean;
   onOpenWarnings: () => void;
+  /** How the connection stands. Left out where nobody watches it. */
+  net?: NetState | null;
 }
 
 function Logo() {
@@ -58,6 +61,7 @@ export function Header({
   warningCount,
   warningCritical,
   onOpenWarnings,
+  net = null,
 }: HeaderProps) {
   const t = uiText(locale);
   const located = locationStatus === 'granted' || locationStatus === 'manual';
@@ -102,6 +106,7 @@ export function Header({
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        {net ? <NetDot state={net} locale={locale} /> : null}
         <LanguageSelect value={locale} onChange={onLocaleChange} englishOnly={englishOnly} />
         <button
           type="button"

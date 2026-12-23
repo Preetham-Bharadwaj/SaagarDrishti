@@ -82,29 +82,44 @@ export function currentTrip(input: {
   checking: boolean;
   /** The route on screen is out of date or was read back from the phone. */
   outdated: boolean;
+  /** Read back from the phone, so not checked since the app was opened. */
+  saved?: boolean;
 }): TripAssessment | null {
-  const { answered, ranked, selectedId, assessment, checking, outdated } = input;
+  const { answered, ranked, selectedId, assessment, checking, outdated, saved = false } = input;
   if (!answered) return null;
   const id = selectedId ?? answered.zone?.id ?? null;
   const zone = ranked.find(({ advisory }) => advisory.id === id);
   if (!zone) return answered;
   const same = answered.zone?.id === id;
-  const found = outdated ? 'not_checked' : routeStanding(assessment, zone.advisory.id);
+  const standing = routeStanding(assessment, zone.advisory.id);
+  // A way that was checked and is out of date is not one that nobody has looked at.
+  const found: TripRoute =
+    standing === 'not_checked' || standing === 'excluded' || !(outdated || saved)
+      ? outdated && standing === 'excluded'
+        ? 'not_checked'
+        : standing
+      : saved
+        ? 'saved'
+        : 'outdated';
   const route: TripRoute = checking
     ? 'checking'
-    : found === 'not_checked' && same && !outdated
+    : found === 'not_checked' && same && !outdated && !saved
       ? answered.route
       : found;
   return same ? withRoute(answered, route) : withZone(answered, zone, route);
 }
 
 export const GAP_TEXT: Readonly<Record<TripGap, UiKey>> = {
+  offline: 'gapOffline',
   warnings: 'gapWarnings',
   bulletin: 'gapBulletin',
   forecast: 'gapForecast',
   zone: 'gapZone',
   route: 'gapRoute',
   route_unchecked: 'gapRouteUnchecked',
+  route_sea: 'gapRouteSea',
+  route_outdated: 'gapRouteOutdated',
+  route_saved: 'gapRouteSaved',
 };
 
 /**

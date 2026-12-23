@@ -12,6 +12,7 @@ import {
 } from 'react';
 
 import * as api from '@/lib/api';
+import { forgetTrips } from '@/lib/offlineTrip';
 
 interface AuthState {
   user: api.AuthUser | null;
@@ -77,6 +78,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(() => {
     // Signing out ends location sharing too: afterwards there would be no
     // control left on screen to stop it.
+    // The trips of this account leave the phone with it.
+    forgetTrips();
     void api.logout();
     setUser(null);
   }, []);

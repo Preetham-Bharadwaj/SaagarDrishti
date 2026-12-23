@@ -18,8 +18,14 @@ import type { RouteAssessment, RouteStatus } from './routing';
  * never counts in a trip's favour.
  */
 
-/** `not_checked`: nobody has looked yet. `checking`: being looked at now. */
-export type TripRoute = RouteStatus | 'not_checked' | 'checking';
+/**
+ * `not_checked`: nobody has looked yet. `checking`: being looked at now.
+ * `line_only`: the line was checked for land and closed areas, the sea along it was not.
+ * `outdated`: checked, and something has changed since. `saved`: read back from the
+ * phone. Three different things, and a distance by sea may stand beside each of them.
+ */
+export type TripRoute =
+  RouteStatus | 'not_checked' | 'checking' | 'line_only' | 'outdated' | 'saved';
 
 export interface TripZone {
   id: string;
@@ -45,6 +51,8 @@ export interface TripFacts {
   /** An issuer tells fishermen not to go to sea. */
   stayAshore: boolean;
   route: TripRoute;
+  /** The phone has no connection: what was checked once cannot be checked now. */
+  offline?: boolean;
 }
 
 /**
@@ -57,7 +65,28 @@ export interface TripFacts {
 export type TripVerdict = 'recommended' | 'possible' | 'not_verified' | 'not_advised' | 'no_zone';
 
 /** What is missing, most important first. */
-export type TripGap = 'warnings' | 'bulletin' | 'forecast' | 'zone' | 'route' | 'route_unchecked';
+export type TripGap =
+  | 'offline'
+  | 'warnings'
+  | 'bulletin'
+  | 'forecast'
+  | 'zone'
+  | 'route'
+  | 'route_unchecked'
+  | 'route_sea'
+  | 'route_outdated'
+  | 'route_saved';
+
+/** What each standing of the way there leaves open. */
+const ROUTE_GAP: Partial<Record<TripRoute, TripGap>> = {
+  insufficient_evidence: 'route',
+  not_checked: 'route_unchecked',
+  checking: 'route_unchecked',
+  line_only: 'route_sea',
+  outdated: 'route_outdated',
+  saved: 'route_saved',
+};
+const isRouteGap = (gap: TripGap): boolean => gap.startsWith('route');
 
 export interface TripAssessment extends TripFacts {
   verdict: TripVerdict;
@@ -74,12 +103,13 @@ export function assessTrip(
 ): TripAssessment {
   const { zone, route } = facts;
   const gaps: TripGap[] = [];
+  if (facts.offline) gaps.push('offline');
   if (!facts.feedRead) gaps.push('warnings');
   if (!facts.bulletinRead) gaps.push('bulletin');
   if (facts.sea === 'unknown' || !facts.seaComplete) gaps.push('forecast');
   if (zone && zone.check !== 'full') gaps.push('zone');
-  if (route === 'insufficient_evidence') gaps.push('route');
-  if (route === 'not_checked' || route === 'checking') gaps.push('route_unchecked');
+  const routeGap = ROUTE_GAP[route];
+  if (routeGap) gaps.push(routeGap);
 
   const verdict: TripVerdict =
     facts.stayAshore || ROUGH.includes(facts.sea)
@@ -99,6 +129,10 @@ export function assessTrip(
 /** The same trip once its route has been looked at, or looked at again. */
 export const withRoute = (trip: TripAssessment, route: TripRoute): TripAssessment =>
   assessTrip({ ...trip, route }, trip.window);
+
+/** The same trip with no connection: no go-ahead stands any longer, every "no" does. */
+export const withoutConnection = (trip: TripAssessment): TripAssessment =>
+  assessTrip({ ...trip, offline: true }, trip.window);
 
 export function tripZoneOf(zone: RankedPfz): TripZone {
   const { conditions, geofenceWarning } = zone.advisory;
@@ -149,9 +183,7 @@ export function zoneStanding(trip: TripAssessment | null, zoneId: string): ZoneS
   if (trip.verdict === 'recommended') return 'recommended';
   if (trip.route === 'excluded') return 'not_suggested';
   if (trip.route === 'checking') return 'route_checking';
-  if (trip.gaps.includes('route') || trip.gaps.includes('route_unchecked')) {
-    return 'route_not_verified';
-  }
+  if (trip.gaps.some(isRouteGap)) return 'route_not_verified';
   return trip.gaps.includes('warnings') || trip.gaps.includes('bulletin')
     ? 'warnings_not_verified'
     : null;

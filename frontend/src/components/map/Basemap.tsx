@@ -10,9 +10,12 @@ const GIVE_UP_AFTER = 6;
 
 export const Basemap = memo(function Basemap({
   view,
+  attempt = 0,
   onUnreachable,
 }: {
   view: BasemapId;
+  /** Counts the times the connection came back: the missing pictures are asked for again. */
+  attempt?: number;
   /** The pictures cannot be fetched from here: another view may still work. */
   onUnreachable: (view: BasemapId) => void;
 }) {
@@ -22,10 +25,10 @@ export const Basemap = memo(function Basemap({
   useEffect(() => {
     failed.current = 0;
     map.getContainer().dataset.view = view;
-  }, [map, view]);
+  }, [map, view, attempt]);
   return (
     <TileLayer
-      key={view}
+      key={`${view}-${attempt}`}
       {...tiles}
       {...(className ? { className } : {})}
       {...(view === 'standard' && SUBDOMAINS ? { subdomains: SUBDOMAINS } : {})}
