@@ -406,13 +406,14 @@ describe('questions that were misread in the browser audit', () => {
     expect(ran).toEqual([]);
   });
 
-  it('starts from the port named after "from", even with a fix not far off it', async () => {
+  it('is about the port named, "from" or "near", even with a fix not far off it', async () => {
     // About 20 km from Kochi.
     const location = { latitude: 9.97, longitude: 76.06 };
     const from = await ask('Can I go fishing today from Kochi?', { location });
     expect(from.metadata.understanding?.place).toEqual({ source: 'named', label: 'Kochi, Kerala' });
     const near = await ask('How are the waves near Kochi?', { location });
-    expect(near.metadata.understanding?.place?.source).toBe('gps');
+    // The fix once stood in for any place within 30 km, unless "from" was said in English.
+    expect(near.metadata.understanding?.place).toEqual({ source: 'named', label: 'Kochi, Kerala' });
   });
 });
 

@@ -1,5 +1,7 @@
 import {
+  ASPECTS,
   CAPABILITIES,
+  LIMIT_TOPICS,
   PFZ_REACH_KM,
   SUPPORTED_LOCALES,
   type ChatClientContext,
@@ -9,7 +11,9 @@ import {
 } from '@saagardrishti/shared';
 import { z } from 'zod';
 
+import { istDay, windowFor } from '../agents/types';
 import { query } from '../db/pool';
+import { ANSWER_KINDS, type QueryPlan } from '../llm/planner';
 import { logger } from '../utils/logger';
 import { haversineKm, nearestPointOnLines } from '../utils/geo';
 
@@ -71,12 +75,38 @@ const ContextSchema = z.object({
   capabilities: z.array(z.enum(CAPABILITIES)).max(8).default([]),
   /** They asked whether they can go fishing, or whether it is safe to. */
   trip: z.enum(['go', 'safe']).nullable().default(null),
+  /** What the last answer was, so that a bare "why?" goes back to the right thing. */
+  answered: z.enum(ANSWER_KINDS).nullable().default(null),
+  aspect: z.enum(ASPECTS).nullable().default(null),
+  /** The times last compared. */
+  options: z
+    .array(Window.extend({ passed: z.boolean().default(false) }))
+    .max(4)
+    .default([]),
+  atHour: z.boolean().default(false),
+  limit: z.enum(LIMIT_TOPICS).nullable().default(null),
+  hoursOut: z.number().positive().max(72).nullable().default(null),
+  /**
+   * What was asked back and the question it stopped. The reply answers that, and the
+   * question itself is then answered: nobody has to ask twice.
+   */
+  pending: z
+    .object({
+      missing: z.enum(['location', 'position', 'danger']),
+      question: z.string().max(2_000),
+      asked: z.string().max(1_000),
+      options: z.array(z.string().max(120)).max(6).default([]),
+    })
+    .nullable()
+    .default(null),
   timeframe: z.enum(['now', 'today', 'tomorrow', 'coming_days']).default('now'),
   window: Window.nullable().default(null),
   zones: z.array(ShownZone).max(6).default([]),
   selectedZoneId: z.string().max(200).nullable().default(null),
   /** Where the boat was to leave from when those zones were shown. */
   zonesFrom: TripPlace.nullable().default(null),
+  /** "Not more than 30 km", which holds for every question about that same list. */
+  zonesWithinKm: z.number().positive().nullable().default(null),
   /** Where the last planned route went, by name or zone id. */
   route: z
     .object({
@@ -151,7 +181,7 @@ export function reusableLocation(
 }
 
 /** Two harbours are further apart than this; two readings of one are not. */
-const SAME_HARBOUR_KM = 1;
+export const SAME_HARBOUR_KM = 1;
 /** A boat under way is still off the same coast. */
 const SAME_COAST_KM = 50;
 
@@ -209,9 +239,26 @@ export function forDeparture(context: ConversationContext, now: TripPlace): Conv
     ? context
     : {
         ...context,
-        ...(keepZones ? {} : { zones: [], selectedZoneId: null, zonesFrom: null }),
+        ...(keepZones
+          ? {}
+          : { zones: [], selectedZoneId: null, zonesFrom: null, zonesWithinKm: null }),
         ...(keepRoute ? {} : { route: null }),
       };
+}
+
+/**
+ * Whether the question is still about the list shown before, which then keeps its
+ * numbers: "which one has fewer boats?", "why the second?", "how long to it?". Asking
+ * for zones again, or for another day, makes a new list.
+ */
+export function keepsZoneNumbers(plan: QueryPlan, conversation: ConversationContext): boolean {
+  if (conversation.zones.length === 0) return false;
+  // "Tomorrow" is stored as that word, with no hours: read as today, the list shown for
+  // tomorrow lost its numbers and its "within 30 km" at the next question.
+  const day = (of: Pick<QueryPlan, 'timeframe' | 'window'>): string =>
+    istDay(windowFor(of).fromIso);
+  if (day(plan) !== day(conversation)) return false;
+  return !plan.capabilities.includes('FIND_PFZ') || plan.zoneReference !== null;
 }
 
 /** Which previously shown zone the user means, or null when none fits. */
