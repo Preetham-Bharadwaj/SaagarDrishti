@@ -34,10 +34,66 @@ export const CAPABILITIES = [
   'EXPLAIN_PREVIOUS_RESULT',
   /** "Why did I receive this warning?" */
   'EXPLAIN_ALERT',
+  /** "When should I go?", "morning or evening?", "when will the wind ease?" */
+  'COMPARE_TIMES',
+  /** "When should I come back?", "can I stay until evening?" */
+  'PLAN_RETURN_TIME',
+  /** "How long will it take to get there?" */
+  'TRAVEL_TIME',
+  /** "Why?", "why can't I go?": the reasons behind the decision about a trip. */
+  'EXPLAIN_DECISION',
+  /** "How do you know?" */
+  'EXPLAIN_SOURCES',
+  /** Understood, but nothing here can answer it: fuel cost, a sure catch. */
+  'EXPLAIN_LIMIT',
   'GENERAL_MARINE_QUERY',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
+
+/** The kind of answer a question wants, whatever it is about. */
+export const QUESTION_KINDS = [
+  'WHERE',
+  'WHEN',
+  'HOW_LONG',
+  'HOW_FAR',
+  'HOW_MUCH',
+  'WHY',
+  'WHICH',
+  'CAN_I',
+  'WHAT_IF',
+  'COMPARE',
+  'EXPLAIN',
+  'FOLLOW_UP',
+  'EMERGENCY',
+  /** "How are the waves?": how things are. */
+  'STATE',
+] as const;
+export type QuestionKind = (typeof QUESTION_KINDS)[number];
+
+/** The one thing about the weather or the sea that was asked for by name. */
+export const ASPECTS = [
+  'waves',
+  'swell',
+  'current',
+  'wind',
+  'gusts',
+  'windDirection',
+  'rain',
+  'visibility',
+] as const;
+export type Aspect = (typeof ASPECTS)[number];
+
+/** Things people ask that this app has no data for. */
+export const LIMIT_TOPICS = [
+  'fuel',
+  'species',
+  'guarantee',
+  'permission',
+  'boatSize',
+  'windUp',
+] as const;
+export type LimitTopic = (typeof LIMIT_TOPICS)[number];
 
 export type TripModeName = 'shore' | 'sea';
 
@@ -59,6 +115,8 @@ export interface ChatClientContext {
   timezone?: string;
   /** Advisory the user has open on the map. Checked against what was shown. */
   selectedPfzId?: string;
+  /** The registry id of a place tapped in the search list; never a position. */
+  placeId?: string;
   /** The safety watch running on this phone, if any. Access is checked again. */
   monitorId?: string;
   /** The app's language was picked in the menu. A question in another one still decides. */
@@ -107,14 +165,27 @@ export interface QueryUnderstanding {
   /** Context reused from earlier turns, for the developer view. */
   inherited: string[];
   understoodBy: 'rules' | 'model';
+  /** What kind of answer was wanted, and what was asked about by name. */
+  kind?: QuestionKind;
+  aspect?: Aspect | null;
+  /** The times compared, for "morning or evening?". */
+  options?: Array<{ fromIso: string; toIso: string; label: string }>;
+  /** Kinds of answer that were missing and had to be put right before sending. */
+  repaired?: string[];
 }
 
 export interface Clarification {
-  /** `sea`: "the other sea" with no sea talked about before. */
-  missing: 'location' | 'zone' | 'sea';
+  /**
+   * `sea`: "the other sea" with no sea talked about before. `position`: the way
+   * back needs to know where the boat is, and the phone is on land. `danger`: what
+   * was said may be a call for help that the phone misheard.
+   */
+  missing: 'location' | 'zone' | 'sea' | 'position' | 'danger';
   question: string;
   /** Places to choose from. Each is a real one from the place list. */
   options?: string[];
+  /** What the phone can offer to do about it. Nothing is ever started by itself. */
+  actions?: Array<'locate' | 'choosePlace'>;
 }
 
 // --- Execution --------------------------------------------------------------

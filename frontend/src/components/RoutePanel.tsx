@@ -4,6 +4,7 @@ import { PFZ_REACH_KM, zoneStanding, type TripAssessment } from '@saagardrishti/
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { optionName, RouteCards } from './RouteCards';
+import type { OfflineKit } from './SavedTripCard';
 import { SpotLabels } from './SpotLabels';
 import type { RoutePlanner } from '@/hooks/useRoutePlanner';
 import { uiText } from '@/lib/i18n';
@@ -31,6 +32,9 @@ interface RoutePanelProps {
   view?: RouteView | null;
   /** `byItself`: nobody tapped, the panel has something new to say. */
   onViewChange?: (view: RouteView | null, byItself?: boolean) => void;
+  offline?: OfflineKit | null;
+  /** Someone called for help. */
+  emergency?: boolean;
 }
 
 /** Enough to choose from. Every other zone is one tap away. */
@@ -51,6 +55,8 @@ export function RoutePanel(props: RoutePanelProps) {
     locale = 'en',
     view,
     onViewChange,
+    offline = null,
+    emergency = false,
   } = props;
 
   const t = uiText(locale);
@@ -104,6 +110,9 @@ export function RoutePanel(props: RoutePanelProps) {
         : assessment.mode === 'return'
           ? t('routeReturnTitle')
           : t('routeTo', { name: chosen ? optionName(chosen, t) : t('routeZoneWord') });
+
+  // Beside a call for help a way that is being followed stays; a list of zones does not.
+  if (emergency && !active) return null;
 
   return (
     <div
@@ -163,6 +172,7 @@ export function RoutePanel(props: RoutePanelProps) {
                       if (window.innerWidth < 640) setShown(null);
                     }}
                     locale={locale}
+                    offline={offline}
                   />
                 ) : null}
                 {assessment?.mode === 'outbound' && near.length > 1 ? (
@@ -177,7 +187,17 @@ export function RoutePanel(props: RoutePanelProps) {
               </>
             ) : null}
 
-            {!planner.canPlan ? (
+            {offline?.pack && !offline.open ? (
+              <button
+                type="button"
+                onClick={offline.onOpen}
+                className="min-h-11 w-full rounded-lg border border-ocean/40 bg-ocean-soft px-3 text-sm font-semibold text-ocean-dark hover:border-ocean"
+              >
+                {t('offOpen')}
+              </button>
+            ) : null}
+
+            {!planner.canPlan && !offline?.open ? (
               <p className="rounded-lg bg-abyss-800/40 px-2.5 py-2 text-xs text-foam-300">
                 {t('routeShareLocation')}
               </p>

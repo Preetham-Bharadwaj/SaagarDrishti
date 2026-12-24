@@ -29,6 +29,7 @@ import { RegionNote } from './map/RegionNote';
 import { ZoneCard } from './map/ZoneCard';
 import { MAP_LAYERS, SEA_LAYERS, type MapLayerId } from './mapLayers';
 import { RoutePanel, type RouteView } from './RoutePanel';
+import type { OfflineKit } from './SavedTripCard';
 import type { AlertFeedStatus } from './SafetyAlerts';
 import type { RoutePlanner } from '@/hooks/useRoutePlanner';
 import type { ZoneGeometry } from '@/lib/api';
@@ -45,6 +46,8 @@ interface MapPanelProps {
   safetyFeatures?: SafetyMapFeature[];
   /** Where to centre when the answer is about somewhere the user is not. */
   viewPoint?: GeoPoint | null;
+  /** What that place is called, for its own mark on the map. */
+  viewedName?: string | null;
   locationIsAssumed: boolean;
   assumedLocationLabel: string | null;
   rankedPfz: RankedPfz[];
@@ -88,6 +91,8 @@ interface MapPanelProps {
   locale?: string;
   /** On a phone: the sheet is open and covers much of the map. */
   covered?: boolean;
+  /** Someone called for help: no fishing zone is offered over the map meanwhile. */
+  emergency?: boolean;
   /** On a phone: hardly a strip of the map is left, with no room for cards. */
   hidden?: boolean;
   /** Something on the map was opened: on a phone the sheet makes room for it. */
@@ -96,6 +101,12 @@ interface MapPanelProps {
   community?: CommunityLayer | null;
   communityFailed?: boolean;
   onWithdrawReport?: (reportId: string) => void;
+  /** The trip kept for use without internet, and whether there is any now. */
+  offline?: OfflineKit | null;
+  /** Counts the times the connection came back. */
+  attempt?: number;
+  /** Changes when the saved trip was opened from outside the map. */
+  showPlan?: number;
 }
 
 const NO_OPTIONS: RouteOption[] = [];
@@ -103,7 +114,13 @@ const NO_FINDINGS: SafetyAlert[] = [];
 const NO_MAP_FEATURES: SafetyMapFeature[] = [];
 
 /** Leaflet touches `window` on import, so the map loads only in the browser. */
-const MarineMap = dynamic(() => import('./MarineMap'), {
+/** With the signal gone before the map had arrived it is tried again, not given up. */
+const MAP_AGAIN_MS = 10_000;
+const loadMap = (): Promise<typeof import('./MarineMap')> =>
+  import('./MarineMap').catch(
+    () => new Promise((resolve) => setTimeout(() => resolve(loadMap()), MAP_AGAIN_MS)),
+  );
+const MarineMap = dynamic(loadMap, {
   ssr: false,
   loading: () => <div className="h-full w-full animate-pulse bg-[#a9d3e4]" aria-hidden />,
 });
@@ -122,6 +139,7 @@ export function MapPanel(props: MapPanelProps) {
     safetyAlerts = NO_FINDINGS,
     safetyFeatures = NO_MAP_FEATURES,
     viewPoint = null,
+    viewedName = null,
     locationIsAssumed,
     assumedLocationLabel,
     rankedPfz,
@@ -154,13 +172,18 @@ export function MapPanel(props: MapPanelProps) {
     onRetry,
     locale = 'en',
     covered = false,
+    emergency = false,
     hidden = false,
     onExpand,
     onRequestLocation,
     community = null,
     communityFailed = false,
     onWithdrawReport,
+    offline = null,
+    attempt = 0,
+    showPlan = 0,
   } = props;
+  const isOffline = offline?.offline ?? false;
   const t = uiText(locale);
   // Layers switch on by themselves when an answer needs them (see page.tsx),
   // so the list stays folded away until someone wants it. One state for all of
@@ -204,12 +227,23 @@ export function MapPanel(props: MapPanelProps) {
     setBasemap(view);
   }, []);
   // An empty sea helps nobody: fall back to the other provider, and say so.
+  // Not with no connection at all: then neither can answer, and nobody chose another.
+  const offlineRef = useRef(isOffline);
+  useEffect(() => {
+    offlineRef.current = isOffline;
+  }, [isOffline]);
   const handleUnreachable = useCallback((view: BasemapId) => {
     setUnreachable((views) => [...new Set([...views, view])]);
+    if (offlineRef.current) return;
     setBasemap((current) =>
       current !== view ? current : view === 'standard' ? 'marine' : 'standard',
     );
   }, []);
+  useEffect(() => {
+    if (attempt === 0) return;
+    setUnreachable([]);
+  }, [attempt]);
+  const plainCoast = isOffline || unreachable.length > 1;
 
   const selected = visibleLayers.includes('pfz')
     ? rankedPfz.find((zone) => zone.usable && zone.advisory.id === selectedPfzId)
@@ -227,6 +261,12 @@ export function MapPanel(props: MapPanelProps) {
     openSaved();
     show('route');
   }, [openSaved, show]);
+  const planShown = useRef(0);
+  useEffect(() => {
+    if (planShown.current === showPlan) return;
+    planShown.current = showPlan;
+    show('route');
+  }, [showPlan, show]);
   const changePlan = useCallback(
     (view: RouteView | null, byItself = false) => {
       // The conversation is being read: the folded title is notice enough.
@@ -315,6 +355,15 @@ export function MapPanel(props: MapPanelProps) {
         </div>
       ) : null}
 
+      {plainCoast ? (
+        <p
+          role="status"
+          className="border-b border-line bg-caution-soft px-4 py-1 text-xs font-medium text-caution-ink"
+        >
+          {t('offMap')}
+        </p>
+      ) : null}
+
       <div className="map-frame relative min-h-0 flex-1 overflow-hidden">
         <MarineMap
           basemap={basemap}
@@ -326,6 +375,7 @@ export function MapPanel(props: MapPanelProps) {
           safetyAlerts={safetyAlerts}
           safetyFeatures={safetyFeatures}
           viewPoint={viewPoint}
+          viewedName={viewedName}
           locationIsAssumed={locationIsAssumed}
           assumedLocationLabel={assumedLocationLabel}
           rankedPfz={rankedPfz}
@@ -356,6 +406,15 @@ export function MapPanel(props: MapPanelProps) {
           {...(onRequestLocation ? { onRequestLocation } : {})}
           community={community}
           {...(onWithdrawReport ? { onWithdrawReport } : {})}
+          plainCoast={plainCoast}
+          attempt={attempt}
+          savedZone={
+            offline?.open &&
+            offline.pack?.zone &&
+            !rankedPfz.some(({ advisory }) => advisory.id === offline.pack?.zone?.id)
+              ? offline.pack.zone
+              : null
+          }
         />
         <button
           type="button"
@@ -382,7 +441,7 @@ export function MapPanel(props: MapPanelProps) {
           </p>
         ) : null}
 
-        {cardOpen && selected ? (
+        {cardOpen && selected && !emergency ? (
           <ZoneCard
             zone={selected}
             trip={trip}
@@ -391,6 +450,7 @@ export function MapPanel(props: MapPanelProps) {
             onClose={onClearSelection}
             locale={locale}
             compact={covered}
+            offline={offline}
           />
         ) : null}
 
@@ -428,6 +488,7 @@ export function MapPanel(props: MapPanelProps) {
         {/* A whole-sea answer has no trip to show: the saved one waits, unshown. */}
         {cardOpen || layersOpen || region ? null : (
           <RoutePanel
+            emergency={emergency}
             locale={locale}
             rankedPfz={rankedPfz}
             pfzUnread={pfzUnread}
@@ -441,6 +502,7 @@ export function MapPanel(props: MapPanelProps) {
             onOpenWatch={onOpenWatch}
             view={open === 'route' || open === 'zones' ? open : null}
             onViewChange={changePlan}
+            offline={offline}
           />
         )}
 

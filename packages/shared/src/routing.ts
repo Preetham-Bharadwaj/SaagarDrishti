@@ -105,6 +105,7 @@ export const ROUTE_NOTE_CODES = [
   'in_forecast',
   'in_position',
   'in_boundary',
+  'in_commercial',
   'ca_waves',
   'ca_wind',
   'ca_swell',
@@ -151,6 +152,8 @@ export interface RouteDestination {
   straightLineKm: number;
   /** The harbour the boat left from. */
   home?: boolean;
+  /** A commercial port found by distance alone, not one the user chose. */
+  unasked?: boolean;
 }
 
 /** Forecast at one point of the path, for the hour the boat would be there. */
@@ -418,29 +421,3 @@ export function compareAssessments(
 
 /** Indian Coast Guard search and rescue, and the national emergency number. */
 export const RESCUE_CONTACTS = { coastGuard: '1554', national: '112', vhf: '16' } as const;
-
-/**
- * Words that mean people are in danger now. Matched as plain text before any
- * planning or model, so the rescue numbers never wait for either. Broad on
- * purpose: showing the numbers to someone who did not need them costs nothing.
- */
-const EMERGENCY = new RegExp(
-  [
-    String.raw`\b(may ?day|s\.?o\.?s|sinking|capsiz\w*|overboard|drown\w*|taking (on )?water|boat (is )?on fire|fire on (the )?boat|adrift|engine (has )?(failed|stopped|died|dead|broke\w*)|rescue (me|us)|medical emergency|heart attack)\b`,
-    'डूब रह|डूब गय|पलट गई|बचाओ|इंजन (बंद|खराब)',
-    'बुडत आह|बुडाल|उलटली|वाचवा|इंजिन (बंद|बिघड)',
-    'ডুবে যা|ডুবছ|উল্টে গ|বাঁচান|বাঁচাও|ইঞ্জিন (বন্ধ|নষ্ট|খারাপ)',
-    'மூழ்கு|மூழ்கி|கவிழ்ந்|காப்பாற்று|என்ஜின் (நின்று|பழுது)|எஞ்சின் (நின்று|பழுது)',
-    'మునిగి|మునుగుత|బోల్తా|కాపాడండి|రక్షించండి|ఇంజిన్ (ఆగి|పాడ)',
-    'മുങ്ങുന്ന|മുങ്ങി|മറിഞ്ഞ|രക്ഷിക്ക|എഞ്ചിൻ (നിന്ന|കേടായ)|എൻജിൻ (നിന്ന|കേടായ)',
-    'ಮುಳುಗುತ್ತ|ಮುಳುಗಿ|ಮಗುಚಿ|ಕಾಪಾಡಿ|ರಕ್ಷಿಸಿ|ಎಂಜಿನ್ (ನಿಂತ|ಕೆಟ್ಟ)',
-    'ડૂબી ર|ડૂબી ગ|ઊંધી વળી|બચાવો|એન્જિન (બંધ|બગડ)',
-    'ବୁଡ଼ି ଯା|ବୁଡ଼ୁଛ|ଓଲଟି|ବଞ୍ଚାଅ|ବଞ୍ଚାନ୍ତୁ|ଇଞ୍ଜିନ (ବନ୍ଦ|ଖରାପ)',
-  ].join('|'),
-  'iu',
-);
-
-/** "Surviving" questions such as "what if the engine fails" still show the numbers. */
-export function soundsLikeEmergency(text: string): boolean {
-  return EMERGENCY.test(text.normalize('NFC'));
-}

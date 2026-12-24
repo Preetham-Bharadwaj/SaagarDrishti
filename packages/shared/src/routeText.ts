@@ -25,7 +25,15 @@ type Key =
   | 'ask_departure'
   | 'em_call'
   | 'em_more'
-  | 'em_position';
+  | 'em_phone'
+  | 'em_unknown'
+  | 'em_other'
+  | 'em_radio'
+  | 'em_ask'
+  | 'em_yes'
+  | 'em_no'
+  | 'em_safe'
+  | 'em_guide';
 
 type Sentences = Readonly<Record<Key, string>>;
 
@@ -38,6 +46,8 @@ const EN: Sentences = {
   ex_too_far: 'It is about {d} km away, too far for this planner.',
   in_forecast: 'The forecast does not cover enough of this route.',
   in_position: 'Your position is too old or too inaccurate to plan from.',
+  in_commercial:
+    'This is a commercial port. Whether fishing boats may enter is not known. Ask first.',
   ca_waves: 'Waves up to {v} m are forecast on the way.',
   ca_wind: 'Wind up to {v} km/h, counting gusts, is forecast on the way.',
   ca_swell: 'Swell up to {v} m is forecast on the way.',
@@ -82,9 +92,18 @@ const EN: Sentences = {
   ch_gone: 'The route you had can no longer be suggested.',
   ch_other_first: '{name} now comes first.',
   ask_departure: 'You are on land. Which harbour will you leave from?',
-  em_call:
-    'If people are in danger, call the Coast Guard now: {cg}. The emergency number is {em}. On a marine radio use VHF channel {vhf} and say MAYDAY.',
-  em_position: 'Tell them your position: {p}.',
+  em_call: 'If people are in danger, call the Coast Guard now: {cg}. The emergency number is {em}.',
+  em_radio: 'On a marine radio use VHF channel {vhf} and say MAYDAY.',
+  em_ask: 'Is someone in danger right now?',
+  em_yes: 'Yes, we are in danger',
+  em_no: 'No, everyone is safe',
+  em_safe: 'All right. If anything goes wrong, call {cg} or {em}. What would you like to know?',
+  em_guide:
+    'If that happens at sea, call the Coast Guard on {cg} or the emergency number {em} straight away. On a marine radio use VHF channel {vhf} and say MAYDAY. Put on life jackets. Tell them where you left from, how long ago, and what you can see.',
+  em_phone: 'Your phone shows {p}, give or take {a}. Give this only if the phone is on the boat.',
+  em_unknown:
+    "I don't know where the boat is. Tell them where you left from, how long ago, and what you can see.",
+  em_other: 'Tell them where you saw that boat and how to recognise it.',
   em_more: 'Do not wait for this app. It cannot call for help.',
 };
 
@@ -99,6 +118,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ex_too_far: 'यह लगभग {d} किमी दूर है, इस योजना के लिए बहुत दूर।',
     in_forecast: 'पूर्वानुमान इस रास्ते के पर्याप्त हिस्से को नहीं ढकता।',
     in_position: 'आपकी स्थिति बहुत पुरानी या गलत है, उससे रास्ता नहीं बन सकता।',
+    in_commercial: 'यह व्यापारिक बंदरगाह है। मछली की नावें अंदर जा सकती हैं या नहीं, पता नहीं। पहले पूछ लें।',
     ca_waves: 'रास्ते में {v} मीटर तक लहरों का अनुमान है।',
     ca_wind: 'रास्ते में झोंकों सहित {v} किमी/घंटा तक हवा का अनुमान है।',
     ca_swell: 'रास्ते में {v} मीटर तक की लंबी लहरों (स्वेल) का अनुमान है।',
@@ -143,9 +163,18 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ch_gone: 'आपका पिछला रास्ता अब नहीं सुझाया जा सकता।',
     ch_other_first: 'अब {name} सबसे पहले है।',
     ask_departure: 'आप ज़मीन पर हैं। आप किस बंदरगाह से निकलेंगे?',
-    em_call:
-      'अगर जान खतरे में है तो अभी तटरक्षक बल को फ़ोन करें: {cg}। आपातकालीन नंबर {em} है। समुद्री रेडियो पर VHF चैनल {vhf} पर MAYDAY बोलें।',
-    em_position: 'उन्हें अपनी स्थिति बताएँ: {p}।',
+    em_call: 'अगर जान खतरे में है तो अभी तटरक्षक बल को फ़ोन करें: {cg}। आपातकालीन नंबर {em} है।',
+    em_radio: 'समुद्री रेडियो पर VHF चैनल {vhf} पर MAYDAY बोलें।',
+    em_ask: 'क्या अभी कोई ख़तरे में है?',
+    em_yes: 'हाँ, हम ख़तरे में हैं',
+    em_no: 'नहीं, सब सुरक्षित हैं',
+    em_safe: 'ठीक है। कुछ भी गड़बड़ हो तो {cg} या {em} पर फ़ोन करें। आप क्या जानना चाहते हैं?',
+    em_guide:
+      'समुद्र में ऐसा हो तो तुरंत तटरक्षक बल को {cg} पर या आपातकालीन नंबर {em} पर फ़ोन करें। समुद्री रेडियो पर VHF चैनल {vhf} पर MAYDAY बोलें। लाइफ़ जैकेट पहन लें। उन्हें बताएँ कि आप कहाँ से निकले थे, कितनी देर पहले, और क्या दिख रहा है।',
+    em_phone: 'आपका फ़ोन {p} दिखा रहा है, लगभग {a} आगे-पीछे। यह तभी बताएँ जब फ़ोन नाव पर हो।',
+    em_unknown:
+      'नाव कहाँ है, यह मुझे पता नहीं। उन्हें बताएँ कि आप कहाँ से निकले, कितनी देर पहले, और क्या दिख रहा है।',
+    em_other: 'उन्हें बताएँ कि वह नाव कहाँ दिखी और कैसी दिखती है।',
     em_more: 'इस ऐप का इंतज़ार न करें। यह मदद नहीं बुला सकता।',
   },
   mr: {
@@ -157,6 +186,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ex_too_far: 'ते सुमारे {d} किमी दूर आहे, या नियोजनासाठी खूप लांब.',
     in_forecast: 'अंदाज या मार्गाचा पुरेसा भाग व्यापत नाही.',
     in_position: 'तुमचे स्थान खूप जुने किंवा अचूक नाही, त्यावरून मार्ग आखता येत नाही.',
+    in_commercial: 'हे व्यापारी बंदर आहे. मासेमारी बोटींना आत जाता येते का, माहीत नाही. आधी विचारा.',
     ca_waves: 'वाटेत {v} मीटरपर्यंत लाटांचा अंदाज आहे.',
     ca_wind: 'वाटेत झोतांसह {v} किमी/तास पर्यंत वाऱ्याचा अंदाज आहे.',
     ca_swell: 'वाटेत {v} मीटरपर्यंत स्वेलचा अंदाज आहे.',
@@ -201,9 +231,18 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ch_gone: 'तुमचा आधीचा मार्ग आता सुचवता येत नाही.',
     ch_other_first: 'आता {name} पहिले आहे.',
     ask_departure: 'तुम्ही जमिनीवर आहात. तुम्ही कोणत्या बंदरातून निघणार?',
-    em_call:
-      'जीव धोक्यात असेल तर आत्ताच तटरक्षक दलाला फोन करा: {cg}. आपत्कालीन क्रमांक {em} आहे. सागरी रेडिओवर VHF चॅनल {vhf} वर MAYDAY म्हणा.',
-    em_position: 'त्यांना तुमचे स्थान सांगा: {p}.',
+    em_call: 'जीव धोक्यात असेल तर आत्ताच तटरक्षक दलाला फोन करा: {cg}. आपत्कालीन क्रमांक {em} आहे.',
+    em_radio: 'सागरी रेडिओवर VHF चॅनल {vhf} वर MAYDAY म्हणा.',
+    em_ask: 'आत्ता कोणी धोक्यात आहे का?',
+    em_yes: 'हो, आम्ही धोक्यात आहोत',
+    em_no: 'नाही, सगळे सुरक्षित आहेत',
+    em_safe: 'ठीक आहे. काही अडचण आली तर {cg} किंवा {em} वर फोन करा. तुम्हाला काय जाणून घ्यायचे आहे?',
+    em_guide:
+      'समुद्रात असे झाले तर लगेच तटरक्षक दलाला {cg} वर किंवा आपत्कालीन क्रमांक {em} वर फोन करा. सागरी रेडिओवर VHF चॅनल {vhf} वर MAYDAY म्हणा. लाइफ जॅकेट घाला. तुम्ही कुठून निघालात, किती वेळापूर्वी आणि काय दिसते आहे ते त्यांना सांगा.',
+    em_phone: 'तुमचा फोन {p} दाखवतो, सुमारे {a} मागे-पुढे. फोन बोटीवर असेल तरच हे सांगा.',
+    em_unknown:
+      'बोट कुठे आहे हे मला माहीत नाही. तुम्ही कुठून निघालात, किती वेळापूर्वी, आणि काय दिसते ते त्यांना सांगा.',
+    em_other: 'ती बोट कुठे दिसली आणि ती कशी ओळखायची ते त्यांना सांगा.',
     em_more: 'या अॅपची वाट पाहू नका. ते मदत बोलावू शकत नाही.',
   },
   bn: {
@@ -215,6 +254,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ex_too_far: 'এটি প্রায় {d} কিমি দূরে, এই পরিকল্পনার জন্য বেশি দূর।',
     in_forecast: 'পূর্বাভাস এই পথের যথেষ্ট অংশের জন্য নেই।',
     in_position: 'আপনার অবস্থান বেশি পুরোনো বা ভুল, তা থেকে পথ করা যায় না।',
+    in_commercial: 'এটি বাণিজ্যিক বন্দর। মাছ ধরার নৌকা ঢুকতে পারে কি না, জানা নেই। আগে জিজ্ঞেস করুন।',
     ca_waves: 'পথে {v} মিটার পর্যন্ত ঢেউয়ের পূর্বাভাস আছে।',
     ca_wind: 'পথে দমকা সহ {v} কিমি/ঘণ্টা পর্যন্ত বাতাসের পূর্বাভাস আছে।',
     ca_swell: 'পথে {v} মিটার পর্যন্ত সোয়েলের পূর্বাভাস আছে।',
@@ -259,9 +299,18 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ch_gone: 'আপনার আগের পথ আর প্রস্তাব করা যাচ্ছে না।',
     ch_other_first: 'এখন {name} প্রথমে।',
     ask_departure: 'আপনি স্থলে আছেন। কোন বন্দর থেকে যাবেন?',
-    em_call:
-      'জীবন বিপন্ন হলে এখনই কোস্ট গার্ডকে ফোন করুন: {cg}। জরুরি নম্বর {em}। সামুদ্রিক রেডিওতে VHF চ্যানেল {vhf} এ MAYDAY বলুন।',
-    em_position: 'তাদের আপনার অবস্থান বলুন: {p}।',
+    em_call: 'জীবন বিপন্ন হলে এখনই কোস্ট গার্ডকে ফোন করুন: {cg}। জরুরি নম্বর {em}।',
+    em_radio: 'সামুদ্রিক রেডিওতে VHF চ্যানেল {vhf} এ MAYDAY বলুন।',
+    em_ask: 'এখন কি কেউ বিপদে আছেন?',
+    em_yes: 'হ্যাঁ, আমরা বিপদে আছি',
+    em_no: 'না, সবাই নিরাপদে আছেন',
+    em_safe: 'ঠিক আছে। কোনো সমস্যা হলে {cg} বা {em} নম্বরে ফোন করুন। আপনি কী জানতে চান?',
+    em_guide:
+      'সমুদ্রে এমন হলে সঙ্গে সঙ্গে কোস্ট গার্ডকে {cg} নম্বরে বা জরুরি নম্বর {em} এ ফোন করুন। সামুদ্রিক রেডিওতে VHF চ্যানেল {vhf} এ MAYDAY বলুন। লাইফ জ্যাকেট পরে নিন। কোথা থেকে বেরিয়েছেন, কতক্ষণ আগে, আর কী দেখা যাচ্ছে তা তাদের বলুন।',
+    em_phone: 'আপনার ফোন {p} দেখাচ্ছে, প্রায় {a} এদিক-ওদিক। ফোনটি নৌকায় থাকলে তবেই এটি বলুন।',
+    em_unknown:
+      'নৌকা কোথায় তা আমি জানি না। কোথা থেকে বেরিয়েছেন, কতক্ষণ আগে, আর কী দেখতে পাচ্ছেন তা তাদের বলুন।',
+    em_other: 'ওই নৌকাটি কোথায় দেখেছেন আর কেমন দেখতে তা তাদের বলুন।',
     em_more: 'এই অ্যাপের জন্য অপেক্ষা করবেন না। এটি সাহায্য ডাকতে পারে না।',
   },
   ta: {
@@ -273,6 +322,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ex_too_far: 'இது சுமார் {d} கி.மீ தொலைவில் உள்ளது; இந்தத் திட்டத்திற்கு மிகத் தொலைவு.',
     in_forecast: 'இந்தப் பாதையின் போதிய பகுதிக்கு முன்னறிவிப்பு இல்லை.',
     in_position: 'உங்கள் இருப்பிடம் மிகப் பழையது அல்லது துல்லியமற்றது; அதிலிருந்து திட்டமிட முடியாது.',
+    in_commercial: 'இது வணிகத் துறைமுகம். மீன்பிடிப் படகுகள் நுழையலாமா என்று தெரியவில்லை. முதலில் கேளுங்கள்.',
     ca_waves: 'வழியில் {v} மீ வரை அலைகள் முன்னறிவிக்கப்பட்டுள்ளன.',
     ca_wind: 'வழியில் வீச்சு உட்பட {v} கி.மீ/மணி வரை காற்று முன்னறிவிக்கப்பட்டுள்ளது.',
     ca_swell: 'வழியில் {v} மீ வரை பெருஅலை (ஸ்வெல்) முன்னறிவிக்கப்பட்டுள்ளது.',
@@ -317,9 +367,19 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ch_gone: 'உங்கள் முந்தைய பாதையை இனி பரிந்துரைக்க முடியாது.',
     ch_other_first: 'இப்போது {name} முதலில் வருகிறது.',
     ask_departure: 'நீங்கள் நிலத்தில் இருக்கிறீர்கள். எந்தத் துறைமுகத்திலிருந்து புறப்படுவீர்கள்?',
-    em_call:
-      'உயிருக்கு ஆபத்து என்றால் உடனே கடலோரக் காவல் படையை அழையுங்கள்: {cg}. அவசர எண் {em}. கடல் வானொலியில் VHF சேனல் {vhf}-இல் MAYDAY என்று சொல்லுங்கள்.',
-    em_position: 'உங்கள் இருப்பிடத்தைச் சொல்லுங்கள்: {p}.',
+    em_call: 'உயிருக்கு ஆபத்து என்றால் உடனே கடலோரக் காவல் படையை அழையுங்கள்: {cg}. அவசர எண் {em}.',
+    em_radio: 'கடல் வானொலியில் VHF சேனல் {vhf}-இல் MAYDAY என்று சொல்லுங்கள்.',
+    em_ask: 'இப்போது யாராவது ஆபத்தில் இருக்கிறார்களா?',
+    em_yes: 'ஆம், நாங்கள் ஆபத்தில் இருக்கிறோம்',
+    em_no: 'இல்லை, எல்லோரும் பாதுகாப்பாக இருக்கிறோம்',
+    em_safe: 'சரி. ஏதாவது பிரச்சினை என்றால் {cg} அல்லது {em} எண்ணை அழையுங்கள். உங்களுக்கு என்ன தெரிய வேண்டும்?',
+    em_guide:
+      'கடலில் அப்படி நடந்தால் உடனே கடலோரக் காவல் படையை {cg} எண்ணில் அல்லது அவசர எண் {em}-ஐ அழையுங்கள். கடல் வானொலியில் VHF சேனல் {vhf}-இல் MAYDAY என்று சொல்லுங்கள். உயிர்காக்கும் உடையை அணியுங்கள். எங்கிருந்து புறப்பட்டீர்கள், எவ்வளவு நேரம் ஆனது, என்ன தெரிகிறது என்று அவர்களிடம் சொல்லுங்கள்.',
+    em_phone:
+      'உங்கள் போன் {p} காட்டுகிறது, சுமார் {a} வித்தியாசம் இருக்கலாம். போன் படகில் இருந்தால் மட்டும் இதைச் சொல்லுங்கள்.',
+    em_unknown:
+      'படகு எங்கே என்று எனக்குத் தெரியாது. எங்கிருந்து கிளம்பினீர்கள், எவ்வளவு நேரம் ஆனது, என்ன தெரிகிறது என்று சொல்லுங்கள்.',
+    em_other: 'அந்தப் படகை எங்கே பார்த்தீர்கள், எப்படி அடையாளம் காண்பது என்று சொல்லுங்கள்.',
     em_more: 'இந்தச் செயலிக்காகக் காத்திருக்க வேண்டாம். இதனால் உதவியை அழைக்க முடியாது.',
   },
   te: {
@@ -331,6 +391,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ex_too_far: 'ఇది సుమారు {d} కి.మీ దూరం, ఈ ప్రణాళికకు చాలా దూరం.',
     in_forecast: 'ఈ మార్గంలో తగినంత భాగానికి వాతావరణ అంచనా లేదు.',
     in_position: 'మీ స్థానం చాలా పాతది లేదా కచ్చితం కాదు, దాని నుంచి ప్రణాళిక చేయలేం.',
+    in_commercial: 'ఇది వాణిజ్య ఓడరేవు. చేపల పడవలు లోపలికి వెళ్లవచ్చో లేదో తెలియదు. ముందుగా అడగండి.',
     ca_waves: 'దారిలో {v} మీ వరకు అలల అంచనా ఉంది.',
     ca_wind: 'దారిలో ఈదురుగాలులతో కలిపి {v} కి.మీ/గం వరకు గాలి అంచనా ఉంది.',
     ca_swell: 'దారిలో {v} మీ వరకు స్వెల్ అంచనా ఉంది.',
@@ -373,9 +434,17 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ch_gone: 'మీ పాత మార్గాన్ని ఇక సూచించలేం.',
     ch_other_first: 'ఇప్పుడు {name} మొదట ఉంది.',
     ask_departure: 'మీరు నేలపై ఉన్నారు. ఏ హార్బర్ నుంచి బయలుదేరుతారు?',
-    em_call:
-      'ప్రాణాపాయం ఉంటే వెంటనే కోస్ట్ గార్డ్‌కు ఫోన్ చేయండి: {cg}. అత్యవసర నంబర్ {em}. సముద్ర రేడియోలో VHF ఛానెల్ {vhf}లో MAYDAY అనండి.',
-    em_position: 'వారికి మీ స్థానం చెప్పండి: {p}.',
+    em_call: 'ప్రాణాపాయం ఉంటే వెంటనే కోస్ట్ గార్డ్‌కు ఫోన్ చేయండి: {cg}. అత్యవసర నంబర్ {em}.',
+    em_radio: 'సముద్ర రేడియోలో VHF ఛానెల్ {vhf}లో MAYDAY అనండి.',
+    em_ask: 'ఇప్పుడు ఎవరైనా ప్రమాదంలో ఉన్నారా?',
+    em_yes: 'అవును, మేము ప్రమాదంలో ఉన్నాము',
+    em_no: 'లేదు, అందరూ క్షేమంగా ఉన్నారు',
+    em_safe: 'సరే. ఏదైనా ఇబ్బంది వస్తే {cg} లేదా {em} కు ఫోన్ చేయండి. మీరు ఏమి తెలుసుకోవాలనుకుంటున్నారు?',
+    em_guide:
+      'సముద్రంలో అలా జరిగితే వెంటనే కోస్ట్ గార్డ్‌కు {cg} లేదా అత్యవసర నంబర్ {em} కు ఫోన్ చేయండి. సముద్ర రేడియోలో VHF ఛానెల్ {vhf}లో MAYDAY అనండి. లైఫ్ జాకెట్లు వేసుకోండి. ఎక్కడి నుండి బయలుదేరారు, ఎంత సేపటి క్రితం, ఏమి కనిపిస్తోందో వారికి చెప్పండి.',
+    em_phone: 'మీ ఫోన్ {p} చూపిస్తోంది, సుమారు {a} అటూ ఇటూ. ఫోన్ పడవలో ఉంటేనే ఇది చెప్పండి.',
+    em_unknown: 'పడవ ఎక్కడ ఉందో నాకు తెలియదు. ఎక్కడి నుండి బయలుదేరారు, ఎంత సేపటి క్రితం, ఏమి కనిపిస్తోందో వారికి చెప్పండి.',
+    em_other: 'ఆ పడవను ఎక్కడ చూశారో, ఎలా గుర్తించాలో వారికి చెప్పండి.',
     em_more: 'ఈ యాప్ కోసం ఆగవద్దు. ఇది సహాయాన్ని పిలవలేదు.',
   },
   ml: {
@@ -387,6 +456,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ex_too_far: 'ഇത് ഏകദേശം {d} കി.മീ. അകലെയാണ്, ഈ ആസൂത്രണത്തിന് വളരെ ദൂരം.',
     in_forecast: 'ഈ വഴിയുടെ മതിയായ ഭാഗത്തിന് പ്രവചനം ഇല്ല.',
     in_position: 'നിങ്ങളുടെ സ്ഥാനം വളരെ പഴയതോ കൃത്യമല്ലാത്തതോ ആണ്, അതിൽ നിന്ന് വഴി നോക്കാനാവില്ല.',
+    in_commercial: 'ഇത് വാണിജ്യ തുറമുഖമാണ്. മീൻപിടിത്ത ബോട്ടുകൾക്ക് കയറാമോ എന്ന് അറിയില്ല. ആദ്യം ചോദിക്കുക.',
     ca_waves: 'വഴിയിൽ {v} മീ. വരെ തിരമാല പ്രവചിക്കുന്നു.',
     ca_wind: 'വഴിയിൽ കാറ്റിന്റെ ആഞ്ഞടി ഉൾപ്പെടെ {v} കി.മീ./മണിക്കൂർ വരെ കാറ്റ് പ്രവചിക്കുന്നു.',
     ca_swell: 'വഴിയിൽ {v} മീ. വരെ സ്വെൽ പ്രവചിക്കുന്നു.',
@@ -431,9 +501,19 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ch_gone: 'നിങ്ങളുടെ മുൻ വഴി ഇനി നിർദേശിക്കാനാവില്ല.',
     ch_other_first: 'ഇപ്പോൾ {name} ആണ് ആദ്യം.',
     ask_departure: 'നിങ്ങൾ കരയിലാണ്. ഏത് തുറമുഖത്തു നിന്ന് പുറപ്പെടും?',
-    em_call:
-      'ജീവൻ അപകടത്തിലാണെങ്കിൽ ഉടൻ കോസ്റ്റ് ഗാർഡിനെ വിളിക്കുക: {cg}. അടിയന്തര നമ്പർ {em}. മറൈൻ റേഡിയോയിൽ VHF ചാനൽ {vhf}-ൽ MAYDAY എന്ന് പറയുക.',
-    em_position: 'നിങ്ങളുടെ സ്ഥാനം അവരോട് പറയുക: {p}.',
+    em_call: 'ജീവൻ അപകടത്തിലാണെങ്കിൽ ഉടൻ കോസ്റ്റ് ഗാർഡിനെ വിളിക്കുക: {cg}. അടിയന്തര നമ്പർ {em}.',
+    em_radio: 'മറൈൻ റേഡിയോയിൽ VHF ചാനൽ {vhf}-ൽ MAYDAY എന്ന് പറയുക.',
+    em_ask: 'ഇപ്പോൾ ആരെങ്കിലും അപകടത്തിലാണോ?',
+    em_yes: 'അതെ, ഞങ്ങൾ അപകടത്തിലാണ്',
+    em_no: 'ഇല്ല, എല്ലാവരും സുരക്ഷിതരാണ്',
+    em_safe: 'ശരി. എന്തെങ്കിലും പ്രശ്നമുണ്ടായാൽ {cg} അല്ലെങ്കിൽ {em} വിളിക്കുക. നിങ്ങൾക്ക് എന്താണ് അറിയേണ്ടത്?',
+    em_guide:
+      'കടലിൽ അങ്ങനെ സംഭവിച്ചാൽ ഉടൻ കോസ്റ്റ് ഗാർഡിനെ {cg}-ലോ അടിയന്തര നമ്പർ {em}-ലോ വിളിക്കുക. മറൈൻ റേഡിയോയിൽ VHF ചാനൽ {vhf}-ൽ MAYDAY എന്ന് പറയുക. ലൈഫ് ജാക്കറ്റ് ധരിക്കുക. എവിടെ നിന്ന് പുറപ്പെട്ടു, എത്ര സമയം മുമ്പ്, എന്ത് കാണുന്നു എന്ന് അവരോട് പറയുക.',
+    em_phone:
+      'നിങ്ങളുടെ ഫോൺ {p} കാണിക്കുന്നു, ഏകദേശം {a} വ്യത്യാസം വരാം. ഫോൺ വള്ളത്തിലാണെങ്കിൽ മാത്രം ഇത് പറയുക.',
+    em_unknown:
+      'വള്ളം എവിടെയാണെന്ന് എനിക്കറിയില്ല. എവിടെ നിന്ന് പുറപ്പെട്ടു, എത്ര നേരമായി, എന്ത് കാണുന്നു എന്ന് അവരോട് പറയുക.',
+    em_other: 'ആ വള്ളം എവിടെ കണ്ടു, എങ്ങനെ തിരിച്ചറിയാം എന്ന് അവരോട് പറയുക.',
     em_more: 'ഈ ആപ്പിനായി കാത്തിരിക്കരുത്. ഇതിന് സഹായം വിളിക്കാനാവില്ല.',
   },
   kn: {
@@ -445,6 +525,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ex_too_far: 'ಇದು ಸುಮಾರು {d} ಕಿ.ಮೀ ದೂರದಲ್ಲಿದೆ, ಈ ಯೋಜನೆಗೆ ತುಂಬಾ ದೂರ.',
     in_forecast: 'ಈ ದಾರಿಯ ಸಾಕಷ್ಟು ಭಾಗಕ್ಕೆ ಮುನ್ಸೂಚನೆ ಇಲ್ಲ.',
     in_position: 'ನಿಮ್ಮ ಸ್ಥಳ ತುಂಬಾ ಹಳೆಯದು ಅಥವಾ ನಿಖರವಾಗಿಲ್ಲ, ಅದರಿಂದ ಯೋಜಿಸಲಾಗದು.',
+    in_commercial: 'ಇದು ವಾಣಿಜ್ಯ ಬಂದರು. ಮೀನುಗಾರಿಕೆ ದೋಣಿಗಳು ಒಳಗೆ ಹೋಗಬಹುದೇ ಎಂದು ಗೊತ್ತಿಲ್ಲ. ಮೊದಲು ಕೇಳಿ.',
     ca_waves: 'ದಾರಿಯಲ್ಲಿ {v} ಮೀ ವರೆಗೆ ಅಲೆಗಳ ಮುನ್ಸೂಚನೆ ಇದೆ.',
     ca_wind: 'ದಾರಿಯಲ್ಲಿ ಬಿರುಗಾಳಿ ಸೇರಿ {v} ಕಿ.ಮೀ/ಗಂಟೆ ವರೆಗೆ ಗಾಳಿಯ ಮುನ್ಸೂಚನೆ ಇದೆ.',
     ca_swell: 'ದಾರಿಯಲ್ಲಿ {v} ಮೀ ವರೆಗೆ ಸ್ವೆಲ್ ಮುನ್ಸೂಚನೆ ಇದೆ.',
@@ -488,9 +569,17 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ch_gone: 'ನಿಮ್ಮ ಹಿಂದಿನ ದಾರಿಯನ್ನು ಇನ್ನು ಸೂಚಿಸಲಾಗದು.',
     ch_other_first: 'ಈಗ {name} ಮೊದಲಿದೆ.',
     ask_departure: 'ನೀವು ಭೂಮಿಯ ಮೇಲಿದ್ದೀರಿ. ಯಾವ ಬಂದರಿನಿಂದ ಹೊರಡುತ್ತೀರಿ?',
-    em_call:
-      'ಜೀವಕ್ಕೆ ಅಪಾಯವಿದ್ದರೆ ಈಗಲೇ ಕರಾವಳಿ ರಕ್ಷಣಾ ಪಡೆಗೆ ಕರೆ ಮಾಡಿ: {cg}. ತುರ್ತು ಸಂಖ್ಯೆ {em}. ಸಮುದ್ರ ರೇಡಿಯೊದಲ್ಲಿ VHF ಚಾನೆಲ್ {vhf} ರಲ್ಲಿ MAYDAY ಎಂದು ಹೇಳಿ.',
-    em_position: 'ಅವರಿಗೆ ನಿಮ್ಮ ಸ್ಥಳ ತಿಳಿಸಿ: {p}.',
+    em_call: 'ಜೀವಕ್ಕೆ ಅಪಾಯವಿದ್ದರೆ ಈಗಲೇ ಕರಾವಳಿ ರಕ್ಷಣಾ ಪಡೆಗೆ ಕರೆ ಮಾಡಿ: {cg}. ತುರ್ತು ಸಂಖ್ಯೆ {em}.',
+    em_radio: 'ಸಮುದ್ರ ರೇಡಿಯೊದಲ್ಲಿ VHF ಚಾನೆಲ್ {vhf} ರಲ್ಲಿ MAYDAY ಎಂದು ಹೇಳಿ.',
+    em_ask: 'ಈಗ ಯಾರಾದರೂ ಅಪಾಯದಲ್ಲಿದ್ದಾರಾ?',
+    em_yes: 'ಹೌದು, ನಾವು ಅಪಾಯದಲ್ಲಿದ್ದೇವೆ',
+    em_no: 'ಇಲ್ಲ, ಎಲ್ಲರೂ ಕ್ಷೇಮವಾಗಿದ್ದೇವೆ',
+    em_safe: 'ಸರಿ. ಏನಾದರೂ ತೊಂದರೆಯಾದರೆ {cg} ಅಥವಾ {em} ಗೆ ಕರೆ ಮಾಡಿ. ನಿಮಗೆ ಏನು ತಿಳಿಯಬೇಕು?',
+    em_guide:
+      'ಸಮುದ್ರದಲ್ಲಿ ಹಾಗಾದರೆ ತಕ್ಷಣ ಕರಾವಳಿ ರಕ್ಷಣಾ ಪಡೆಗೆ {cg} ಅಥವಾ ತುರ್ತು ಸಂಖ್ಯೆ {em} ಗೆ ಕರೆ ಮಾಡಿ. ಸಮುದ್ರ ರೇಡಿಯೊದಲ್ಲಿ VHF ಚಾನೆಲ್ {vhf} ರಲ್ಲಿ MAYDAY ಎಂದು ಹೇಳಿ. ಲೈಫ್ ಜಾಕೆಟ್ ಹಾಕಿಕೊಳ್ಳಿ. ಎಲ್ಲಿಂದ ಹೊರಟಿರಿ, ಎಷ್ಟು ಹೊತ್ತಾಯಿತು, ಏನು ಕಾಣುತ್ತಿದೆ ಎಂದು ಅವರಿಗೆ ಹೇಳಿ.',
+    em_phone: 'ನಿಮ್ಮ ಫೋನ್ {p} ತೋರಿಸುತ್ತಿದೆ, ಸುಮಾರು {a} ಹೆಚ್ಚು ಕಡಿಮೆ. ಫೋನ್ ದೋಣಿಯಲ್ಲಿದ್ದರೆ ಮಾತ್ರ ಇದನ್ನು ಹೇಳಿ.',
+    em_unknown: 'ದೋಣಿ ಎಲ್ಲಿದೆ ಎಂದು ನನಗೆ ಗೊತ್ತಿಲ್ಲ. ಎಲ್ಲಿಂದ ಹೊರಟಿರಿ, ಎಷ್ಟು ಹೊತ್ತಾಯಿತು, ಏನು ಕಾಣುತ್ತಿದೆ ಎಂದು ಅವರಿಗೆ ಹೇಳಿ.',
+    em_other: 'ಆ ದೋಣಿಯನ್ನು ಎಲ್ಲಿ ನೋಡಿದಿರಿ, ಹೇಗೆ ಗುರುತಿಸುವುದು ಎಂದು ಅವರಿಗೆ ಹೇಳಿ.',
     em_more: 'ಈ ಆ್ಯಪ್‌ಗಾಗಿ ಕಾಯಬೇಡಿ. ಇದು ಸಹಾಯ ಕರೆಯಲಾರದು.',
   },
   gu: {
@@ -502,6 +591,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ex_too_far: 'તે લગભગ {d} કિમી દૂર છે, આ આયોજન માટે બહુ દૂર.',
     in_forecast: 'આ રસ્તાના પૂરતા ભાગ માટે આગાહી નથી.',
     in_position: 'તમારું સ્થાન બહુ જૂનું કે અચોક્કસ છે, તેના પરથી આયોજન ન થઈ શકે.',
+    in_commercial: 'આ વેપારી બંદર છે. માછીમારી હોડીઓ અંદર જઈ શકે કે નહીં, ખબર નથી. પહેલાં પૂછો.',
     ca_waves: 'રસ્તામાં {v} મીટર સુધી મોજાંની આગાહી છે.',
     ca_wind: 'રસ્તામાં ઝાપટાં સાથે {v} કિમી/કલાક સુધી પવનની આગાહી છે.',
     ca_swell: 'રસ્તામાં {v} મીટર સુધી સ્વેલની આગાહી છે.',
@@ -544,9 +634,17 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ch_gone: 'તમારો અગાઉનો રસ્તો હવે સૂચવી શકાતો નથી.',
     ch_other_first: 'હવે {name} પહેલું છે.',
     ask_departure: 'તમે જમીન પર છો. તમે કયા બંદરેથી નીકળશો?',
-    em_call:
-      'જીવનું જોખમ હોય તો હમણાં જ કોસ્ટ ગાર્ડને ફોન કરો: {cg}. ઇમરજન્સી નંબર {em} છે. દરિયાઈ રેડિયો પર VHF ચેનલ {vhf} પર MAYDAY બોલો.',
-    em_position: 'તેમને તમારું સ્થાન જણાવો: {p}.',
+    em_call: 'જીવનું જોખમ હોય તો હમણાં જ કોસ્ટ ગાર્ડને ફોન કરો: {cg}. ઇમરજન્સી નંબર {em} છે.',
+    em_radio: 'દરિયાઈ રેડિયો પર VHF ચેનલ {vhf} પર MAYDAY બોલો.',
+    em_ask: 'અત્યારે કોઈ જોખમમાં છે?',
+    em_yes: 'હા, અમે જોખમમાં છીએ',
+    em_no: 'ના, બધા સલામત છે',
+    em_safe: 'ઠીક છે. કંઈ તકલીફ થાય તો {cg} અથવા {em} પર ફોન કરો. તમારે શું જાણવું છે?',
+    em_guide:
+      'દરિયામાં એવું થાય તો તરત કોસ્ટ ગાર્ડને {cg} પર અથવા ઇમરજન્સી નંબર {em} પર ફોન કરો. દરિયાઈ રેડિયો પર VHF ચેનલ {vhf} પર MAYDAY બોલો. લાઇફ જેકેટ પહેરી લો. તમે ક્યાંથી નીકળ્યા, કેટલા સમય પહેલાં, અને શું દેખાય છે તે તેમને કહો.',
+    em_phone: 'તમારો ફોન {p} બતાવે છે, આશરે {a} આગળ-પાછળ. ફોન હોડી પર હોય તો જ આ કહો.',
+    em_unknown: 'હોડી ક્યાં છે તે મને ખબર નથી. તમે ક્યાંથી નીકળ્યા, કેટલા સમય પહેલાં, અને શું દેખાય છે તે તેમને કહો.',
+    em_other: 'તે હોડી ક્યાં જોઈ અને કેવી રીતે ઓળખવી તે તેમને કહો.',
     em_more: 'આ એપની રાહ ન જુઓ. તે મદદ બોલાવી શકતી નથી.',
   },
   or: {
@@ -558,6 +656,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ex_too_far: 'ଏହା ପ୍ରାୟ {d} କି.ମି. ଦୂରରେ, ଏହି ଯୋଜନା ପାଇଁ ବହୁତ ଦୂର।',
     in_forecast: 'ଏହି ବାଟର ଯଥେଷ୍ଟ ଅଂଶ ପାଇଁ ପୂର୍ବାନୁମାନ ନାହିଁ।',
     in_position: 'ଆପଣଙ୍କ ଅବସ୍ଥାନ ବହୁତ ପୁରୁଣା କିମ୍ବା ସଠିକ୍ ନୁହେଁ, ସେଥିରୁ ଯୋଜନା ହୋଇପାରିବ ନାହିଁ।',
+    in_commercial: 'ଏହା ବାଣିଜ୍ୟିକ ବନ୍ଦର। ମାଛଧରା ଡଙ୍ଗା ଭିତରକୁ ଯାଇପାରିବ କି ନାହିଁ ଜଣା ନାହିଁ। ଆଗେ ପଚାରନ୍ତୁ।',
     ca_waves: 'ବାଟରେ {v} ମିଟର ପର୍ଯ୍ୟନ୍ତ ଢେଉର ପୂର୍ବାନୁମାନ ଅଛି।',
     ca_wind: 'ବାଟରେ ଝଟକା ସହ {v} କି.ମି./ଘଣ୍ଟା ପର୍ଯ୍ୟନ୍ତ ପବନର ପୂର୍ବାନୁମାନ ଅଛି।',
     ca_swell: 'ବାଟରେ {v} ମିଟର ପର୍ଯ୍ୟନ୍ତ ସ୍ୱେଲର ପୂର୍ବାନୁମାନ ଅଛି।',
@@ -600,9 +699,18 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     ch_gone: 'ଆପଣଙ୍କ ପୂର୍ବ ବାଟ ଆଉ ସୁପାରିଶ କରାଯାଇପାରିବ ନାହିଁ।',
     ch_other_first: 'ଏବେ {name} ପ୍ରଥମରେ ଅଛି।',
     ask_departure: 'ଆପଣ ସ୍ଥଳରେ ଅଛନ୍ତି। ଆପଣ କେଉଁ ବନ୍ଦରରୁ ଯିବେ?',
-    em_call:
-      'ଜୀବନ ବିପଦରେ ଥିଲେ ଏବେ ତଟରକ୍ଷୀ ବାହିନୀକୁ ଫୋନ୍ କରନ୍ତୁ: {cg}। ଜରୁରୀକାଳୀନ ନମ୍ବର {em}। ସାମୁଦ୍ରିକ ରେଡିଓରେ VHF ଚ୍ୟାନେଲ {vhf} ରେ MAYDAY କୁହନ୍ତୁ।',
-    em_position: 'ସେମାନଙ୍କୁ ଆପଣଙ୍କ ଅବସ୍ଥାନ କୁହନ୍ତୁ: {p}।',
+    em_call: 'ଜୀବନ ବିପଦରେ ଥିଲେ ଏବେ ତଟରକ୍ଷୀ ବାହିନୀକୁ ଫୋନ୍ କରନ୍ତୁ: {cg}। ଜରୁରୀକାଳୀନ ନମ୍ବର {em}।',
+    em_radio: 'ସାମୁଦ୍ରିକ ରେଡିଓରେ VHF ଚ୍ୟାନେଲ {vhf} ରେ MAYDAY କୁହନ୍ତୁ।',
+    em_ask: 'ଏବେ କେହି ବିପଦରେ ଅଛନ୍ତି କି?',
+    em_yes: 'ହଁ, ଆମେ ବିପଦରେ ଅଛୁ',
+    em_no: 'ନାହିଁ, ସମସ୍ତେ ସୁରକ୍ଷିତ ଅଛନ୍ତି',
+    em_safe: 'ଠିକ ଅଛି। କିଛି ଅସୁବିଧା ହେଲେ {cg} କିମ୍ବା {em} କୁ ଫୋନ୍ କରନ୍ତୁ। ଆପଣ କଣ ଜାଣିବାକୁ ଚାହାଁନ୍ତି?',
+    em_guide:
+      'ସମୁଦ୍ରରେ ଏପରି ହେଲେ ତୁରନ୍ତ ତଟରକ୍ଷୀ ବାହିନୀକୁ {cg} କିମ୍ବା ଜରୁରୀକାଳୀନ ନମ୍ବର {em} କୁ ଫୋନ୍ କରନ୍ତୁ। ସାମୁଦ୍ରିକ ରେଡିଓରେ VHF ଚ୍ୟାନେଲ {vhf} ରେ MAYDAY କୁହନ୍ତୁ। ଲାଇଫ୍ ଜ୍ୟାକେଟ୍ ପିନ୍ଧନ୍ତୁ। କେଉଁଠାରୁ ବାହାରିଥିଲେ, କେତେ ସମୟ ହେଲା, ଏବଂ କଣ ଦେଖାଯାଉଛି ସେମାନଙ୍କୁ କୁହନ୍ତୁ।',
+    em_phone: 'ଆପଣଙ୍କ ଫୋନ {p} ଦେଖାଉଛି, ପ୍ରାୟ {a} ଏପଟ ସେପଟ। ଫୋନଟି ଡଙ୍ଗାରେ ଥିଲେ ହିଁ ଏହା କୁହନ୍ତୁ।',
+    em_unknown:
+      'ଡଙ୍ଗା କେଉଁଠି ଅଛି ମୁଁ ଜାଣେ ନାହିଁ। ଆପଣ କେଉଁଠୁ ବାହାରିଲେ, କେତେ ସମୟ ହେଲା, ଏବଂ କଣ ଦେଖାଯାଉଛି ସେମାନଙ୍କୁ କୁହନ୍ତୁ।',
+    em_other: 'ସେହି ଡଙ୍ଗା କେଉଁଠି ଦେଖିଲେ ଏବଂ କିପରି ଚିହ୍ନିବେ ସେମାନଙ୍କୁ କୁହନ୍ତୁ।',
     em_more: 'ଏହି ଆପ୍ ପାଇଁ ଅପେକ୍ଷା କରନ୍ତୁ ନାହିଁ। ଏହା ସାହାଯ୍ୟ ଡାକିପାରିବ ନାହିଁ।',
   },
 };
@@ -637,24 +745,55 @@ export const routeChangeText = (change: RouteChange, locale: string): string =>
 
 export const askDeparture = (locale: string): string => fill('ask_departure', locale);
 
-/** Fixed rescue guidance, with the phone's position when there is one to give. */
-export function emergencyText(
-  locale: string,
-  position: { latitude: number; longitude: number } | null,
-): string {
+/**
+ * What is known of where to send help. Nothing here is ever "the boat's position":
+ * `phone` is a recent reading of this phone, which is only the boat's when the phone
+ * is on it. A harbour picked from a list, an old reading, a phone on land and a
+ * boat somebody else is on give no figures to read out.
+ */
+export type EmergencyPlace =
+  | { kind: 'phone'; latitude: number; longitude: number; accuracyM?: number | null }
+  | { kind: 'unknown' }
+  | { kind: 'other_vessel' };
+
+/** Fixed rescue guidance, with the phone's own reading when that may help. */
+export function emergencyText(locale: string, place: EmergencyPlace): string {
   const { coastGuard, national, vhf } = RESCUE_CONTACTS;
+  const metres = place.kind === 'phone' ? (place.accuracyM ?? 100) : 0;
+  const where =
+    place.kind === 'phone'
+      ? fill('em_phone', locale, {
+          p: `${place.latitude.toFixed(4)}, ${place.longitude.toFixed(4)}`,
+          a: metres >= 1_000 ? `${(metres / 1_000).toFixed(1)} km` : `${Math.ceil(metres)} m`,
+        })
+      : fill(place.kind === 'unknown' ? 'em_unknown' : 'em_other', locale);
   return [
-    fill('em_call', locale, { cg: coastGuard, em: national, vhf }),
-    ...(position
-      ? [
-          fill('em_position', locale, {
-            p: `${position.latitude.toFixed(4)}, ${position.longitude.toFixed(4)}`,
-          }),
-        ]
-      : []),
+    fill('em_call', locale, { cg: coastGuard, em: national }),
+    fill('em_radio', locale, { vhf }),
+    where,
     fill('em_more', locale),
   ].join(' ');
 }
+
+/** What is read out at once: the two numbers. The rest is on the screen, and is slow to hear. */
+export const emergencySpoken = (locale: string): string =>
+  fill('em_call', locale, { cg: RESCUE_CONTACTS.coastGuard, em: RESCUE_CONTACTS.national });
+
+/** Perhaps somebody is in danger: the numbers first, and then the one question. */
+export const dangerAsked = (locale: string): { text: string; options: [string, string] } => ({
+  text: `${emergencySpoken(locale)} ${fill('em_ask', locale)}`,
+  options: [fill('em_yes', locale), fill('em_no', locale)],
+});
+
+/** "What should I do if a boat sinks?" Told as advice: nothing is said to be happening. */
+export const dangerGuide = (locale: string): string => {
+  const { coastGuard, national, vhf } = RESCUE_CONTACTS;
+  return fill('em_guide', locale, { cg: coastGuard, em: national, vhf });
+};
+
+/** "No, everyone is safe." */
+export const dangerOver = (locale: string): string =>
+  fill('em_safe', locale, { cg: RESCUE_CONTACTS.coastGuard, em: RESCUE_CONTACTS.national });
 
 /** For the tests that check every language says the same figures. */
 export const ROUTE_SENTENCES = TEXT;
