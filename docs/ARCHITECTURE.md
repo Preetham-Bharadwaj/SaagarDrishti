@@ -664,3 +664,92 @@ filled in, because no response carries the data:
 Database suites run only against a database whose name contains "test"
 (`tests/helpers/testDatabase.ts`, `db/assertTestDatabase.ts`). CI requires them and fails
 on any skipped test.
+
+## The seven agents
+
+| Agent          | What it does                                                             | Sources                             |
+| -------------- | ------------------------------------------------------------------------ | ----------------------------------- |
+| **PFZ**        | INCOIS Potential Fishing Zone advisory lines, with distance and bearing  | INCOIS WFS                          |
+| **Weather**    | Waves, swell, wind, rain, visibility, cyclone tracks, official bulletins | Open-Meteo Marine + Forecast, IMD   |
+| **Ocean Data** | Sea surface temperature, satellite chlorophyll, tide estimate            | Open-Meteo Marine, NOAA CoastWatch  |
+| **GIS & Risk** | Geofencing against maritime zones, conservative hazard scoring           | PostGIS, NDMA SACHET                |
+| **Route**      | Compares checked sea paths and harbours by forecast along the way        | PostGIS + Natural Earth, Open-Meteo |
+| **Community**  | Reports and rough boat counts shared by other users, never exact places  | The app's own users                 |
+| **Response**   | Builds a deterministic brief, then renders it in the user's language     | —                                   |
+
+Orchestrated by LangGraph.js, with Gemini (primary) or Groq (alternative) for
+planning and language. The graph is at the top of this page.
+
+## Technology
+
+| Component             | Choice                         | Where                                   |
+| --------------------- | ------------------------------ | --------------------------------------- |
+| Frontend              | Next.js + Tailwind CSS         | `frontend/`                             |
+| Backend               | Node.js + Express + TypeScript | `backend/`                              |
+| AI framework          | LangGraph.js                   | `backend/src/orchestrator/graph.ts`     |
+| Primary LLM           | Gemini free tier               | `backend/src/llm/providers.ts`          |
+| Alternative LLM       | Groq free tier                 | `backend/src/llm/providers.ts`          |
+| Database              | PostgreSQL + PostGIS           | `backend/migrations/`                   |
+| Cloud database        | Supabase Free (optional)       | `DATABASE_URL` in `backend/.env`        |
+| Geospatial processing | Turf.js (+ PostGIS for zones)  | `backend/src/utils/geo.ts`, `services/` |
+| Interactive map       | Leaflet + OpenStreetMap        | `frontend/src/components/MarineMap.tsx` |
+| Testing               | Vitest + Supertest             | `backend/tests/`                        |
+
+PostgreSQL runs as a normal local install or on Supabase.
+
+## Safety design
+
+This platform advises people who go to sea in small boats. Four rules are
+enforced in code and covered by tests:
+
+1. **Nothing is invented.** Unreachable source → the answer says so.
+2. **The worst factor wins.** Hazard level is never an average; a calm sea
+   cannot hide a cyclone.
+3. **Missing data never improves a rating.** It marks the reading incomplete.
+4. **Nothing tells anyone it is safe to sail.** Every answer defers to IMD and
+   the harbour authority, and carries the safety disclaimer.
+
+The **safety watch** follows the same rules while a trip is under way: started by
+the user, deterministic, no position stored, separate from sharing with other
+fishermen, and only while the page is open. See
+[Safety watch](#safety-watch).
+
+An official IMD bulletin warning is scored **at least high** regardless of what
+the numerical models say.
+
+Maritime boundaries seeded by this project are **derived approximations**, not
+legal boundaries — labelled as such in the API, drawn dashed on the map, and
+carried as a caveat in the answer. The treaty lines with neighbouring countries are
+copied from the printed text and give a distance only, never a side. See
+[`GEOFENCING.md`](GEOFENCING.md).
+
+## Repository layout
+
+```
+SaagarDrishti/
+├── frontend/                     Next.js App Router + Tailwind + Leaflet
+│   ├── src/
+│   │   ├── app/                  pages: chat + map, dashboard, login
+│   │   ├── components/           map, chat, alerts, route panel, charts
+│   │   ├── hooks/                useAuth, useGeolocation, useVoiceInput
+│   │   ├── lib/                  API client, i18n, speech, PFZ ranking, report
+│   │   └── types/
+│   └── public/
+├── backend/                      Express 5 + TypeScript + LangGraph.js
+│   ├── data/zones/               drop official GeoJSON here
+│   ├── migrations/               forward-only PostGIS migrations
+│   ├── seeds/                    coastal reference points, place names
+│   ├── tests/                    Vitest + Supertest
+│   ├── src/
+│   │   ├── agents/               the seven agents
+│   │   ├── orchestrator/         LangGraph state and graph
+│   │   ├── llm/                  Gemini + Groq providers, planner, language detection
+│   │   ├── datasources/          Open-Meteo, IMD, SACHET, INCOIS + cache
+│   │   ├── routes/ services/     REST API and business logic
+│   │   ├── middleware/ db/ jobs/ utils/ types/
+│   │   ├── app.ts
+│   │   └── server.ts
+│   └── .env.example
+├── packages/shared/              types and constants used by both sides
+└── docs/                         the guides, and the pictures of the README
+```

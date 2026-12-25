@@ -178,3 +178,65 @@ cd backend
 $env:TEST_DATABASE_URL = "<a migrated and seeded test database>"
 npx vitest run
 ```
+
+## 7. Commands
+
+Each side has its own scripts (`cd backend` or `cd frontend`). From the
+repository root:
+
+| Script                                         | What it does                                     |
+| ---------------------------------------------- | ------------------------------------------------ |
+| `npm run dev`                                  | Shared watch + backend (tsx watch) + frontend    |
+| `npm run dev:backend` / `npm run dev:frontend` | Run one side only                                |
+| `npm run build`                                | Builds shared → backend → frontend, in order     |
+| `npm run typecheck`                            | `tsc --noEmit` across every workspace            |
+| `npm test`                                     | Vitest suites in `backend/` and `frontend/`      |
+| `npm run lint`                                 | ESLint, for mistakes rather than style           |
+| `npm run format` / `format:check`              | Prettier                                         |
+| `npm run db:migrate`                           | Apply pending migrations                         |
+| `npm run db:seed`                              | Coastal reference points (safe to re-run)        |
+| `npm run db:seed:geo`                          | Coastline + maritime zones (safe to re-run)      |
+| `npm run db:reset`                             | Drop, re-migrate, re-seed (**development only**) |
+| `npm run models:list`                          | List Gemini models your key can call             |
+| `npm run clean`                                | Remove build output                              |
+
+## 8. Running without an AI key
+
+The platform is fully functional with no `GEMINI_API_KEY` or `GROQ_API_KEY`:
+
+|                 | With a key                          | Without             |
+| --------------- | ----------------------------------- | ------------------- |
+| Query planning  | LLM, widened from the rule baseline | Deterministic rules |
+| Agents and data | Identical                           | Identical           |
+| Hazard scoring  | Identical                           | Identical           |
+| Answer content  | Identical facts                     | Identical facts     |
+| Answer language | User's own language                 | User's own language |
+
+Every reply records which path produced it — Gemini, Groq or the
+deterministic writer — visible in the **Agents** tab (add `?dev=1` to the address). `LLM_PROVIDER` picks
+which model is tried first; if it fails (quota, timeout, outage) the other is
+tried, then the deterministic writer. A failure is never reported as success.
+
+Google's model line changes often, and a stale model id is the usual reason the
+language path falls back. After adding a key:
+
+```bash
+npm run models:list     # prints exactly which models your key can call
+```
+
+Then set `GEMINI_MODEL` to one of them.
+
+## 9. Troubleshooting
+
+| Symptom                                | Fix                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------ |
+| `extension "postgis" is not available` | Install PostGIS via Stack Builder, or use Supabase — see section 3       |
+| Health shows `"postgis": "down"`       | Run `npm run db:migrate`                                                 |
+| `Spatial tables are missing`           | Run `npm run db:migrate && npm run db:seed`                              |
+| Empty map, no harbours                 | Run `npm run db:seed`                                                    |
+| No boundaries on the map               | Run `npm run db:seed:geo`                                                |
+| Replies are English despite a locale   | No `GEMINI_API_KEY`/`GROQ_API_KEY`; see section 8                        |
+| Language path silently falls back      | Run `npm run models:list` and fix `GEMINI_MODEL`                         |
+| "INCOIS PFZ could not be retrieved"    | Expected until `INCOIS_PFZ_WFS_URL` is set — see `DATA_SOURCES.md`       |
+| `Cannot reach the API` banner          | Start the backend, or set `NEXT_PUBLIC_API_URL` in `frontend/.env.local` |
+| Migration checksum error               | You edited an applied migration. Add a new one, or `npm run db:reset`    |
