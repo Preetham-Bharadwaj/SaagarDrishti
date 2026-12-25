@@ -23,6 +23,9 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # The version the tests run on. Left out, Render takes the newest there is.
+      - key: NODE_VERSION
+        value: '22'
       - key: API_HOST
         value: 0.0.0.0
       # The port Render looks for by default.
