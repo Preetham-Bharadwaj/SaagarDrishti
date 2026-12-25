@@ -54,6 +54,18 @@ capabilities from the same list, never remove one, so a confused model cannot
 strip the safety agents out of a safety question. It may also name a place, which
 is then looked up in our own table: it cannot supply a coordinate.
 
+What kind of answer is wanted (`QUESTION_KINDS`: when, where, how long, why…) is read apart
+from the topic (`llm/questionReading.ts`) and decides between capabilities that share their
+words: "when should I fish?" and "where should I fish?" both say "fish". Where the rules only
+guessed, because a question word has no capability that answers it, the model is asked and may
+replace the guess.
+
+How well this works is measured by `backend/tests/semanticChat.test.ts` on the labelled
+questions of `tests/fixtures/questions.ts`. The two sets written afterwards scored 60% (50
+questions) and then 75% (40 others) by rules alone before anything was changed for them, and
+the second 85% with the free model. Those are the figures to go by for wording nobody has
+tried; the sets now pass because the rules were then extended.
+
 Three readings worth knowing about:
 
 - **"The day after"** is counted from the day last answered for, not from today.
@@ -82,6 +94,10 @@ coast is let go (`letGoOfOtherTrips`), the route open on the phone included. The
 messages stay as they are. Which zones are in question is then settled before any
 ranking: `seaReach.ts` asks PostGIS whether land lies in the straight line and,
 only where it does, whether there is a way around it within reach.
+
+What kind of answer was given is remembered too (`answered`), with the times compared and a
+question left open (`pending`). A bare "why?" is about that answer and is judged again from
+fresh data. A harbour tapped after "which harbour?" answers it, and the first question goes on.
 
 ### Accounts
 
@@ -172,7 +188,8 @@ events): place and day, waves and wind, zones, warnings. They are facts, shown a
 ## Places
 
 `services/placeService.ts` reads the place in a question: first our harbours,
-then 962 coastal towns from GeoNames with their other names. There are four
+then the coastal location registry (6,440 places, `services/locationRegistry.ts`,
+see [COASTAL_LOCATION_REGISTRY.md](COASTAL_LOCATION_REGISTRY.md)). There are four
 outcomes, and only the first is answered straight away:
 
 | Outcome     | Example                         | What happens                               |
@@ -187,6 +204,20 @@ similar name. What was asked is kept, so replying "Karwar" completes the
 question. In Indian scripts an unknown name is noticed only next to a word for
 "near"; elsewhere the model may point it out.
 
+Matching is in memory, from files kept with the code, so it needs no network and
+no language model. `coastal_locations` holds the same records in PostGIS.
+
+A place in the registry can be asked about. Only a harbour in `coastal_features`
+can be left from or sailed to. The search box (`GET /places`, `PlaceSearch.tsx`)
+says which is which: a village offers "Ask about this place", and the nearest
+listed harbour separately. The phone's position is not sent with a search. A tapped
+result travels as `context.placeId`, so it is that record and no other.
+
+"Leave from Malpe instead." changes the harbour (`metadata.departure`), keeps the
+day talked about and drops the zones and route of the old one. This is read in
+English words only; the "Leave from here" button works in every language. On the
+way back, a commercial port is shown but not suggested, unless it is the user's own.
+
 ## Fishing-zone advisories
 
 `packages/shared/src/pfzValidity.ts` decides whether an advisory covers the
@@ -195,6 +226,42 @@ time of the trip: `valid`, `not_yet_valid`, `expired`, `historical` or
 to. `pfzAvailability` carries what the source check really was (current, cached,
 partial, none near, none at all, unavailable) through the agent state, the API,
 the cards and the map, so a failed request never reads as an empty sea.
+
+### Which zone first
+
+`rankPfz` (shared, so the server and the phone come to the same numbers) decides in
+this order, each step only among zones the step before left equal:
+
+1. **Safety and standing.** Current advisory, no closed area, no rough water or official
+   warning, within reach, and how much of the sea there was read. Nothing below can lift
+   a zone over this.
+2. **What was asked for**, if anything: nearest, fewer boats, lower waves (`plan.prefer`).
+3. **Distance**, by sea where land is in the way.
+4. **Other boats**, between zones at most 5 km apart in distance, with a sea no worse than
+   the nearest of them (`settleByBoats`).
+
+The order is SaagarDrishti's, not INCOIS's, and the answer says so when asked. There is no
+score and no estimate of a catch; satellite temperature and chlorophyll are not added,
+because INCOIS already uses them to draw the zones.
+
+**Evidence needed to compare boats** (`ZONE_ACTIVITY`, this project's own choices):
+
+| Rule               | Value                                                              |
+| ------------------ | ------------------------------------------------------------------ |
+| Area               | 10 km around each zone's nearest point, the same for every zone    |
+| Positions          | shared by consent, updated in the last 30 minutes, one per boat    |
+| Published groups   | 3 boats or more in a square of about 5 km; smaller reads as nobody |
+| Both zones         | at least one published group near each, or nothing is compared     |
+| A real difference  | 3 boats or more, and 1.5 times as many                             |
+| Boats near both    | count for neither                                                  |
+| Trip starting late | more than 3 hours ahead: not compared                              |
+| Reports            | never counted as boats; a crowd report only stops "fewer boats"    |
+
+The result is `PfzAdvisory.activity`, read by the answer, the cards, the comparison and the
+map card. The graph reads it beside the forecasts at each zone (`zone_comparison`), in two
+queries whatever the number of zones. On a local database with 2,000 boats and six zones
+that took 16–35 ms (median of 30), against 51–67 ms for the twelve queries before.
+Nothing in it says who shared: no id leaves the query.
 
 ## The model never produces facts
 
@@ -333,6 +400,19 @@ map), and `components/map/*` draws. Drawing never changes the geometry used for 
 routes or safety checks. Sea conditions and wind (`GET /marine/field`, `GET /marine/wind`)
 are fetched only while their layer is on.
 
+### Whose warnings the Safety tab lists
+
+| Known                                   | Asked for                   | On screen                                                  |
+| --------------------------------------- | --------------------------- | ---------------------------------------------------------- |
+| A place was asked about                 | warnings near that place    | "Official warnings: <place>", the sea close by first       |
+| Only the user's own position or harbour | warnings near it            | "Official warnings near you", in the same order            |
+| Neither                                 | all of India's, coast first | a prompt for a place, then "All over India", inland folded |
+| The feed could not be read              | whichever of these          | "could not be read", never "none"                          |
+
+`listActiveAlerts` marks what does not reach the coast by measuring to the zone outlines in
+PostGIS. It hides nothing. The national list never counts in the badge, raises the red
+banner or goes into a saved trip.
+
 ### One trip, one judgement, one time
 
 `assessTrip` judges the trip once on the server and puts the result in
@@ -351,6 +431,7 @@ map cannot show today while the answer is about tomorrow.
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `chat_sessions`, `chat_messages` | Conversations. `seq` orders a thread, not `created_at` — both turns of an exchange are written in one transaction where `now()` is identical |
 | `coastal_features`               | Ports, fishing harbours, landing centres (GiST-indexed)                                                                                      |
+| `coastal_locations`              | Every place that can be asked about, with source, licence and verification. Never a place to leave from by itself                            |
 | `land_areas`                     | Natural Earth coastline, the Route Agent's land mask                                                                                         |
 | `maritime_zones`                 | EEZ, territorial waters, MPAs. `official` distinguishes real boundaries from derived approximations                                          |
 | `alerts`                         | Normalised NDMA SACHET CAP alerts, keyed on (source, upstream id)                                                                            |
@@ -410,6 +491,12 @@ times and limits. A model words an open question only, and never the decision, a
 what could not be checked; when it is out of quota or says something the facts lack, the
 fixed sentences stand.
 
+Before it is sent, `services/answerRelevance.ts` checks that the sentences used hold the kind of
+thing asked for (a time, a duration, each part of a compound question) and adds one honest
+sentence for what is missing. Times are compared in `agents/questionTalk.ts` from the hourly
+forecast, with the thresholds of the hazard reading. A journey's hours come from a checked sea
+route only.
+
 The answer's language comes from the question itself when it is recognisable, in its own
 script or in Latin letters, and from the app's language otherwise. "Answer in Hindi" outranks
 both and is remembered for the conversation.
@@ -441,6 +528,115 @@ Three rules keep a fallback honest:
   (`findings.bulletinsRead`).
 - IMD's high-seas bulletin has its own type and finding (`highSeas`). It can raise the
   hazard reading and nothing else.
+
+## Without internet
+
+Three separate parts, so that none can make another look newer than it is.
+
+**The app itself.** `frontend/public/sw.js` keeps the page at `/` (the same for everybody), the
+script and style files it names, the icons and a simple coast. It runs in production builds only;
+in development a leftover worker is removed. A new version replaces the old one once every file of
+it has arrived, and an open page is told with "Reload". Nothing from the API, sign-in, the
+simulation pages or another site is kept. It works only after one complete visit online.
+
+**The trip.** "Save trip offline" stands under a planned route. `lib/offlineTrip.ts` writes one JSON
+entry to `localStorage` (about 10–40 KB, so IndexedDB was not needed): the harbour, the zone and
+its INCOIS date, the chosen route as it was checked, the next 30 forecast hours, the warnings, the
+boundary lines within about 50 km, and each source with the time it was read. It never holds other
+fishermen's boats or reports, chats, GPS history or a sign-in token. It goes 24 hours after the route
+was checked, when removed, or at sign-out, and is shown only to the account that saved it.
+
+**The connection.** `hooks/useConnection.ts` tells four states apart: online, weak, the phone has no
+network, our server does not answer. One failing source is none of these: its own layer says so.
+"Back" means that `/health` answered. Then warnings, layers and the forecast are read again, each
+for itself, at most every 15 seconds; an open route is checked again and offered, never swapped.
+Tries wait 5, 10, 20, 40, then 60 seconds.
+
+| Offline                | What is shown                                                                            |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| Zones, route, forecast | The saved ones, with their own dates; an old advisory is refused                         |
+| Warnings               | The last ones read, with when; an ended one is marked, "not read" stays "not read"       |
+| Decision               | Never a go-ahead; a "no" stands                                                          |
+| Map                    | Saved lines on the plain coast (Natural Earth, public domain), said to be no chart       |
+| Position               | The phone's own, with time and accuracy; a picked harbour is never called the boat       |
+| Questions              | About the saved trip only (`lib/offlineChat.ts`, same rules as the server); never queued |
+| Emergency              | The same banner and numbers: they need neither server nor model                          |
+| Safety watch           | Stopped, and said to be                                                                  |
+
+## Talking with the app
+
+One tap on "Talk to SaagarDrishti" begins it: listen, ask, read the answer out, listen again, until it is
+ended. There is no voice backend. A spoken question takes the same path as a typed one (`handleSend` in
+`page.tsx`), so the session, its owner, the place, the day, the zone, the route and the safety checks are the
+same, and typing and speaking can be mixed in one conversation.
+
+That button is the only microphone on the chat screen. The message box has no microphone of its own.
+
+| Part         | File                                            | What it does                                                   |
+| ------------ | ----------------------------------------------- | -------------------------------------------------------------- |
+| Conversation | `lib/voiceConversation.ts`                      | the one state; turns, interruption, commands, recovery         |
+| Listening    | `lib/listening.ts`                              | the browser's recogniser; end of speech; what went wrong       |
+| Speaking     | `lib/speech.ts`                                 | one voice at a time by priority; picks a voice of the language |
+| Wording      | `lib/spokenText.ts`                             | the written answer as it is said; what was heard already       |
+| Commands     | `lib/voiceCommands.ts`                          | repeat, slower, stop, end, map: ten languages, no server       |
+| Screen       | `components/VoicePanel.tsx`, `lib/i18nVoice.ts` | state, words heard, large controls                             |
+
+- **End of a question**: 1.5 s without a new word, longer after a word such as "from", shorter for a command.
+  In Chrome the last word was read 0.1 to 0.5 s before the voice ended. Interim words are never sent.
+- **Taking turns**: the microphone is closed while anything is read out, so the app cannot hear itself.
+  Interrupting is done with a tap. This is not full-duplex.
+- **Priority**: emergency, critical warning, safety information, answer, notice.
+- **Repeating**: a danger is said in every answer. The quoted bulletin is read once per place in ten minutes,
+  then named as one that still stands and is to be followed. An ending heard before becomes "be careful, the
+  rest is as before". The decision and anything new are always said in full; "repeat", "why?" and questions about warnings read it in full. The standing note
+  is said once in ten minutes.
+- **Emergency**: words of distress are acted on before the sentence ends. The numbers are shown and read from
+  the phone without waiting for the server, and the microphone then rests. Nobody is called. When it may have
+  been misheard, the numbers are shown just the same and "is someone in danger right now?" is asked; then it
+  listens for the answer. See [Reading a call for help](#reading-a-call-for-help).
+- **Offline**: listening stops, the reason is said on screen, and a half-said question is dropped.
+- **Privacy**: no sound is recorded, stored or sent by us. The browser may use its maker's online service to
+  turn speech into words, which the panel says. The microphone closes on End, on a hidden page and after 45 s
+  of silence.
+- **Sounding like a person**: the most natural voice of the language is used (Edge's "Natural" ones, then
+  Google's, then the device's own). Sentences are given to it together and a little quicker than its own pace;
+  one by one, each began with a pause. The better voices come from their maker's server: when one does not
+  come within 3.5 s the device's own voice says it, and is used for the next minute. A call for help uses the
+  device's own voice from the start, where it has one. Where it has none and the online voice has not begun
+  after 6 s, the two numbers are said in English.
+- **Interrupted by a warning**: the answer is said again after it, because its decision may not have been
+  heard. Warnings never replace one another: each is read, the more important first. A part in a language no
+  voice here speaks is left out and that is said on screen. What a voice went quiet on is not counted as heard.
+- **Voices differ by device.** On the Windows PC used for testing, Chrome had English and Hindi; Edge also
+  had Hindi, Bengali, Tamil, Telugu, Malayalam, Kannada, Marathi and Gujarati; neither had Odia. With no voice
+  of the language the answer is shown and that is said; another language's voice is never used.
+  Measured voices, listening and a trial of another voice: [VOICE_AUDIO_AUDIT.md](VOICE_AUDIO_AUDIT.md).
+
+## Reading a call for help
+
+`readDanger` in `packages/shared/src/emergency.ts` is used by the phone (typed, spoken, offline) and again by the
+server (`agentOrchestrator.ts`), before planning, sources and models. Rules only.
+
+| Reading        | Example                             | What happens                                                           |
+| -------------- | ----------------------------------- | ---------------------------------------------------------------------- |
+| `active`       | "Water is coming into the boat"     | banner with 1554 and 112, short spoken instruction, nothing else shown |
+| `suspected`    | "My boat is thinking"               | the same banner at once, and one question with "yes" and "no"          |
+| `hypothetical` | "What should I do if a boat sinks?" | what to do, with the numbers; no banner and no claim                   |
+| `past`         | "My boat sank last year"            | an ordinary question                                                   |
+| `denied`       | "My boat is not sinking"            | an ordinary question                                                   |
+
+1. Letters that are heard or written for one another (ಳ and ಲ, doubled letters, nukta) are made the same.
+2. It looks for things that happen together (boat + water + coming in; person + fell + sea), with word stems
+   for nine Indian languages, English and Latin spelling. No whole sentences are listed.
+3. What is said as not happening, as "if", or as long ago is taken out. What is left decides, so "I am not
+   joking, my boat is sinking" stays a call for help.
+
+A wrong alarm costs one tap, and a missed call may cost a life, so every doubt shows the numbers.
+
+**The position in the banner.** The server says whether the phone is on land. Without it the phone looks at the
+small coastline it carries for the offline map (`frontend/src/lib/onLand.ts`): a reading more than 10 km inside
+the land is left out. The outline is coarse, so nearer to the shore the reading is given with its own warning,
+"only if the phone is on the boat".
 
 ## Fisherman UI: contracts the backend does not yet provide
 

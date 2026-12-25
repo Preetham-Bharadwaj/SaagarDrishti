@@ -150,14 +150,16 @@ What was checked on 20 December 2026:
 | WMO's own page     | [Shows the bulletin](https://wwmiws.wmo.int/index.php/metareas/bulletinset/8N/html); documents no machine access and leaves reuse to the issuer. Linked, not read |
 | US NWS file server | [Meant for programs](https://www.weather.gov/tg/dataprod), and its information is [public domain unless noted](https://www.weather.gov/disclaimer)                |
 | WMO Resolution 40  | India is not in the [list of restricted products](https://www.weather.gov/tg/addata). That list is old, so ask IMD before any commercial use                      |
-| Issue and validity | Both stated, in UTC. Valid about 42 hours                                                                                                                         |
+| Issue and validity | Validity always stated, in UTC, about 42 hours. The time of issue is missing on some days (24 December 2026)                                                      |
 | Units              | Knots and metres, as printed; they are quoted, not converted                                                                                                      |
 | Area               | Four areas from the equator to 23°45′N. They leave a gap in the Palk Strait                                                                                       |
 
 It may add a storm warning to an answer. Its "NIL" never removes one, and the bulletin
 never counts as a coastal bulletin or a port warning: it has a type of its own, so it
 cannot be put in their place. It is quoted unaltered, with attribution. A text whose
-heading, times or storm-warning part cannot be read is refused whole.
+heading, times or storm-warning part cannot be read is refused whole. Without a time of
+issue it is read by its validity, which must agree with the day and hour in its heading;
+the time of issue is then unknown and is not shown.
 
 ### Links to the official bulletins
 
@@ -274,6 +276,11 @@ sea's name is never read as a place ("Bay of Bengal" is not West Bengal).
 there up to <the end of its last period>. Conditions can change.", never "no chance". A
 dash is "no chance figure", never NIL; days already past are not used; periods run 03 to
 03 UTC (08:30 IST). An outlook over 36 hours old is named as out of date and not used.
+
+**Two layouts.** Until 20 December 2026 the seven-day table came row by row; on the 24th it
+came column by column. Both are read. A sea's figures count only when there are exactly
+seven, each a word IMD uses, under the seven periods in order. Otherwise that sea is said
+to be unread, with "that does not mean no storm is coming". Tests keep a real file of each.
 
 **What this does not replace.** IMD's official cyclone warnings for the coast still need
 IMD access, or the official page. The outlook and the storm bulletin are IMD's own, but
@@ -474,7 +481,15 @@ Better sources, none of which offers an open download with positions that we
 could find: the CMFRI Marine Fisheries Census, the state fisheries departments,
 and the Ministry of Ports, Shipping and Waterways.
 
-### Place names — GeoNames
+### Place names — the coastal location registry
+
+Since phase 8C.2 names come from three open sources: GeoNames (CC BY 4.0), Wikidata
+(CC0) and OpenStreetMap (ODbL 1.0, in part). What was used, rejected or could not be
+read is in [COASTAL_LOCATION_REGISTRY.md](COASTAL_LOCATION_REGISTRY.md), and the
+counts are in [LOCATION_COVERAGE.md](LOCATION_COVERAGE.md). The older GeoNames file
+below is still part of it.
+
+### Place names — the older GeoNames file
 
 `backend/seeds/data/coastal_places.json` holds 962 coastal towns and 93 states
 and districts with their other names, old and new, in several scripts. It is
@@ -540,3 +555,18 @@ points the moving streaks are filled in by interpolation; beyond the grid nothin
 
 The treaty positions were compared with the printed UN texts on 2026-12-21; see
 [PHASE_8C1_VERIFICATION.md](PHASE_8C1_VERIFICATION.md).
+
+### Map pictures without internet
+
+Read on 23 December 2026. No map picture is ever stored for offline use.
+
+- **OpenStreetMap** (`tile.openstreetmap.org`): the
+  [tile policy](https://operations.osmfoundation.org/policies/tiles/) says "Offline use is not
+  permitted" and forbids downloading in bulk.
+- **EOX** (Marine view): neither [maps.eox.at](https://maps.eox.at/) nor the
+  [licence page](https://cloudless.eox.at/documentation/license) permits it; offline maps are by
+  arrangement.
+- **Natural Earth 1:50m land** (public domain, from the `world-atlas` package): the plain coast
+  shown instead, clipped to the seas around India (`frontend/public/offline/coast.json`, 27 KB, made by
+  `scripts/build-offline-files.mjs`). It can be a kilometre or more off, and the map says that it is
+  not a chart.

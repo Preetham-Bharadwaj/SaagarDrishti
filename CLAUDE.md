@@ -98,16 +98,19 @@ npm run typecheck      # tsc --noEmit across workspaces
 npm run test           # vitest in backend/ (with supertest) and frontend/ (jsdom)
 npm run lint           # ESLint: correctness and safety rules only
 npm run format         # prettier write
-# Database tests: set DATABASE_URL and TEST_DATABASE_URL to a local database named
-# *test*; `npm run db:assert-test` checks it. REQUIRE_DATABASE_TESTS=true (CI) fails a skip.
+# Database tests: set TEST_DATABASE_URL (and DATABASE_URL, the same) to a local database
+# named *test*, and EXPECT_DATABASE to its name; `npm run db:assert-test` checks it. REQUIRE_DATABASE_TESTS=true (CI) fails a skip.
 # NEXT_DIST_DIR=.next-demo runs a second web app beside `npm run dev`.
-# Geofencing demo: scripts/geofence-demo.ps1 (local test database only).
+# Geofencing demo (local test database only, API 4100, web 3100/simulation):
+npm run demo:geofencing        # start or report running; repeat-safe (also /simulation/zones)
+npm run demo:geofencing:stop   # stops only what it started
 
 # Database (PostgreSQL + PostGIS, local or Supabase; DATABASE_URL in backend/.env)
 npm run db:migrate
 npm run db:seed        # reference data (harbours, zones)
 npm run db:seed:geo    # geospatial seed (land mask etc.)
 npm run db:boundaries -- --list   # boundary datasets; <id> [--dry-run|--rollback]
+npm run db:locations -w @saagardrishti/backend -- --dry-run   # place registry; writes to DATABASE_URL without the flag
 # On a server, after a build: npm run db:deploy -w @saagardrishti/backend
 ```
 
@@ -255,6 +258,9 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
   sent once per version while which alerts are in force is asked every time (`readAlerts`),
   and old reference rows serve while newer ones are read. The question timing log (development
   only) gives the KB and the start of each stage: look there before assuming a cause.
+- **Nothing waits for ever** — the server gives each statement 60 s (`answerWithin`, `db/pool.ts`; not
+  imports or migrations), because a dead connection once hung the shared read of the boundary lines
+  for everybody. The chat opens as soon as its session exists and never waits for the map's lists.
 - **Answers in stages** — `found` stream events (`TurnFinding`): place and day, zones,
   warnings; with `reading` they show in `FoundSoFar.tsx`. Facts only, always marked as not
   the full answer; "no warnings" is never said there. They stay if the answer fails.
@@ -331,6 +337,12 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
   be read first-hand. Off means not asked and not listed, never "no storm".
 - **High-seas bulletin** — `highSeas.ts`: IMD's text via the US NWS file server. It can add
   a storm warning; it never clears anything and has a type of its own for that reason.
+- **IMD changes its layouts** — the outlook's table comes row by row or column by column, and
+  the open-sea bulletin some days without its time of issue (`tests/imdFormats.test.ts`, real
+  files of both kinds). Rules to keep: a sea is read only with exactly seven known figures under
+  seven periods in order, otherwise it is left out and called unread, never NIL; a missing issue
+  time is `null`, never taken from the heading; the validity is the bulletin's own, never one
+  sea area's. A new layout means a new real fixture beside the old ones.
 - **Official bulletin links** — shared `officialLinks.ts`, from IMD's own list. Never work
   out an `id`: a wrong one silently shows another coast's bulletin. Not scraped.
 - **One panel over the map** — `open` in `MapPanel.tsx`: layers, route, zones or none.
@@ -339,11 +351,13 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
   line. They are figures only, never a verdict.
 - **A tap must always show something** — a notice goes where it is seen on a
   phone (above the buttons), a tapped question stands in the chat by its own
-  label, and "Ask next" never offers what was just answered.
-- **Voice** — browser Web Speech API (`lib/speech.ts`, `lib/useVoiceInput.ts`).
+  label, and "Ask next" (`lib/followUps.ts`) follows from what was asked and never offers what
+  was just answered.
+- **Voice** — browser Web Speech API (`lib/speech.ts`, `lib/listening.ts`).
   Feature-detect inside `useEffect`, never during render, or Next.js hydration
-  mismatches. The mic appends to the input; the user still reviews and sends.
-  Four rules the hook exists to keep, each one a bug that was shipped once:
+  mismatches. "Talk to SaagarDrishti" is the only microphone on the chat screen: the one in the
+  message box was taken out because two confused people. `hooks/useVoiceInput.ts` (dictation) is not
+  used by any screen now. Four rules the listening keeps, each one a bug that was shipped once:
   `continuous = true` (with `false` the recogniser stopped at the first breath,
   truncating any real sentence); read results from `event.resultIndex`, not
   from 0 (re-reading the whole list repeated words back into the box); never
@@ -353,6 +367,17 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
   fall back silently; and always show which language it is listening in.
   Errors are returned as `UiKey`s, not sentences, so they reach the user in
   their own language.
+- **Talking** ("Talk to SaagarDrishti") — `lib/voiceConversation.ts` (the one state), `lib/spokenText.ts`,
+  `lib/voiceCommands.ts`, `VoicePanel.tsx`; `docs/ARCHITECTURE.md` ("Talking with the app"). Rules to keep:
+  the microphone opens only from a tap and never while anything is read out; a spoken question goes through
+  `handleSend` like a typed one, and only once every word of it is final; what is read out is the chat's own
+  answer, no figure changed and no model asked; one voice at a time, by `SPEECH_PRIORITY`; an answer in one
+  language is never read by a voice of another; a danger and to follow the warning are said every time, but a
+  bulletin heard before is one sentence ("still stands, please follow it") and an ending heard before is "be
+  careful, the rest is as before" (`SpokenMemory`), never the decision or anything new. `pickVoice` puts
+  sounding human before the accent, and falls back to the device's own voice when an online one does not come.
+  Sentences go to the voice together (`stretchesOf`); an answer a warning broke into is said again after it
+  (`cut_off`), and warnings queue, never replace each other. Nothing said offline is sent later.
 - **Report export** — `lib/report.ts`, built only from an answer's own metadata.
 - **Language badge** — `languageBadge()` in `MessageBubble.tsx` names two
   languages ("हिन्दी + English") only when `metadata.partlyEnglish` says part of
@@ -403,7 +428,7 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
   read the official bulletins too (`safety.officialWarnings` is `checked`); only warnings
   read for the user's own place (`alertsNear`) or named by the answer can make
   it "dangerous" or raise the red `SevereAlert` — the all-India feed alone
-  never does. Quick actions in
+  never does, nor does it count in a badge. Quick actions in
   `ChatPanel.tsx` send fixed English questions the rule planner understands
   (Latin text is answered in the session locale); "Nearby fishermen" is
   answered by the Community Agent. `SafetyAlerts.tsx`
@@ -428,6 +453,17 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
   near spelling; never type in a coordinate; a new native word for "near",
   "most" or "my" must not read as a town (`NATIVE_SMALL_WORDS`,
   `NATIVE_NOT_A_TOWN`).
+- **Coastal location registry** — `services/locationRegistry.ts` (files in `seeds/data`),
+  `db/buildLocations.ts`, `db/importLocations.ts`, migration 016; `docs/COASTAL_LOCATION_REGISTRY.md`.
+  Rules to keep: a record can be asked about, only one of `coastal_features` can be left from
+  or sailed to; unknown eligibility stays null; OpenStreetMap data stays in its own file (ODbL);
+  a wrong source record is corrected by its id; no village is called a fishing village without
+  a source; "not on our list" is never "no harbour there". Measure to the real shore, never to
+  the edge of the clipped map (97 inland villages once came in by it). A search sends no
+  position; a tapped result goes as `context.placeId`. Distances to harbours are said to be in a
+  straight line. "Leave from X" (`departureNamed`, `metadata.departure`) keeps the day and drops
+  the old zones and route. "My harbour" is never a place only asked about. A commercial port
+  is not suggested as a way back unless it is the user's own (`in_commercial`).
 - **PFZ validity** — `pfzValidity.ts` (shared) judges each advisory against the
   trip. Only `pfzUsable` ones are recommended, numbered or routed to; the two-day
   cut-off is ours, not INCOIS's. `pfzAvailability` keeps "could not be read"
@@ -451,15 +487,50 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
 - **Legal lines** — a zone becomes `official` only through `db/zoneFile.ts`.
   An approximate line never produces a crossing warning.
 - **Community counts** — hidden below `COMMUNITY_LIMITS.minBoatsPerCell`.
+- **Without internet** — `docs/ARCHITECTURE.md` ("Without internet"). The app: `public/sw.js`,
+  `lib/offlineApp.ts` (production only). The trip: `lib/offlineTrip.ts`, `useOfflineTrip.ts`,
+  `SavedTripCard.tsx`. The connection: `useConnection.ts`, `lib/reach.ts`. Questions:
+  `lib/offlineChat.ts`. Wording: `lib/i18nOffline.ts`. Rules to keep: the worker never keeps
+  anything of the API, sign-in, the simulation or a map picture (OpenStreetMap forbids offline
+  tiles, EOX does not allow them); `navigator.onLine` alone never means "back", only an answer from
+  our server; every saved reading keeps its own time and saving never makes it newer; a trip goes 24 h
+  after its route was checked and belongs to one account; no go-ahead stands offline
+  (`withoutConnection`), every "no" does; a lost signal never removes a warning, and unread is never
+  "none"; a question asked offline is answered at once and never sent later; a route is never
+  made up or swapped, only offered anew; nothing measured or written offline is sent on return;
+  "opens offline" is said only once `keepAppReady` says every file is there. New offline wording may
+  not say how the sea is. After changing the icon run `node scripts/build-offline-files.mjs`.
 - **Understanding and execution** — a question becomes one or more
-  `CAPABILITIES` (shared `planning.ts`), read by rules in `llm/capabilities.ts`;
+  `CAPABILITIES` (shared `planning.ts`), read by rules in shared `understanding/capabilities.ts`
+  (the files of the same names in `backend/src/llm` only pass them on; the phone uses them offline);
   a model may add to them, never remove. New capability: add it there, in
   `CAPABILITY_AGENTS`, and in `SECTIONS_BY_CAPABILITY`. New tool: `TOOL_NAMES`,
   `TOOL_ARGS` and `TOOL_SPECS`. Models never write tool names, arguments or
   coordinates.
-- **Place precedence** — a place named in the question beats GPS, unless it is
-  the destination, the question is about the boat itself (route, return), or it
-  is within 30 km. With no usable position the answer asks; it never guesses.
+- **What kind of answer is wanted** — shared `understanding/questionReading.ts` reads WHEN, WHERE, HOW_LONG, WHY and
+  the like apart from the topic, one small set of words per language, and `byKind` in
+  `capabilities.ts` lets the kind decide: "when should I fish" is never a list of zones. Extend a
+  word set; do not add a pattern for one sentence. A question the rules only guess at
+  (`guessedCapabilities`) goes to the model, which may then replace the guess. Times:
+  `timeExpressions.ts` (hours, ranges, "an hour later", "morning or evening" as `options`).
+- **Times to go and to come back** — `agents/questionTalk.ts` compares forecast hours only, with the
+  existing risk thresholds: "looks calmer", never "best" or "safe", and always that nothing is known
+  of when fish bite. Hours of a journey come only from a checked sea route.
+- **"Why?" and short replies** — the context stores what kind of answer was given (`answered`), the
+  times compared and the question left open (`pending`). "Why?" explains that answer, judged
+  again and never read back. A tapped harbour or "yes" answers `pending` and the first question goes on.
+- **The way back** — with no position, or one on land, the answer asks whether they are at sea
+  (`clarification.missing: 'position'`) and never plans a trip out or makes up a position.
+- **An answer must hold what was asked** — `services/answerRelevance.ts` judges by which sentences
+  were used, not their words, and adds one honest sentence for what is missing. No model, no retry.
+- **Measuring understanding** — `backend/tests/semanticChat.test.ts` with `fixtures/questions.ts`
+  (`SCORES_FILE=…` writes the scores). Label a question by what it means; never relabel to pass.
+- **Place precedence** — a place named in the question beats GPS however near the phone is, in every
+  language, unless it is the destination, the question is about the boat itself (route, return), or
+  the user says they are there (`isTheirOwn` in `graph.ts`, `saysWhereTheyAre`: "am I near the border
+  off Dhanushkodi?"). A picked harbour is its own town, never its neighbour. "My current location"
+  (`saysMyPosition`) is never a place talked about before. A border is measured to, so in "the border
+  near X" X is not a destination. With no usable position the answer asks; it never guesses.
 - **Safety layer** — `safetyValidation.ts` runs before every data answer and its
   issues are fixed caveats. An empty alert list means "none" only when
   `alertFeedStatus()` says the feed was read. `findAlertsNear` drops an unplaced
@@ -476,14 +547,25 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
 - **Zone numbering** — `rankPfz` lives in `packages/shared` so "zone 1" is the
   same zone in the text, on the cards and on the map. Rough water or an
   official warning at a zone stops it being recommended. Order: usable and
-  checked first, then distance — there is no crowding model (a harbour-
-  proximity "pressure" once made a farther zone "closest and quieter").
+  checked first, then distance, then shared boats (next rule). There is no crowding
+  _model_: a harbour-proximity "pressure" once made a farther zone "closest and quieter".
   `nearest` needs two usable zones with distances; `lowerWaves` a 0.2 m
   margin over every other read zone; `check` is `full`/`partial` (waves and
   wind read, warnings not)/`none`. All wording of a ranked zone on screen
   goes through `lib/spotText.ts` ("Zone 1 · 102 km"). Hours, there and back, and
   fuel are said only from a checked route's sea distance, never from a straight
   line; without a route the answer says none could be verified (`routeNone`).
+- **Other boats and the order of zones** — `zoneActivity.ts` (shared) compares, `activityAroundZones`
+  (`communityService.ts`, two queries for all zones, one box so the index is used) reads,
+  `settleByBoats` in `rankPfz` orders. Rules to keep: the thresholds in `ZONE_ACTIVITY` are ours, never
+  called official; boats settle the order only between zones alike in safety, within 5 km and with a sea
+  no worse, and never touch `assessTrip`; compared only when boats are published near both zones, over the
+  same circle, shared cells cancelling; a group under `minBoatsPerCell` must give exactly what nobody gives
+  (figure, label and order); reports are never boats, a crowd report only stops "fewer"; boats now say nothing
+  of a trip over 3 h ahead (`later`); unknown is never "quiet". A wish (`plan.prefer`, `zonePreference`) comes
+  after safety. A follow-up keeps the numbers shown (`shownAs`, `keepsZoneNumbers`); only asking for zones
+  again makes a new list. Wording: `llm/activityText.ts`, `lib/i18nActivity.ts`. The invented boats of
+  `/simulation/zones` (`zoneSimulation.ts`) live only in the sandbox's temporary tables.
 - **One trip, one place** — zones and the route in `chat_sessions.context` carry
   the place they were for (`zonesFrom`, `route.from`). Once the place of a question
   is known, `letGoOfOtherTrips` (`graph.ts`) drops those of another harbour or coast,
@@ -509,6 +591,19 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
   derived zones are capped at `moderate`; thresholds are demonstration
   heuristics. "Why this warning" is the `EXPLAIN_ALERT` capability, answered
   from the watch's stored evidence via `context.monitorId`.
+- **Test databases** — `db/databaseTarget.ts`. A process with `NODE_ENV=test`, `DATABASE_TARGET=test`,
+  `TEST_DATABASE_URL` or `EXPECT_DATABASE` never reads `backend/.env`, and gets no pool unless its URL is
+  this computer's, port 5432, named `EXPECT_DATABASE` (with "test"), and equal to `DATABASE_URL`.
+  Only the app's entry points read `.env` (`ENV_FILE_ENTRY_POINTS`). The sandbox demands a test database
+  in every process. A benchmark or scratch script imports `db/requireTestDatabase` first. Four scratch
+  runs once reached the hosted database through `.env`.
+- **Route clearance (demonstration only)** — `TraceInput.clearanceM` keeps a margin from areas
+  `no_route` closes (verified sources only; never approximate or sea-floor data). Only the
+  simulation sets it (100/250/500 m, `SIMULATION_CLEARANCES`); real routes keep none, because
+  no official margin is known. Checked in metres on the finished line, after smoothing,
+  segment by segment; GPS error is never folded into it, but when it is as large as the margin the
+  boat is never said to keep it (`gpsBeyondMargin`). Metres shown are rounded down (`shownMetres`). A route closer than the margin is
+  not drawn.
 - **Route assessment** — `POST /route/plan` → `services/routeService.ts`
   (evidence) → `routeNetwork.ts` (PostGIS mask and checks) + `routeGraph.ts`
   (A*, pure) → `routeAssessment.ts` (judging, pure). Contract, limits and
@@ -557,15 +652,37 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
   distance and time in one sentence, what could not be checked. One badge per zone
   (`SpotLabels.tsx`); "nearest" and the like are plain text (`quiet`), never a badge.
   `SeaStatus` says the trip's decision instead of "take care", never instead of danger.
+- **Whose warnings the Safety tab lists** — `about` in `SafetyAlerts.tsx`: the place asked about,
+  else the user's own (`askedPoint` in `page.tsx`), and the heading names it. With neither, a
+  prompt for a place and a list headed "All over India", what does not reach the coast folded
+  away (`listActiveAlerts` marks it by the EEZ outline, not by names). Rules to keep: never an
+  unlabelled national list; nothing dropped; an order to fishermen is never folded away; one
+  headline issued for several states stays several notices, each with its own area, issuer, times
+  and link; "none", "could not be read" and "no place yet" are three different screens.
 - **Phone sheet** — three snaps in `SHEET_HEIGHT` (`AppShell.tsx`): folded, half,
   full. Typing opens it fully; an answer with a map brings it back to half unless
-  it was pulled up by hand (`keptOpen`).
+  it was pulled up by hand (`keptOpen`), and opens a folded one. How high "half" is follows the
+  answer (`hooks/useSheetFit.ts`, 50 to 64% of the screen): at a fixed half, Tamil showed none of it.
 - **Chat bubble** — scores, figures, providers and times are behind Details and
   Sources (`AnswerDetailsView.tsx`). The standing safety note is said once, by
   the message box, always in view; any other ⚠ line stays in the bubble.
-- **Emergencies** — `soundsLikeEmergency` (shared) shows the rescue numbers in
-  `EmergencyBanner.tsx` before anything is sent, and answers the turn without
-  the graph or a model. A position is read out only from a recent fix.
+- **Emergencies** — `readDanger` (shared `emergency.ts`) reads what is said by rules, on the phone and
+  again on the server, before any planning or model: `active`, `suspected`, `hypothetical`, `past`,
+  `denied`, `none`. It looks for what is happening (boat + water + coming in), not for sentences:
+  extend a word list in all the languages, never add one sentence. `soundsLikeEmergency` (active or
+  suspected) shows the rescue numbers in `EmergencyBanner.tsx` before anything is sent, and answers the
+  turn without the graph or a model. `suspected` ("my boat is thinking" is Chrome's "sinking") shows the
+  numbers first and then asks "is someone in danger right now?" (`clarification.missing: 'danger'`);
+  yes is `active`, no closes the banner. `hypothetical` ("what if a boat sinks") gets advice, no banner,
+  no claim. Read out are only the two numbers (`emergencySpoken`); the rest on "repeat". While the
+  banner is up no zone, trip or harbour is offered. SOS in `VoicePanel.tsx` only shows the banner. Words
+  not made out stay in view (`unsure`). Table of cases: `backend/tests/fixtures/emergencies.ts`; the
+  wording is not checked by native speakers (`docs/VOICE_AUDIO_AUDIT.md`). No regex lookbehind there. Figures are
+  read out only as "your phone shows", from a recent, close reading that is not on land and not of a
+  picked harbour (`emergencyPlace`; with no server `lib/onLand.ts`, which leaves out only what is well
+  inside the land, so that no boat is hidden); a land check that is slow counts as not known; another
+  boat's position is never given as the phone's. A voice that does not come in 6 s is replaced by
+  English. Nothing else is offered beside it.
 - **Boundaries and geofencing** — `docs/GEOFENCING.md`, `docs/BOUNDARY_DATA_REGISTER.md`.
   Datasets in `db/boundarySources.ts`, import `npm run db:boundaries` (dry run, staged,
   rollback), one view in `db/boundaryTables.ts`. Rules to keep: lines (`maritime_lines`)
