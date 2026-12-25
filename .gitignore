@@ -45,10 +45,12 @@ coverage/
 /docs/REMEDIATION_REPORT.md
 /docs/private/
 
-# Database certificates (public, but kept beside .env rather than in Git)
+# Certificates and keys stay out of Git, except Supabase's public root certificate
+# (no secret in it), so that whoever has the code can check the database server.
 *.crt
 *.pem
 *.key
+!/backend/prod-ca-2021.crt
 
 # Database backups hold people's accounts and chats
 *.dump

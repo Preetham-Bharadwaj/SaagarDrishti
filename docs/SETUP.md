@@ -61,14 +61,15 @@ service, so after a reboot start it again:
 3. **Connect** (top bar) → **Connection string** → **Session pooler** (port
    5432, not the transaction pooler on 6543) → copy the URI. Replace the whole
    of `[YOUR-PASSWORD]`, square brackets included, with the password.
-4. **Project Settings → Database → SSL Configuration** → download the
-   certificate.
+4. The certificate is already in the project: `backend/prod-ca-2021.crt`, Supabase's
+   public one. If your project uses another, download it from **Project Settings →
+   Database → SSL Configuration** into the same folder.
 5. In `backend/.env`:
 
    ```
    DATABASE_URL=postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
    DATABASE_SSL=true
-   DATABASE_SSL_CA=C:/path/to/prod-ca-2021.crt
+   DATABASE_SSL_CA=prod-ca-2021.crt
    ```
 
 6. `npm run db:migrate`, `npm run db:seed`, `npm run db:seed:geo`.
