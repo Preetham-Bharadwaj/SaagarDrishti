@@ -88,8 +88,8 @@ never use it: database tests run only against `TEST_DATABASE_URL`.
 ## 3a. Sign-in: Google and email (optional)
 
 Without these, the app still runs: people use it signed out, and the sign-in
-page says which ways are switched off. Settings go in `backend/.env` (see
-`backend/.env.example` for every line).
+page says which ways are switched off. Settings go in `backend/.env` (its
+lines are in `backend/.env.example`).
 
 **Google** — <https://console.cloud.google.com/> → new project → **APIs &
 Services → OAuth consent screen** (External; app name, your email) →
@@ -121,8 +121,7 @@ user's own language.
 actually wrote it, or that the deterministic writer did. `GET /health` lists
 the configured chain.
 
-Keys live only in `backend/.env`. Never put one in `frontend/.env.local`:
-anything named `NEXT_PUBLIC_*` is shipped to every browser.
+Keys live only in `backend/.env`. Never put one in the frontend: anything named `NEXT_PUBLIC_*` is shipped to every browser.
 
 If Gemini keeps falling back, the model id is usually stale:
 
@@ -151,7 +150,6 @@ Frontend (terminal 2):
 ```powershell
 cd frontend
 npm install
-copy .env.example .env.local
 npm run dev
 ```
 

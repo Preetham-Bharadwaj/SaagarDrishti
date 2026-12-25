@@ -50,8 +50,8 @@ other providers (`NEXT_PUBLIC_MAP_TILE_URL`) before the app grows.
    | `ADMIN_TOKEN`        | Opens the manual warning refresh. Leave it out to keep that closed               |
    | `INCOIS_PFZ_WFS_URL` | See [DATA_SOURCES.md](DATA_SOURCES.md)                                           |
 
-4. **Frontend.** Set `API_PROXY_TARGET` to the backend's address and leave
-   `NEXT_PUBLIC_API_URL` empty. The browser then talks to one site only, so
+4. **Frontend.** Set `API_PROXY_TARGET` to the backend's address, and leave out
+   `NEXT_PUBLIC_API_URL`. The browser then talks to one site only, so
    signed-out chats work in every browser.
 
 ### What the free plans allow
