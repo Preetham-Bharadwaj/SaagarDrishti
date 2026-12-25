@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   byRelevance,
   readWarning,
@@ -15,7 +17,7 @@ import { env } from '../config/env';
 import { fetchSachetAlerts, type FeedProblem, type SachetEntry } from '../datasources';
 import type { PoolClient } from 'pg';
 
-import { query, withTransaction } from '../db/pool';
+import { connectionLost, describeDbError, query, withTransaction } from '../db/pool';
 import { referenceQuery } from '../db/referenceQuery';
 import { findNearestFeature } from './geoService';
 import { roundTo } from '../utils/geo';
@@ -49,6 +51,7 @@ interface AlertRow {
   area_json: string | null;
   centroid_lon: number | null;
   centroid_lat: number | null;
+  drawn_inland: boolean;
   distance_km: number | null;
 }
 
@@ -67,7 +70,8 @@ const ALERT_COLUMNS = `
   a.expires_at,
   a.source_url,
   a.raw,
-  ST_AsGeoJSON(a.area::geometry) AS area_json,
+  outline.json AS area_json,
+  inland.yes AS drawn_inland,
   ST_X(a.centroid::geometry) AS centroid_lon,
   ST_Y(a.centroid::geometry) AS centroid_lat
 `;
@@ -143,23 +147,30 @@ export interface RefreshResult {
   message: string;
 }
 
-/** `$13` is one WKT polygon per affected area; overlapping ones are merged. */
-const UPSERT_ALERT = `
+/** `$1` is a list of warnings; `shapes` holds one WKT polygon per affected area, merged. */
+const UPSERT_ALERTS = `
   INSERT INTO alerts (external_id, source_id, kind, severity, headline, description,
                       areas, issued_by, issued_at, effective_from, expires_at, source_url,
                       area, polygon, centroid, raw, last_seen_at)
-  SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10::timestamptz, $11::timestamptz, $12,
+  SELECT a.external_id, a.source_id, a.kind, a.severity, a.headline, a.description,
+         ARRAY(SELECT jsonb_array_elements_text(a.areas)), a.issued_by, a.issued_at,
+         a.effective_from, a.expires_at, a.source_url,
          shape.area, ST_GeometryN(shape.area::geometry, 1)::geography,
          CASE WHEN shape.area IS NULL THEN NULL
               ELSE ST_Centroid(shape.area::geometry)::geography END,
-         $14::jsonb, now()
-    FROM (
+         a.raw, now()
+    FROM jsonb_to_recordset($1::jsonb) AS a(
+           external_id text, source_id text, kind text, severity text, headline text,
+           description text, areas jsonb, issued_by text, issued_at timestamptz,
+           effective_from timestamptz, expires_at timestamptz, source_url text,
+           shapes jsonb, raw jsonb)
+   CROSS JOIN LATERAL (
       SELECT CASE WHEN ST_IsEmpty(merged.g) THEN NULL ELSE ST_Multi(merged.g)::geography END AS area
         FROM (
           SELECT ST_Union(
                    ST_CollectionExtract(ST_MakeValid(ST_GeomFromText(wkt, 4326)), 3)
                  ) AS g
-            FROM unnest($13::text[]) AS wkt
+            FROM jsonb_array_elements_text(a.shapes) AS wkt
         ) merged
     ) shape
   ON CONFLICT (source_id, external_id) DO UPDATE
@@ -177,60 +188,132 @@ const UPSERT_ALERT = `
         centroid = EXCLUDED.centroid,
         raw = EXCLUDED.raw,
         last_seen_at = now()
-  RETURNING area IS NOT NULL AS placed`;
+  RETURNING external_id, area IS NOT NULL AS placed`;
 
 type Stored = 'stored' | 'stored_without_shape' | 'failed';
 
+/** Sent together. A few hundred kilobytes at most, so that one statement stays short. */
+const STORED_TOGETHER = 20;
+
+const shapesOf = ({ alert }: SachetEntry): Position[][] =>
+  alert.polygons ?? (alert.polygon ? [alert.polygon] : []);
+
+/** One warning as `UPSERT_ALERTS` takes it. */
+function recordOf(entry: SachetEntry, withShapes: boolean): Record<string, unknown> {
+  const { alert } = entry;
+  const record = {
+    external_id: alert.id,
+    source_id: alert.sourceId,
+    kind: alert.kind,
+    severity: alert.severity,
+    headline: alert.headline.slice(0, 500),
+    description: alert.description,
+    areas: alert.areas,
+    issued_by: alert.issuedBy,
+    issued_at: alert.issuedAt,
+    effective_from: alert.effectiveFrom,
+    expires_at: alert.expiresAt,
+    source_url: alert.sourceUrl,
+    shapes: withShapes ? shapesOf(entry).map(polygonWkt) : [],
+  };
+  const raw = {
+    kind: alert.kind,
+    resolved: entry.resolved,
+    event: alert.event ?? null,
+    instruction: alert.instruction?.slice(0, 1000) ?? null,
+    certainty: alert.certainty ?? null,
+    mentions: alert.mentions ?? [],
+  };
+  // Of everything stored. One kept without its shape has none, so it is tried in full
+  // again the next time.
+  const digest =
+    withShapes || shapesOf(entry).length === 0
+      ? createHash('sha256')
+          .update(JSON.stringify([record, raw]))
+          .digest('hex')
+      : null;
+  return { ...record, raw: { ...raw, digest } };
+}
+
 /**
- * Stores one warning without putting the others at risk.
+ * Stores warnings without one putting the others at risk.
  *
  * PostgreSQL abandons a whole transaction at the first error, so catching the
- * error in JavaScript is not enough: each warning needs its own savepoint.
+ * error in JavaScript is not enough: each attempt needs its own savepoint. They go
+ * together, because one by one a day's warnings took over a minute on a hosted
+ * database; when anything in a group is refused, each of it is stored by itself.
  * One whose shape cannot be used is kept without it, and then counts for the
  * whole coast it names. A missed warning is far worse than a wide one.
  */
-async function storeAlert(client: PoolClient, entry: SachetEntry): Promise<Stored> {
-  const { alert } = entry;
-  const write = async (polygons: Position[][]): Promise<boolean> => {
-    await client.query('SAVEPOINT one_alert');
+async function storeAlerts(
+  client: PoolClient,
+  entries: readonly SachetEntry[],
+): Promise<Map<SachetEntry, Stored>> {
+  /** Which came out with a shape, by id, or null when the database refused them. */
+  const write = async (
+    group: readonly SachetEntry[],
+    withShapes = true,
+  ): Promise<Map<string, boolean> | null> => {
+    await client.query('SAVEPOINT some_alerts');
     try {
-      const { rows } = await client.query<{ placed: boolean }>(UPSERT_ALERT, [
-        alert.id,
-        alert.sourceId,
-        alert.kind,
-        alert.severity,
-        alert.headline.slice(0, 500),
-        alert.description,
-        alert.areas,
-        alert.issuedBy,
-        alert.issuedAt,
-        alert.effectiveFrom,
-        alert.expiresAt,
-        alert.sourceUrl,
-        polygons.map(polygonWkt),
-        JSON.stringify({
-          kind: alert.kind,
-          resolved: entry.resolved,
-          event: alert.event ?? null,
-          instruction: alert.instruction?.slice(0, 1000) ?? null,
-          certainty: alert.certainty ?? null,
-          mentions: alert.mentions ?? [],
-        }),
+      const { rows } = await client.query<{ external_id: string; placed: boolean }>(UPSERT_ALERTS, [
+        JSON.stringify(group.map((entry) => recordOf(entry, withShapes))),
       ]);
-      await client.query('RELEASE SAVEPOINT one_alert');
-      return polygons.length === 0 || rows[0]?.placed === true;
+      await client.query('RELEASE SAVEPOINT some_alerts');
+      return new Map(rows.map((row) => [row.external_id, row.placed]));
     } catch (error) {
-      await client.query('ROLLBACK TO SAVEPOINT one_alert');
-      logger.debug({ err: error, alert: alert.id }, 'A warning could not be stored as it came');
-      return false;
+      // With the connection gone nothing more can be stored: that is for the caller.
+      if (connectionLost(error)) throw error;
+      await client.query('ROLLBACK TO SAVEPOINT some_alerts');
+      logger.debug(
+        { reason: describeDbError(error), alerts: group.map(({ alert }) => alert.id) },
+        'Warnings could not be stored as they came',
+      );
+      return null;
     }
   };
 
-  const shapes = alert.polygons ?? (alert.polygon ? [alert.polygon] : []);
-  if (await write(shapes)) {
-    return 'stored';
+  const stored = new Map<SachetEntry, Stored>();
+  const settle = async (entry: SachetEntry, placed: boolean | undefined): Promise<void> => {
+    const drawn = shapesOf(entry).length > 0;
+    if (placed !== undefined && (placed || !drawn)) stored.set(entry, 'stored');
+    else if (drawn && (await write([entry], false))) stored.set(entry, 'stored_without_shape');
+    else stored.set(entry, 'failed');
+  };
+  for (let from = 0; from < entries.length; from += STORED_TOGETHER) {
+    const group = entries.slice(from, from + STORED_TOGETHER);
+    const together = await write(group);
+    for (const entry of group) {
+      const placed = together ?? (await write([entry]));
+      await settle(entry, placed?.get(entry.alert.id));
+    }
   }
-  return shapes.length > 0 && (await write([])) ? 'stored_without_shape' : 'failed';
+  return stored;
+}
+
+/** Those the database already holds word for word, shape included. */
+async function alreadyHeld(
+  client: PoolClient,
+  entries: readonly SachetEntry[],
+): Promise<Set<SachetEntry>> {
+  const { rows } = await client.query<{ external_id: string; digest: string | null }>(
+    `SELECT external_id, raw->>'digest' AS digest FROM alerts
+      WHERE source_id = $1 AND external_id = ANY($2::text[])`,
+    [FEED_ID, entries.map(({ alert }) => alert.id)],
+  );
+  const held = new Map(rows.map((row) => [row.external_id, row.digest]));
+  const same = entries.filter((entry) => {
+    const digest = held.get(entry.alert.id);
+    return Boolean(digest) && digest === (recordOf(entry, true).raw as { digest: string }).digest;
+  });
+  if (same.length > 0) {
+    await client.query(
+      `UPDATE alerts SET last_seen_at = now()
+        WHERE source_id = $1 AND external_id = ANY($2::text[])`,
+      [FEED_ID, same.map(({ alert }) => alert.id)],
+    );
+  }
+  return new Set(same);
 }
 
 /**
@@ -264,28 +347,42 @@ export async function refreshAlerts(): Promise<RefreshResult> {
 
   await withTransaction(async (client) => {
     const lost = new Set<string>();
+    const held = await alreadyHeld(client, feed.entries);
+    const results = await storeAlerts(
+      client,
+      feed.entries.filter((entry) => !held.has(entry)),
+    );
+    const kept: SachetEntry[] = [];
     for (const entry of feed.entries) {
-      const result = await storeAlert(client, entry);
-      if (result === 'failed') {
+      const result = held.has(entry) ? 'stored' : results.get(entry);
+      if (result === undefined || result === 'failed') {
         lost.add(entry.alert.id);
         rejected += 1;
         problems.push({ entry: null, reason: 'not_storable' });
         continue;
       }
       stored += 1;
+      kept.push(entry);
       if (result === 'stored_without_shape') {
         problems.push({ entry: null, reason: 'bad_polygon' });
       }
-      // The headline-only copy is keyed on the link. It goes once the details
-      // are known, and comes back if a newer version cannot be read.
-      await client.query(
-        `UPDATE alerts SET superseded_by = $3
-          WHERE source_id = $1 AND external_id = $2`,
-        entry.resolved
-          ? [FEED_ID, entry.alert.sourceUrl, entry.alert.id]
-          : [FEED_ID, entry.alert.id, null],
-      );
     }
+    // The headline-only copy is keyed on the link. It goes once the details
+    // are known, and comes back if a newer version cannot be read.
+    const replaced = [
+      ...new Map(
+        kept.map(({ alert, resolved }): [string | null, string | null] =>
+          resolved ? [alert.sourceUrl, alert.id] : [alert.id, null],
+        ),
+      ),
+    ];
+    await client.query(
+      `UPDATE alerts a SET superseded_by = r.by
+         FROM unnest($2::text[], $3::text[]) AS r(external_id, by)
+        WHERE a.source_id = $1 AND a.external_id = r.external_id
+          AND a.superseded_by IS DISTINCT FROM r.by`,
+      [FEED_ID, replaced.map(([id]) => id), replaced.map(([, by]) => by)],
+    );
 
     for (const old of feed.superseded) {
       // A replacement that was lost replaces nothing.
@@ -359,24 +456,46 @@ const SEVERITY_ORDER = `CASE near.severity
           WHEN 'minor' THEN 3 ELSE 4 END`;
 
 /**
- * Warnings drawn nowhere near the coast. India's own waters begin at the shore,
- * islands included, so they stand for it: our few harbours leave gaps wider than a
- * district. Half a degree is about 50 km, and the outlines are thinned first: exact
+ * Whether a warning is drawn nowhere near the coast. India's own waters begin at the
+ * shore, islands included, so they stand for it: our few harbours leave gaps wider than
+ * a district. Half a degree is about 50 km, and the outlines are thinned first: exact
  * ones took over a minute for a day's warnings, and this only sorts a list.
  *
  * With no waters loaded nothing is known, and nothing is said to be inland.
  */
-const DRAWN_INLAND = `
-  WITH sea AS MATERIALIZED (
+const SEA = `sea AS MATERIALIZED (
     SELECT ST_Simplify(geom::geometry, 0.05) AS g FROM maritime_zones WHERE kind = 'eez'
-  )
-  SELECT a.id FROM alerts a
-   WHERE ${ACTIVE_PREDICATE}
-     AND COALESCE(a.area, a.centroid) IS NOT NULL
+  )`;
+const INLAND = `
+  SELECT COALESCE(a.area, a.centroid) IS NOT NULL
      AND EXISTS (SELECT 1 FROM sea)
      AND NOT EXISTS (
        SELECT 1 FROM sea
-        WHERE ST_DWithin(sea.g, ST_Simplify(COALESCE(a.area, a.centroid)::geometry, 0.02, true), 0.5))`;
+        WHERE ST_DWithin(sea.g, ST_Simplify(COALESCE(a.area, a.centroid)::geometry, 0.02, true), 0.5)
+     ) AS yes`;
+
+/**
+ * The outline as it is sent. A day's warnings held 136,000 points, 2.9 MB, nearly all of
+ * them ridges in the Himalaya: over the slow line to the hosted database the list never
+ * arrived within its limit, and a phone would have had to fetch the same again.
+ *
+ * What is asked of an outline here is whether a place or a path touches it, so a thinned
+ * one is widened by more than it was thinned: it always covers the official area, by
+ * about 100 m near the coast, and nothing inside is ever missed. A small outline goes as
+ * it came. Inland, 50 km and more from the sea, it is only a picture, to about 2 km.
+ * Which warnings are near, and how far, is always measured on the exact area.
+ */
+const PLAIN_POINTS = 300;
+const thinned = (degrees: number, margin: number, decimals: number): string =>
+  `ST_AsGeoJSON(ST_Multi(ST_Buffer(ST_SimplifyPreserveTopology(a.area::geometry, ${degrees}),
+     ${margin}, 'quad_segs=1')), ${decimals})`;
+const OUTLINE = `
+  SELECT CASE
+           WHEN a.area IS NULL THEN NULL
+           WHEN ST_NPoints(a.area::geometry) <= ${PLAIN_POINTS} THEN ST_AsGeoJSON(a.area::geometry)
+           WHEN inland.yes THEN ${thinned(0.01, 0.0115, 3)}
+           ELSE ${thinned(0.0005, 0.0007, 4)}
+         END AS json`;
 
 /** What an alert says and covers. Any change of it makes another version. */
 const VERSION = `md5(concat_ws('|', a.id, a.kind, a.severity, a.headline, a.description,
@@ -398,14 +517,16 @@ async function readAlerts(
   order: string,
   limit: number,
   params: unknown[],
-): Promise<MarineAlert[]> {
+): Promise<Array<{ alert: MarineAlert; inland: boolean }>> {
   const read = (known: string[]) =>
     query<AlertRow & { near_id: string; version: string; near_km: number | null }>(
-      `WITH near AS MATERIALIZED (${near})
+      `WITH near AS MATERIALIZED (${near}), ${SEA}
        SELECT near.id AS near_id, near.version, near.distance_km AS near_km, body.*
          FROM near
          LEFT JOIN LATERAL (
            SELECT ${ALERT_COLUMNS}, near.distance_km FROM alerts a
+            CROSS JOIN LATERAL (${INLAND}) inland
+            CROSS JOIN LATERAL (${OUTLINE}) outline
             WHERE a.id = near.id AND near.version <> ALL($1::text[])
          ) body ON true
         ORDER BY ${order}
@@ -420,10 +541,12 @@ async function readAlerts(
       if (row.version) bodies.set(row.version, row);
       const oldest = bodies.keys().next().value;
       if (bodies.size > BODIES_KEPT && oldest !== undefined) bodies.delete(oldest);
-      return [toAlert(row)];
+      return [{ alert: toAlert(row), inland: row.drawn_inland }];
     }
     const held = bodies.get(row.version);
-    return held ? [toAlert({ ...held, distance_km: row.near_km })] : [];
+    return held
+      ? [{ alert: toAlert({ ...held, distance_km: row.near_km }), inland: held.drawn_inland }]
+      : [];
   });
 }
 
@@ -436,19 +559,21 @@ async function readAlerts(
  */
 export async function listActiveAlerts(limit = 50): Promise<MarineAlert[]> {
   const wanted = Math.trunc(limit);
-  const [coast, inland] = await Promise.all([
+  const [coast, read] = await Promise.all([
     referenceQuery<{ state: string }>('SELECT DISTINCT state FROM coastal_features'),
-    query<{ id: string }>(DRAWN_INLAND),
+    readAlerts(
+      `SELECT a.id, a.severity, a.issued_at, ${VERSION} AS version, NULL::double precision AS distance_km
+         FROM alerts a
+        WHERE ${ACTIVE_PREDICATE}`,
+      `${SEVERITY_ORDER}, near.issued_at DESC NULLS LAST`,
+      500,
+      [],
+    ),
   ]);
-  const drawnInland = new Set(inland.rows.map(({ id }) => id));
-  const alerts = await readAlerts(
-    `SELECT a.id, a.severity, a.issued_at, ${VERSION} AS version, NULL::double precision AS distance_km
-       FROM alerts a
-      WHERE ${ACTIVE_PREDICATE}`,
-    `near.id = ANY($2::uuid[]), ${SEVERITY_ORDER}, near.issued_at DESC NULLS LAST`,
-    Math.max(wanted, 100),
-    [[...drawnInland]],
-  );
+  const drawnInland = new Set(read.filter(({ inland }) => inland).map(({ alert }) => alert.id));
+  const alerts = [...read.filter(({ inland }) => !inland), ...read.filter(({ inland }) => inland)]
+    .slice(0, Math.max(wanted, 100))
+    .map(({ alert }) => alert);
   const states = coast.rows.map(({ state }) => state);
   const awayFromCoast = (alert: MarineAlert): boolean =>
     alert.polygon || alert.centroid
@@ -583,7 +708,7 @@ export async function findAlertsNear(
 ): Promise<MarineAlert[]> {
   const { limit = 20, includeUnlocated = true, trip = {} } = options;
 
-  const alerts = await readAlerts(
+  const read = await readAlerts(
     `SELECT a.id, a.severity, a.issued_at, ${VERSION} AS version,
             ST_Distance(COALESCE(a.area, a.centroid), o.g) / 1000.0 AS distance_km
        FROM alerts a
@@ -600,6 +725,7 @@ export async function findAlertsNear(
     500,
     [location.longitude, location.latitude, radiusKm * 1000, includeUnlocated],
   );
+  const alerts = read.map(({ alert }) => alert);
 
   const unplaced = (alert: MarineAlert): boolean => !alert.polygon && !alert.centroid;
   // No idea which coast this is: keeping everything is the safe direction.

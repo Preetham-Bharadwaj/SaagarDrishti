@@ -61,6 +61,7 @@ import {
   type ConversationContext,
   type ShownZone,
 } from './conversationContext';
+import { pfzForMap } from './pfzForMap';
 import { normaliseName, stateNamed } from './placeService';
 import { placeFacts } from './routeNetwork';
 
@@ -125,7 +126,7 @@ export function buildLayers(
 
   return {
     focus: location,
-    pfz: typed.pfz ?? [],
+    pfz: pfzForMap(typed.pfz ?? []),
     alerts: typed.alerts ?? [],
     cyclones: typed.cyclones ?? [],
     route: typed.route ?? null,

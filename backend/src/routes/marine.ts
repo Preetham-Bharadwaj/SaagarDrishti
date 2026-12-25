@@ -9,6 +9,7 @@ import {
   fetchWeatherForecast,
 } from '../datasources';
 import { sampleOceanField } from '../services/oceanFieldService';
+import { pfzForMap } from '../services/pfzForMap';
 import { withSeaDistance } from '../services/seaReach';
 import { sampleWindField } from '../services/windFieldService';
 import { asyncRoute } from '../utils/asyncRoute';
@@ -79,7 +80,7 @@ marineRouter.get(
       PFZ_REACH_KM,
     );
     res.json({
-      advisories,
+      advisories: pfzForMap(advisories),
       source,
       availability: pfzAvailability(
         {

@@ -1,3 +1,4 @@
+import compression from 'compression';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
@@ -44,6 +45,19 @@ export function createApp(): Express {
       // The anonymous credential is a cookie. Never with `*`: any site could
       // then read a visitor's chats.
       credentials: !env.corsOrigins.includes('*'),
+    }),
+  );
+
+  // Zones, warnings and outlines are text that shrinks three to eight times, and a
+  // phone at sea has a slow line. Not for sign-in replies: a compressed secret beside
+  // text a stranger chose can be guessed from its size. An answer told step by step
+  // goes out as each line is written, so it is left alone as well.
+  app.use(
+    compression({
+      filter: (req, res) =>
+        !req.originalUrl.startsWith('/api/v1/auth') &&
+        !String(res.getHeader('Content-Type')).includes('ndjson') &&
+        compression.filter(req, res),
     }),
   );
 

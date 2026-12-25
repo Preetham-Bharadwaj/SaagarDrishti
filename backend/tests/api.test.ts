@@ -84,6 +84,25 @@ describe('HTTP API (Supertest)', () => {
   });
 });
 
+describe('compressed replies', () => {
+  it('shrinks what is large, and never a sign-in reply', async () => {
+    const big = await request(app).get('/api/v1/alerts?limit=abc').set('Accept-Encoding', 'gzip');
+    // Too small to be worth it.
+    expect(big.headers['content-encoding']).toBeUndefined();
+    const { createApp } = await import('../src/app');
+    const { apiRouter } = await import('../src/routes');
+    const { authRouter } = await import('../src/routes/auth');
+    const long = { text: 'sea '.repeat(2000) };
+    apiRouter.get('/large-for-test', (_req, res) => void res.json(long));
+    authRouter.get('/large-for-test', (_req, res) => void res.json(long));
+    const again = createApp();
+    const ask = (path: string) =>
+      request(again).get(`/api/v1${path}`).set('Accept-Encoding', 'gzip');
+    expect((await ask('/large-for-test')).headers['content-encoding']).toBe('gzip');
+    expect((await ask('/auth/large-for-test')).headers['content-encoding']).toBeUndefined();
+  });
+});
+
 describe('LLM provider fallback', () => {
   beforeEach(() => {
     invokeGemini.mockReset();

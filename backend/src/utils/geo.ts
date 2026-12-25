@@ -61,6 +61,33 @@ export function destinationPoint(from: GeoPoint, bearing: number, distanceKm: nu
   return { latitude, longitude: ((longitude + 540) % 360) - 180 };
 }
 
+/**
+ * The same line with the points left out that nobody could see: none of them lies
+ * further than `metres` from what remains (Douglas-Peucker). The ends always stay.
+ * For drawing only. Anything measured is measured on the line as it was published.
+ */
+export function thinLine(line: Position[], metres: number): Position[] {
+  if (line.length < 3) return line;
+  const at = ([longitude, latitude]: Position): GeoPoint => ({ latitude, longitude });
+  const keep = new Set([0, line.length - 1]);
+  const spans: Array<[number, number]> = [[0, line.length - 1]];
+  for (let span = spans.pop(); span; span = spans.pop()) {
+    const [from, to] = span;
+    const [start, end] = [at(line[from]!), at(line[to]!)];
+    let furthest = -1;
+    let off = metres / 1000;
+    for (let index = from + 1; index < to; index += 1) {
+      const km = distanceToSegmentKm(at(line[index]!), start, end);
+      if (km > off) [furthest, off] = [index, km];
+    }
+    if (furthest > 0) {
+      keep.add(furthest);
+      spans.push([from, furthest], [furthest, to]);
+    }
+  }
+  return line.filter((_, index) => keep.has(index));
+}
+
 /** Shortest distance from a point to a line segment, in kilometres. */
 export function distanceToSegmentKm(point: GeoPoint, start: GeoPoint, end: GeoPoint): number {
   // Planar approximation in a local tangent plane: accurate to well under 1%

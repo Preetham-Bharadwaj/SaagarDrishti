@@ -182,6 +182,93 @@ describe.skipIf(!usable)('official warnings on PostGIS', () => {
     ).toEqual([['Now worse', 'extreme']]);
   });
 
+  /** A ring around a point with more bends than anybody can see, as real districts have. */
+  const crinkled = (lat: number, lon: number, points = 4000): string =>
+    Array.from({ length: points + 1 }, (_, index) => {
+      const turn = ((index % points) / points) * 2 * Math.PI;
+      const radius = 0.4 + 0.03 * Math.sin(turn * 9) + 0.0002 * Math.sin(turn * 700);
+      return `${(lat + radius * Math.sin(turn)).toFixed(6)},${(lon + radius * Math.cos(turn)).toFixed(6)}`;
+    }).join(' ');
+
+  it('sends a lighter outline that never leaves out a part of the official area', async () => {
+    serveFeed([
+      severe('shore', { polygons: [crinkled(12.9, 74.7)] }),
+      severe('hills', { area: 'Leh, Ladakh', polygons: [crinkled(34.2, 77.5)] }),
+      severe('plain'),
+    ]);
+    await refreshAlerts();
+    const all = await listActiveAlerts();
+    const ringOf = (id: string) => all.find(({ headline }) => headline === `High waves ${id}`);
+    for (const [id, most, roomM] of [
+      ['shore', 1500, 200],
+      ['hills', 200, 3500],
+    ] as const) {
+      const ring = ringOf(id)?.polygon ?? [];
+      expect(ring.length, id).toBeGreaterThan(20);
+      expect(ring.length, id).toBeLessThan(most);
+      const { rows } = await query<{ covers: boolean; roomy: boolean }>(
+        `SELECT ST_Covers(s.g, a.area::geometry) AS covers,
+                ST_Covers(ST_Buffer(a.area, $3)::geometry, s.g) AS roomy
+           FROM alerts a, (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g) s
+          WHERE a.headline = $2`,
+        [JSON.stringify({ type: 'Polygon', coordinates: [ring] }), `High waves ${id}`, roomM],
+      );
+      expect(rows[0], id).toEqual({ covers: true, roomy: true });
+    }
+    // One with few corners goes exactly as it was published.
+    expect(ringOf('plain')?.polygon).toHaveLength(5);
+    // How far it is comes from the official area, not from the wider one sent.
+    const [exact] = (
+      await query<{ km: number }>(
+        `SELECT ST_Distance(area, ST_SetSRID(ST_MakePoint(73.9, 12.9), 4326)::geography) / 1000 AS km
+           FROM alerts WHERE headline = 'High waves shore'`,
+      )
+    ).rows;
+    const near = await findAlertsNear({ latitude: 12.9, longitude: 73.9 });
+    expect(near.find(({ headline }) => headline === 'High waves shore')?.distanceKm).toBeCloseTo(
+      exact?.km ?? -1,
+      0,
+    );
+  });
+
+  it('writes again only what changed, and still counts the rest as checked', async () => {
+    const written = async () =>
+      new Map(
+        (
+          await query<{ headline: string; at: string; seen: Date }>(
+            'SELECT headline, md5(raw::text) || severity AS at, last_seen_at AS seen FROM alerts',
+          )
+        ).rows.map((row) => [row.headline, row]),
+      );
+    const flat = severe('flat', { polygons: ['12,74 13,75 14,76 12,74'] });
+    const base = { published: -2, expires: '2027-06-01T00:00:00Z' };
+    serveFeed([severe('same', base), severe('grows', base), flat]);
+    // The times in the stand-in feed move with the clock; the real one's do not.
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] });
+    try {
+      await refreshAlerts();
+      const first = await written();
+      await again();
+      serveFeed([severe('same', base), severe('grows', { ...base, severity: 'Extreme' }), flat]);
+      const result = await refreshAlerts();
+      expect(result).toMatchObject({ fetched: 3, stored: 3, rejected: 0 });
+      const second = await written();
+      expect(second.get('High waves same')?.at).toBe(first.get('High waves same')?.at);
+      expect(second.get('High waves same')?.seen.getTime()).toBeGreaterThan(
+        first.get('High waves same')?.seen.getTime() ?? Infinity,
+      );
+      expect(second.get('High waves grows')?.at).toMatch(/extreme$/);
+      // A shape that could not be used is tried, and said, every time.
+      expect((await alertFeedStatus()).status).not.toBe('unavailable');
+      expect(
+        (await query(`SELECT 1 FROM alerts WHERE raw->>'digest' IS NULL`)).rowCount,
+        'only the one without its shape',
+      ).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('remembers a gap between two checks', async () => {
     serveFeed([severe('a')]);
     await refreshAlerts();
