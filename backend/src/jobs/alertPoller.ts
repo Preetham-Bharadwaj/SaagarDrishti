@@ -6,7 +6,7 @@ import {
   fetchPfzAdvisories,
 } from '../datasources';
 import { env } from '../config/env';
-import { refreshAlerts } from '../services/alertService';
+import { listActiveAlerts, refreshAlerts } from '../services/alertService';
 import { purgeExpiredMonitors } from '../services/safetyMonitor';
 import { purgeExpiredCredentials } from '../services/visitorService';
 import { logger } from '../utils/logger';
@@ -22,6 +22,20 @@ import { logger } from '../utils/logger';
 
 let timer: NodeJS.Timeout | null = null;
 let running = false;
+
+/** After a read that failed: soon, and once. The next regular one comes as usual. */
+const RETRY_MS = 60_000;
+let retry: NodeJS.Timeout | null = null;
+
+function tryAgainSoon(): void {
+  if (retry || !timer) return;
+  retry = setTimeout(() => {
+    void tick().finally(() => {
+      retry = null;
+    });
+  }, RETRY_MS);
+  retry.unref();
+}
 
 async function tick(): Promise<void> {
   // Never let two polls overlap if one is slow.
@@ -45,6 +59,9 @@ async function tick(): Promise<void> {
     const result = await refreshAlerts();
     const log = result.status === 'failed' ? logger.warn.bind(logger) : logger.info.bind(logger);
     log({ fetched: result.fetched, stored: result.stored, status: result.status }, result.message);
+    if (result.status === 'failed') tryAgainSoon();
+    // Read back once here, so that nobody's page waits for the new outlines.
+    await listActiveAlerts();
 
     await Promise.all([zones, storms, openSea, moreStorms]);
 
@@ -56,6 +73,8 @@ async function tick(): Promise<void> {
     }
   } catch (error) {
     logger.error({ err: error }, 'Alert poll failed');
+    // One lost connection must not leave the warnings unread for a quarter of an hour.
+    tryAgainSoon();
   } finally {
     running = false;
   }
@@ -84,6 +103,8 @@ export function stopAlertPoller(): void {
   if (timer) {
     clearInterval(timer);
     timer = null;
+    if (retry) clearTimeout(retry);
+    retry = null;
   }
 }
 

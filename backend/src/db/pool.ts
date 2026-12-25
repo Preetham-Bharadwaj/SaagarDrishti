@@ -46,24 +46,41 @@ export const pool: Pool = refusal
           ? { ca: env.database.sslCa, rejectUnauthorized: true }
           : { rejectUnauthorized: false }
         : undefined,
-      // Fail fast when the database is down instead of hanging the request.
-      connectionTimeoutMillis: 5_000,
+      // Fail soon when the database is down instead of hanging the request. The same
+      // limit holds for waiting until a connection is free: at 5 s, questions were
+      // refused while forty phones asked at once, though each would have had its turn.
+      connectionTimeoutMillis: 10_000,
       // Opening a connection to a hosted database takes seconds, so one that is
       // idle between two questions is kept.
       idleTimeoutMillis: 5 * 60_000,
       keepAlive: true,
+      // Without a delay of its own the first probe comes after two hours, long after
+      // a phone hotspot or a router has forgotten the connection.
+      keepAliveInitialDelayMillis: 10_000,
     });
 
 // The reason only: fixed sentences, never the URL.
 if (refusal) logger.warn({ reason: refusal.message }, 'No database connection will be made');
 
 /**
- * Idle clients can emit errors (for example when the database restarts).
- * Without this listener Node would treat it as an unhandled 'error' event and
- * crash the process.
+ * A connection can break at any moment: the network blinks, the database restarts.
+ * The pool listens for that only while a connection is idle. One lent out for a
+ * transaction had no listener, and Node ends the whole process on an 'error' nobody
+ * hears: a one-second network drop while the warnings were being saved took the API
+ * down. So every connection gets a listener of its own, for as long as it lives. The
+ * statement under way still fails, and whoever asked is told.
+ *
+ * Only the reason is logged: the error carries the whole client with it.
  */
-pool.on('error', (error) => {
-  logger.error({ err: error }, 'Unexpected error on idle PostgreSQL client');
+const broken = new WeakSet<PoolClient>();
+pool.on('connect', (client) => {
+  client.on('error', (error) => {
+    broken.add(client);
+    logger.warn({ reason: describeDbError(error) }, 'A database connection was lost');
+  });
+});
+pool.on('error', () => {
+  // Said above. Without a listener here the pool's own event would end the process.
 });
 
 /**
@@ -85,6 +102,22 @@ export function answerWithin(ms: number | undefined): void {
   answerWithinMs = ms;
 }
 
+/** The driver's own words for a statement that went unanswered. */
+const unanswered = (error: unknown): boolean =>
+  error instanceof Error && error.message === 'Query read timeout';
+
+// 57P01 is the database itself saying goodbye, as when the host restarts it.
+const LOST_CODES = new Set(['ECONNRESET', 'EPIPE', 'ECONNABORTED', '57P01']);
+
+/** The connection itself went away, as opposed to the database refusing the statement. */
+export function connectionLost(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    LOST_CODES.has((error as NodeJS.ErrnoException).code ?? '') ||
+    /^Connection terminated/.test(error.message)
+  );
+}
+
 /** Names a statement in the timings: its first table, never its values. */
 const tableOf = (text: string): string =>
   /\b(?:from|into|update)\s+([a-z_]+)/i.exec(text)?.[1]?.toLowerCase() ?? 'other';
@@ -103,8 +136,12 @@ export async function query<T extends QueryResultRow>(
   };
   const result = await pool.query<T>(statement).catch(async (error: unknown) => {
     // No connection was given, so nothing was run: asking again is safe.
-    if (!/max clients reached/i.test(describeDbError(error))) throw error;
-    await new Promise((resolve) => setTimeout(resolve, FULL_WAIT_MS));
+    const full = /max clients reached/i.test(describeDbError(error));
+    // The connection died under a plain read, which changes nothing: once more, on another.
+    // A write may have gone through before the line fell, so it is never repeated.
+    const lostRead = connectionLost(error) && /^\s*select\b/i.test(text);
+    if (!full && !lostRead) throw error;
+    if (full) await new Promise((resolve) => setTimeout(resolve, FULL_WAIT_MS));
     return pool.query<T>(statement);
   });
   const sent = MEASURING ? JSON.stringify(result.rows).length : 0;
@@ -122,20 +159,33 @@ export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>)
   const apart = sandbox();
   if (apart) return fn(apart.client);
   const client = await pool.connect();
+  // The same limit as a single statement has. A connection that dies without a word
+  // would otherwise hold this transaction, and whatever waits for it, for ever.
+  const settings = (client as unknown as { connectionParameters?: { query_timeout?: number } })
+    .connectionParameters;
+  if (settings && answerWithinMs !== undefined) settings.query_timeout = answerWithinMs;
+  let lost: Error | undefined;
   try {
     await client.query('BEGIN');
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    try {
-      await client.query('ROLLBACK');
-    } catch (rollbackError) {
-      logger.error({ err: rollbackError }, 'Failed to roll back transaction');
+    if (broken.has(client) || unanswered(error)) {
+      // Nothing can be sent on it any more. The database rolls back by itself.
+      lost = error instanceof Error ? error : new Error('connection lost');
+    } else {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        lost = rollbackError instanceof Error ? rollbackError : new Error('rollback failed');
+        logger.error({ reason: describeDbError(rollbackError) }, 'Failed to roll back');
+      }
     }
     throw error;
   } finally {
-    client.release();
+    // A connection in an unknown state is thrown away, never lent out again.
+    client.release(lost);
   }
 }
 

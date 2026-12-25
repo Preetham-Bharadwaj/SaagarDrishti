@@ -4,7 +4,7 @@ import { DatabaseError } from 'pg';
 import { ZodError } from 'zod';
 
 import { env } from '../config/env';
-import { describeDbError } from '../db/pool';
+import { connectionLost, describeDbError } from '../db/pool';
 import { HttpError } from '../utils/httpError';
 import { logger } from '../utils/logger';
 
@@ -43,6 +43,15 @@ function toHttpError(error: unknown): HttpError {
   }
 
   if (error instanceof DatabaseError && error.code && CONNECTION_ERROR_CODES.has(error.code)) {
+    return HttpError.databaseUnavailable();
+  }
+
+  // Lost on the way, no answer within the limit, or no connection to be had in time.
+  if (
+    connectionLost(error) ||
+    (error instanceof Error &&
+      /^(Query read timeout|timeout exceeded when trying to connect)/.test(error.message))
+  ) {
     return HttpError.databaseUnavailable();
   }
 
