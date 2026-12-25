@@ -3,7 +3,12 @@
 import type { MarineAlert } from '@saagardrishti/shared';
 
 import { OfficialLinks } from './OfficialLinks';
-import { SafetyAlerts, type AlertFeedStatus, type WatchControls } from './SafetyAlerts';
+import {
+  SafetyAlerts,
+  type AlertFeedStatus,
+  type WarningsAbout,
+  type WatchControls,
+} from './SafetyAlerts';
 import { uiText } from '@/lib/i18n';
 
 interface SafetyPanelProps {
@@ -19,6 +24,10 @@ interface SafetyPanelProps {
   hasOfficialBoundary: boolean;
   /** The state whose coast is looked at, for its own bulletin. */
   coast?: string | null;
+  /** Whose warnings these are: a place's, or all of India's while no place is known. */
+  about?: WarningsAbout;
+  onChoosePlace?: () => void;
+  onUseGps?: () => void;
   onEmergency: () => void;
 }
 
@@ -39,6 +48,9 @@ export function SafetyPanel({
   controls,
   hasOfficialBoundary,
   coast = null,
+  about,
+  onChoosePlace,
+  onUseGps,
   onEmergency,
 }: SafetyPanelProps) {
   const t = uiText(locale);
@@ -79,6 +91,9 @@ export function SafetyPanel({
         onRetry={onRetry}
         locale={locale}
         controls={controls}
+        {...(about ? { about } : {})}
+        {...(onChoosePlace ? { onChoosePlace } : {})}
+        {...(onUseGps ? { onUseGps } : {})}
       />
 
       <OfficialLinks state={coast} locale={locale} />

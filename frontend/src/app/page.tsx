@@ -1,8 +1,13 @@
 'use client';
 
 import {
+  bearsOnTrip,
+  decidesTrip,
+  isSevereAlert,
   DEFAULT_SEARCH_RADIUS_KM,
   type AssistantMetadata,
+  type Capability,
+  type DepartureHarbour,
   type ChatMessage,
   type ChatSession,
   type CoastalFeature,
@@ -16,8 +21,19 @@ import {
   type PfzAdvisory,
   type ProgressStep,
   SAFETY_RULES,
+  aboutAnotherVessel,
+  dangerAsked,
+  dangerGuide,
+  dangerOver,
+  emergencySpoken,
+  readDanger,
+  replyToDanger,
   soundsLikeEmergency,
+  SUPPORTED_LOCALES,
+  type EmergencyPlace,
   safetyLimitation,
+  emergencyText,
+  withoutConnection,
   type SafetyAlert,
   type SafetyLimitationCode,
   type SafetyMapFeature,
@@ -37,7 +53,12 @@ import {
   type Panel,
   type SheetState,
 } from '@/components/AppShell';
-import { ChatPanel, type HarbourChange, type LatestTrip } from '@/components/ChatPanel';
+import {
+  ChatPanel,
+  READ_SAVED_QUERY,
+  type HarbourChange,
+  type LatestTrip,
+} from '@/components/ChatPanel';
 import { CommunityPanel } from '@/components/CommunityPanel';
 import { EmergencyBanner } from '@/components/EmergencyBanner';
 import { HarbourInvite } from '@/components/HarbourInvite';
@@ -46,6 +67,8 @@ import { LocationDialog, placeLabel } from '@/components/LocationDialog';
 import { SafetyPanel } from '@/components/SafetyPanel';
 import { SeaStatus, SevereAlert, seaState } from '@/components/SeaStatus';
 import { MapPanel } from '@/components/MapPanel';
+import { NetNote, OfflineStrip, type GpsNote, type NetState } from '@/components/OfflineStrip';
+import type { OfflineKit } from '@/components/SavedTripCard';
 import { PlaceStrip } from '@/components/PlaceStrip';
 import type { FetchState } from '@/components/map/LayerPanel';
 import {
@@ -55,20 +78,34 @@ import {
   withLayers,
   type MapLayerId,
 } from '@/components/mapLayers';
-import { alertFeedState, type AlertFeedStatus } from '@/components/SafetyAlerts';
+import {
+  alertFeedState,
+  type AlertFeedStatus,
+  type WarningsAbout,
+} from '@/components/SafetyAlerts';
 import { spokenAlert } from '@/components/SafetyWatchPanel';
+import { TalkButton, VoicePanel } from '@/components/VoicePanel';
 import type { ConnectionState } from '@/components/StatusBadge';
 import * as api from '@/lib/api';
 import { rankPfz } from '@/lib/pfzRanking';
 import { uiText, type UiKey } from '@/lib/i18n';
-import { speakText, stopSpeaking } from '@/lib/speech';
+import { silenceAll, speakText, SPEECH_PRIORITY, stopSpeaking } from '@/lib/speech';
 import { useAuth } from '@/hooks/useAuth';
-import { LOCATION_PROBLEM_TEXT, useGeolocation } from '@/hooks/useGeolocation';
+import { useConnection } from '@/hooks/useConnection';
+import { LOCATION_PROBLEM_TEXT, LOW_ACCURACY_METRES, useGeolocation } from '@/hooks/useGeolocation';
 import { useMapReference, type MapReference } from '@/hooks/useMapReference';
+import { useOfflineTrip } from '@/hooks/useOfflineTrip';
 import { useRoutePlanner } from '@/hooks/useRoutePlanner';
 import { useSafetyMonitor } from '@/hooks/useSafetyMonitor';
+import { useSheetFit } from '@/hooks/useSheetFit';
 import { useTripMode } from '@/hooks/useTripMode';
+import { useVoiceConversation } from '@/hooks/useVoiceConversation';
+import { lookForNewVersion, startOfflineApp } from '@/lib/offlineApp';
+import { warningEnded } from '@/lib/offlineTrip';
+import { phoneIsInland } from '@/lib/onLand';
+import { lastReached } from '@/lib/reach';
 import { sameTrip, tripMoved, type TripPlace } from '@/lib/tripPlace';
+import type { TurnResult } from '@/lib/voiceConversation';
 import {
   currentTrip,
   TRIP_TIMEZONE,
@@ -76,6 +113,35 @@ import {
   withoutDistances,
   type TripContext,
 } from '@/lib/tripContext';
+
+/** The warnings themselves, or the reasons of a decision, are what these questions want. */
+const ASKED_FOR_WARNINGS: ReadonlySet<Capability> = new Set([
+  'CHECK_OFFICIAL_WARNINGS',
+  'CHECK_CYCLONE',
+  'EXPLAIN_ALERT',
+  'EXPLAIN_DECISION',
+]);
+
+/** What a voice conversation needs to know of an answer. The words are the chat's own. */
+function spokenTurn(question: string, message: ChatMessage): TurnResult {
+  const metadata = message.metadata as Partial<AssistantMetadata>;
+  const { region, risk, trip, layers } = metadata;
+  return {
+    kind: 'answer',
+    content: message.content,
+    locale: metadata.locale ?? 'en',
+    place:
+      region?.seas.join() ?? metadata.assumedLocation ?? metadata.understanding?.place?.label ?? '',
+    emergency: metadata.emergency === true || soundsLikeEmergency(question),
+    danger:
+      trip?.verdict === 'not_advised' ||
+      risk?.level === 'high' ||
+      risk?.level === 'severe' ||
+      (layers?.alerts ?? []).some(decidesTrip),
+    whole: ASKED_FOR_WARNINGS.has(metadata.understanding?.primary ?? 'GENERAL_MARINE_QUERY'),
+    options: metadata.clarification?.options ?? [],
+  };
+}
 
 /** Health carries language-model status that the shared type does not model. */
 type HealthWithLanguage = HealthResponse & {
@@ -89,6 +155,15 @@ const ALERT_RETRY_MS = 30_000;
 
 /** Further than this from every harbour, nobody is about to set out from here. */
 const INLAND_KM = 50;
+/** What the way-back button asks when the phone is not known to be at sea. */
+const RETURN_QUERY = 'Route me back to the nearest harbour.';
+
+/** Warnings are read for 250 km around: a boat this far on is still under the same ones. */
+const SAME_WARNINGS_KM = 50;
+
+/** Whether warnings read for one place still hold at another. `null` is no place: all India. */
+const sameForWarnings = (a: GeoPoint | null, b: GeoPoint | null): boolean =>
+  a === b || (a !== null && b !== null && greatCircleKm(a, b) <= SAME_WARNINGS_KM);
 
 /** Nearer than this, the place asked about is the place the trip leaves from. */
 const SAME_PLACE_KM = 3;
@@ -107,6 +182,22 @@ function viewedFrom(
   if (!position || !focus || (source !== 'named' && source !== 'nearest_port')) return null;
   return greatCircleKm(position, focus) > SAME_PLACE_KM ? focus : null;
 }
+
+/** The language last picked, for a start with no server to say which it was. */
+const LOCALE_KEY = 'saagardrishti.locale';
+function storedLocale(): string | null {
+  try {
+    const code = window.localStorage.getItem(LOCALE_KEY);
+    return SUPPORTED_LOCALES.some((entry) => entry.code === code) ? code : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The first question to the server may wait this long: a sleeping one wakes slowly. */
+const FIRST_ANSWER_MS = 30_000;
+/** Answers made on the phone itself. They are no assessment and never move the map. */
+const OFFLINE_ID = 'offline-';
 
 /** A code to say in the reader's language. What went wrong inside is not for them. */
 function describeError(error: unknown): string {
@@ -190,6 +281,7 @@ export default function HomePage() {
   // Pulled up by hand, it stays up; opened only to type in, it comes back down
   // so that an answer and its map are seen together.
   const keptOpen = useRef(false);
+  const sheetBox = useRef<HTMLElement>(null);
   const handleSheet = useCallback((next: SheetState) => {
     keptOpen.current = next === 'full';
     setSheet(next);
@@ -203,6 +295,10 @@ export default function HomePage() {
   const [alertsCheckedAt, setAlertsCheckedAt] = useState<string | null>(null);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [alertAttempt, setAlertAttempt] = useState(0);
+  // Where and when the warnings on screen were read.
+  const alertsReadFor = useRef<{ place: GeoPoint | null; at: number } | null>(null);
+  const [alertsReadAt, setAlertsReadAt] = useState<number | null>(null);
+  const [showPlan, setShowPlan] = useState(0);
   // Set just before a recheck nobody asked for, which must not blink.
   const quietRecheckRef = useRef(false);
 
@@ -214,6 +310,8 @@ export default function HomePage() {
   const [pfzUnread, setPfzUnread] = useState(false);
   const [selectedPfzId, setSelectedPfzId] = useState<string | null>(null);
   const [emergency, setEmergency] = useState(false);
+  /** Whether a reading lies well inside the land, worked out here while the server is silent. */
+  const [inlandFix, setInlandFix] = useState<{ key: string; inland: boolean } | null>(null);
   const [oceanField, setOceanField] = useState<OceanField | null>(null);
   const [fieldState, setFieldState] = useState<FetchState>('idle');
   const [windField, setWindField] = useState<WindField | null>(null);
@@ -250,6 +348,25 @@ export default function HomePage() {
   // Which boundary data that check used: a route checked against other data is old.
   const [watchedBoundaries, setWatchedBoundaries] = useState<string | null>(null);
 
+  // Read again whatever is on screen once the server answers again (see `onReturn`).
+  const [refreshed, setRefreshed] = useState(0);
+  const onReturn = useRef<() => void>(() => undefined);
+  /** A chat was opened. Known before the page is drawn again, unlike `session`. */
+  const begun = useRef(false);
+  const net = useConnection(useCallback(() => onReturn.current(), []));
+  const { lose, found: serverFound } = net;
+  const [newVersion, setNewVersion] = useState(false);
+  useEffect(() => startOfflineApp(() => setNewVersion(true)), []);
+  // Fetched while there is a connection, so that it is there when there is none.
+  useEffect(() => {
+    // Not there: `answerHere` says so.
+    const timer = window.setTimeout(
+      () => void import('@/lib/offlineChat').catch(() => undefined),
+      4_000,
+    );
+    return () => window.clearTimeout(timer);
+  }, []);
+
   // Keyed on the attempt number so StrictMode's double mount creates one session.
   const bootedAttemptRef = useRef(-1);
 
@@ -264,36 +381,49 @@ export default function HomePage() {
       setIsLoadingLayers(true);
       setChatError(null);
 
+      const controller = new AbortController();
+      const limit = setTimeout(() => controller.abort(), FIRST_ANSWER_MS);
       try {
-        const healthResponse = (await api.getHealth()) as HealthWithLanguage;
+        const healthResponse = (await api.getHealth(controller.signal)) as HealthWithLanguage;
         setHealth(healthResponse);
         setConnection(healthResponse.status === 'ok' ? 'online' : 'degraded');
 
-        const [newSession] = await Promise.all([
-          chosenLocale.current
-            ? api.createSessionWithLocale(chosenLocale.current).then(({ session: made }) => made)
-            : api.createSession(),
-          readHarbours(),
-          readLines(),
-        ]);
+        // The language last picked on this phone, the same with and without internet.
+        chosenLocale.current ??= storedLocale();
+        // The chat never waits for the map: a boundary list that did not come once
+        // kept the whole page on "Connecting…". Each says for itself when it is unread.
+        void Promise.all([readHarbours(), readLines()]).finally(() => setIsLoadingLayers(false));
+        const newSession = chosenLocale.current
+          ? (await api.createSessionWithLocale(chosenLocale.current, controller.signal)).session
+          : await api.createSession(controller.signal);
 
         setSession(newSession);
+        begun.current = true;
         // One picked while this was loading, or before a failed try, stands.
         setLocale(chosenLocale.current ?? newSession.locale);
-        setMessages([]);
+        setMessages((previous) => previous.filter(({ id }) => id.startsWith(OFFLINE_ID)));
+        serverFound();
       } catch (error) {
         setConnection('offline');
-        setChatError(describeError(error));
-      } finally {
+        setChatError(isAbort(error) ? NO_CONNECTION : describeError(error));
+        const known = chosenLocale.current ?? storedLocale();
+        if (known) {
+          chosenLocale.current = known;
+          setLocale(known);
+        }
         setIsLoadingLayers(false);
+        lose();
+      } finally {
+        clearTimeout(limit);
       }
     }
 
     void boot();
-  }, [bootAttempt, readHarbours, readLines]);
+  }, [bootAttempt, readHarbours, readLines, lose, serverFound]);
 
   // Official warnings: near the user when a position is known, otherwise the
-  // whole feed. A failed read is reported as unavailable, never as "none".
+  // whole feed, which is only ever shown as an overview of India. A failed read is
+  // reported as unavailable, never as "none".
   useEffect(() => {
     const controller = new AbortController();
     // A boat under way re-reads this every kilometre: keep showing the last
@@ -302,8 +432,11 @@ export default function HomePage() {
     quietRecheckRef.current = false;
     if (!watchingRef.current && !quiet) {
       setAlertStatus('loading');
-      // What was read for the place before says nothing about this one.
+      // What was read for the place before says nothing about this one, and the
+      // all-India list is not to stand under a harbour's name while its own is read.
       setAlertsNear(false);
+      const before = alertsReadFor.current;
+      if (before && !sameForWarnings(before.place, position)) setAlerts(NO_ALERTS);
     }
     void (async () => {
       try {
@@ -311,12 +444,21 @@ export default function HomePage() {
           ? await api.listAlertsNear(position, 250, controller.signal)
           : await api.listAlerts(controller.signal);
         setAlerts(result.alerts);
+        alertsReadFor.current = { place: position, at: Date.now() };
+        setAlertsReadAt(Date.now());
         setAlertsNear(position !== null);
         setAlertsCheckedAt(result.feed.checkedAt);
         setAlertStatus(alertFeedState(result.feed, result.alerts.length));
       } catch (error) {
         // A failed recheck leaves what is shown, already marked old or unread.
-        if (!isAbort(error) && !quiet) {
+        const read = alertsReadFor.current;
+        const samePlace = read !== null && sameForWarnings(read.place, position);
+        if (isAbort(error) || quiet) return;
+        if (samePlace && api.isUnreachable(error)) {
+          // A lost signal ends no warning: those last read here stay, marked as old.
+          setAlertsNear(position !== null);
+          setAlertStatus('stale');
+        } else {
           setAlerts([]);
           setAlertsNear(false);
           setAlertStatus('unavailable');
@@ -325,13 +467,6 @@ export default function HomePage() {
     })();
     return () => controller.abort();
   }, [position, bootAttempt, alertAttempt]);
-
-  // Back in coverage: "could not be loaded" must not outlive the lost signal.
-  useEffect(() => {
-    const retry = (): void => setAlertAttempt((attempt) => attempt + 1);
-    window.addEventListener('online', retry);
-    return () => window.removeEventListener('online', retry);
-  }, []);
 
   // The server reads the official feed shortly after it starts, so an early
   // "could not be loaded" or "old" is asked again until it has been read.
@@ -347,15 +482,22 @@ export default function HomePage() {
 
   // The newest answer drives the map: its agents decided what is relevant.
   // An answer for a place the user has since left stays in the chat only.
-  const lastAnswer = useMemo(
-    () => [...messages].reverse().find((message) => message.role === 'assistant'),
+  const answers = useMemo(
+    () => messages.filter(({ id }) => !id.startsWith(OFFLINE_ID)),
     [messages],
+  );
+  const lastAnswer = useMemo(
+    () => [...answers].reverse().find((message) => message.role === 'assistant'),
+    [answers],
   );
   const [leftBehind, setLeftBehind] = useState<string | null>(null);
   const latestMetadata = useMemo(
     () => (lastAnswer && lastAnswer.id === leftBehind ? null : readMetadata(lastAnswer)),
     [lastAnswer, leftBehind],
   );
+
+  const answerShown = messages.filter(({ role }) => role === 'assistant').at(-1)?.id ?? null;
+  useSheetFit(sheetBox, sheet === 'half' && panel === 'ask', answerShown);
 
   // A chat answer's PFZ wins (the agents chose it); otherwise show what we fetched.
   const answerPfz = latestMetadata?.layers?.pfz;
@@ -400,7 +542,7 @@ export default function HomePage() {
       }
     })();
     return () => controller.abort();
-  }, [zonesFor, bootAttempt]);
+  }, [zonesFor, bootAttempt, refreshed]);
   // Until the zones have been read for the new place, the old distances go.
   const directPfz = useMemo(
     () => (readPfz.for === zonesFor ? readPfz.list : withoutDistances(readPfz.list)),
@@ -409,7 +551,17 @@ export default function HomePage() {
   const pfz: PfzAdvisory[] = answerPfz?.length ? answerPfz : directPfz;
 
   // Official warnings for the place being looked at. The user's own stay read
-  // beside them, for the red banner and the bell.
+  // beside them, for the red banner and the bell. With no place of one's own known,
+  // the place asked about is the only one there is: "Can I go from Jakhau?" once left
+  // the Safety tab with snow warnings for Ladakh.
+  const focusLat = position ? null : (resolvedFocus?.latitude ?? null);
+  const focusLon = position ? null : (resolvedFocus?.longitude ?? null);
+  const askedPoint = useMemo(
+    () =>
+      viewPoint ??
+      (focusLat === null || focusLon === null ? null : { latitude: focusLat, longitude: focusLon }),
+    [focusLat, focusLon, viewPoint],
+  );
   const [viewedAlerts, setViewedAlerts] = useState<{
     for: GeoPoint;
     alerts: MarineAlert[];
@@ -417,28 +569,48 @@ export default function HomePage() {
     checkedAt: string | null;
   } | null>(null);
   useEffect(() => {
-    if (!viewPoint) return;
+    if (!askedPoint) return;
     const controller = new AbortController();
     void (async () => {
       try {
-        const { alerts: near, feed } = await api.listAlertsNear(viewPoint, 250, controller.signal);
+        const { alerts: near, feed } = await api.listAlertsNear(askedPoint, 250, controller.signal);
         if (controller.signal.aborted) return;
         setViewedAlerts({
-          for: viewPoint,
+          for: askedPoint,
           alerts: near,
           status: alertFeedState(feed, near.length),
           checkedAt: feed.checkedAt,
         });
       } catch {
         if (controller.signal.aborted) return;
-        setViewedAlerts({ for: viewPoint, alerts: [], status: 'unavailable', checkedAt: null });
+        // The same place as before: what was read there stays, marked as old.
+        setViewedAlerts((before) =>
+          before?.for === askedPoint && before.status !== 'unavailable'
+            ? { ...before, status: before.alerts.length > 0 ? 'stale' : 'unavailable' }
+            : { for: askedPoint, alerts: [], status: 'unavailable', checkedAt: null },
+        );
       }
     })();
     return () => controller.abort();
-  }, [viewPoint, alertAttempt]);
-  const there = viewedAlerts?.for === viewPoint ? viewedAlerts : null;
-  const hereAlerts = viewPoint ? (there?.alerts ?? NO_ALERTS) : alerts;
-  const hereStatus: AlertFeedStatus = viewPoint ? (there?.status ?? 'loading') : alertStatus;
+  }, [askedPoint, alertAttempt]);
+  const there = viewedAlerts?.for === askedPoint ? viewedAlerts : null;
+  const hereAlerts = askedPoint ? (there?.alerts ?? NO_ALERTS) : alerts;
+  // With neither, the list is all of India's: an overview, and nobody's own warnings.
+  const placeKnown = position !== null || askedPoint !== null;
+  // Read before the connection went: real, but newer ones may be missing. An empty list
+  // then says nothing at all.
+  const sinceLost = (status: AlertFeedStatus, held: number, readAt: number | null) =>
+    net.lostSince !== null &&
+    (status === 'ok' || status === 'partial') &&
+    (readAt ?? 0) <= net.lostSince
+      ? held > 0
+        ? 'stale'
+        : 'unavailable'
+      : status;
+  const ownStatus: AlertFeedStatus = sinceLost(alertStatus, alerts.length, alertsReadAt);
+  const hereStatus: AlertFeedStatus = askedPoint
+    ? sinceLost(there?.status ?? 'loading', hereAlerts.length, null)
+    : ownStatus;
   const mapAlerts = answerAlerts.length > 0 ? answerAlerts : hereAlerts;
 
   const overlaysOn = visibleLayers.some(
@@ -479,7 +651,7 @@ export default function HomePage() {
       }
     })();
     return () => controller.abort();
-  }, [fieldCentre, overlaysOn, time.hour]);
+  }, [fieldCentre, overlaysOn, time.hour, refreshed]);
 
   const windOn = visibleLayers.includes('wind');
   useEffect(() => {
@@ -503,7 +675,7 @@ export default function HomePage() {
       }
     })();
     return () => controller.abort();
-  }, [fieldCentre, windOn, time.hour]);
+  }, [fieldCentre, windOn, time.hour, refreshed]);
 
   // Community layer: read around wherever the map is centred on the user,
   // whenever the layer is on. A failure is shown as "could not load", never
@@ -564,7 +736,7 @@ export default function HomePage() {
     selectedPfzIdRef.current = selectedPfzId;
   }, [selectedPfzId]);
   useEffect(() => {
-    const lastAssistant = [...messages].reverse().find((message) => message.role === 'assistant');
+    const lastAssistant = [...answers].reverse().find((message) => message.role === 'assistant');
     const layers = readMetadata(lastAssistant)?.layers;
     if (!lastAssistant || !layers || activatedForMessageId.current === lastAssistant.id) {
       return;
@@ -592,7 +764,7 @@ export default function HomePage() {
     if (wholeSea) wanted.push('cyclones');
     else if (selectedPfzIdRef.current) kept.push('pfz', 'route');
     setVisibleLayers((previous) => layersForAnswer(previous, wanted, kept));
-  }, [messages]);
+  }, [answers]);
 
   const rankedPfz = useMemo(
     // From where the answer is for, so "zone 1" is the same zone in both.
@@ -616,9 +788,58 @@ export default function HomePage() {
   );
   const { toZone, toShore, adopt, leaveFrom, clear: clearRoute } = planner;
 
+  // --- Without a connection -------------------------------------------------
+  const offline = net.lost || connection === 'offline';
+  const { conversation: talk, talking, ports: talkPorts } = useVoiceConversation(locale, !offline);
+  // Another account is another conversation.
+  const account = user?.id ?? null;
+  useEffect(() => talk.end, [account, talk]);
+  const offlineTrip = useOfflineTrip({
+    planner: routePlanner,
+    features,
+    zones,
+    advisories: pfz,
+    warnings: {
+      list: placeKnown ? hereAlerts : NO_ALERTS,
+      feed: {
+        status: !placeKnown
+          ? 'unavailable'
+          : hereStatus === 'ok'
+            ? 'checked'
+            : hereStatus === 'loading'
+              ? 'unavailable'
+              : hereStatus,
+        checkedAt: there ? there.checkedAt : alertsCheckedAt,
+      },
+    },
+    account: user?.id ?? null,
+  });
+  const { pack, open: openTrip } = offlineTrip;
+  const checkRouteAgain = planner.checkAgain;
+  const routeShown = planner.assessment !== null && planner.onMap;
+  useEffect(() => {
+    // Everything on screen is asked for again, each source for itself, and says for
+    // itself whether it could be read. A route is only ever offered anew. Nothing that
+    // was written, shared or measured meanwhile is sent.
+    onReturn.current = () => {
+      if (!begun.current) {
+        setBootAttempt((attempt) => attempt + 1);
+        return;
+      }
+      setConnection('online');
+      setChatError((error) => (error === NO_CONNECTION ? null : error));
+      quietRecheckRef.current = alertsReadFor.current !== null;
+      setAlertAttempt((attempt) => attempt + 1);
+      setRefreshed((count) => count + 1);
+      retryMap();
+      lookForNewVersion();
+      if (routeShown) checkRouteAgain();
+    };
+  }, [checkRouteAgain, retryMap, routeShown]);
+
   // One judgement of the trip, read by the chat, the cards, the map, the route
   // panel and the details. It follows the zone chosen and the way there.
-  const trip = useMemo(
+  const judged = useMemo(
     () =>
       currentTrip({
         answered: latestMetadata?.trip ?? null,
@@ -627,6 +848,7 @@ export default function HomePage() {
         assessment: planner.assessment,
         checking: planner.loading && selectedPfzId !== null,
         outdated: planner.saved || planner.trigger !== null,
+        saved: planner.saved,
       }),
     [
       latestMetadata,
@@ -637,6 +859,11 @@ export default function HomePage() {
       planner.saved,
       planner.trigger,
     ],
+  );
+  // What was decided with a connection is no go-ahead without one.
+  const trip = useMemo(
+    () => (judged && offline ? withoutConnection(judged) : judged),
+    [judged, offline],
   );
   const showRouteLayer = useCallback(() => {
     setVisibleLayers((previous) => [...new Set([...previous, 'route' as const])]);
@@ -649,14 +876,6 @@ export default function HomePage() {
     },
     [showRouteLayer, toZone],
   );
-  const handleReturnToShore = useCallback(() => {
-    setSelectedPfzId(null);
-    showRouteLayer();
-    // On a phone, fold the sheet so the map and the cards are seen.
-    setSheetOpen(false);
-    toShore();
-  }, [showRouteLayer, toShore, setSheetOpen]);
-
   // Google-Maps-style auto-routing: as soon as a chat answer resolves a
   // position (GPS or a named place) AND names fishing zones, draw a route to
   // the zone the answer is about — the same thing a manual tap does, just
@@ -668,7 +887,7 @@ export default function HomePage() {
   const autoRoutedMessageId = useRef<string | null>(null);
   const selectedElsewhere = useRef(false);
   useEffect(() => {
-    const lastAssistant = [...messages].reverse().find((message) => message.role === 'assistant');
+    const lastAssistant = [...answers].reverse().find((message) => message.role === 'assistant');
     if (!lastAssistant || autoRoutedMessageId.current === lastAssistant.id) {
       return;
     }
@@ -707,7 +926,7 @@ export default function HomePage() {
         position ? undefined : focus,
       );
     }
-  }, [messages, features, position, planForZone, adopt, clearRoute]);
+  }, [answers, features, position, planForZone, adopt, clearRoute]);
 
   // Another harbour, or another coast: the route, the chosen zone and the
   // reading of the sea that were for the old place go with it.
@@ -736,18 +955,23 @@ export default function HomePage() {
       if (wanted.length > 0) {
         setVisibleLayers((previous) => [...new Set([...previous, ...wanted])]);
       }
-      // Each alert is read once; it is spoken again only when it is news again.
-      if (speakWarnings) {
+      // Each alert is read once; it is spoken again only when it is news again. Somebody
+      // talking with the app is not looking at it, so they are told as well.
+      if (speakWarnings || talk.isActive()) {
         speakText(
           [
             ...news.map((alert) => spokenAlert(alert, locale)),
             ...gaps.map((code) => safetyLimitation(code, locale)),
           ].join(' '),
           locale,
+          undefined,
+          news.some(({ severity }) => severity === 'extreme' || severity === 'severe')
+            ? SPEECH_PRIORITY.critical
+            : SPEECH_PRIORITY.safety,
         );
       }
     },
-    [locale, speakWarnings],
+    [locale, speakWarnings, talk],
   );
   const chosenZone = rankedPfz.find((zone) => zone.advisory.id === selectedPfzId)?.point ?? null;
   const watch = useSafetyMonitor({
@@ -767,7 +991,7 @@ export default function HomePage() {
   }, [watch.running]);
   const handleSpeakingChange = (on: boolean): void => {
     setSpeakWarnings(on);
-    stopSpeaking();
+    silenceAll();
     // Speaking now, inside the tap, is also what lets the browser speak later.
     if (on && watch.result) {
       const unseen = watch.result.alerts.filter((alert) => alert.acknowledgedAt === null);
@@ -776,6 +1000,8 @@ export default function HomePage() {
           ? unseen.map((alert) => spokenAlert(alert, locale)).join(' ')
           : t('watchActive'),
         locale,
+        undefined,
+        SPEECH_PRIORITY.safety,
       );
     }
   };
@@ -870,18 +1096,116 @@ export default function HomePage() {
     },
     [assessment, clearRoute, lastAnswer, latestMetadata, planner.saved],
   );
-  const handleSend = useCallback(
-    (content: string) => {
-      if (!session) {
-        return;
+  /** Another harbour, by the user's own words: as if it had been picked from the list. */
+  const moveDeparture = useCallback(
+    ({ id, name, point }: DepartureHarbour) => {
+      clearRoute();
+      setSelectedPfzId(null);
+      selectedElsewhere.current = false;
+      // This answer is for the new harbour, so it is not one left behind.
+      tripPlace.current = { point, status: 'manual' };
+      geolocation.setManualPosition(point, name);
+      leaveFrom({ id, name });
+    },
+    [clearRoute, geolocation, leaveFrom],
+  );
+  /** "Is someone in danger right now?" was asked last, and stands open. */
+  const dangerOpen = useRef(false);
+  /** With no connection: from the saved trip, or that it cannot be known. Never queued. */
+  const answerHere = useCallback(
+    async (content: string): Promise<TurnResult> => {
+      const mine = `${OFFLINE_ID}${Date.now()}`;
+      const said = (
+        role: 'user' | 'assistant',
+        text: string,
+        metadata: Partial<AssistantMetadata> = {},
+      ): ChatMessage => ({
+        id: `${mine}-${role}`,
+        sessionId: session?.id ?? OFFLINE_ID,
+        role,
+        content: text,
+        location: null,
+        metadata,
+        createdAt: new Date().toISOString(),
+      });
+      if (!talk.isActive()) setSheetOpen(true);
+      setPanel('ask');
+      setChatError(null);
+      stopSpeaking();
+      setMessages((previous) => [...previous, said('user', content)]);
+      const danger = readDanger(content);
+      const told = dangerOpen.current ? replyToDanger(content) : null;
+      const active = danger === 'active' || told === 'yes';
+      const emergency = active || danger === 'suspected';
+      dangerOpen.current = emergency && !active;
+      let reply: string;
+      let options: string[] = [];
+      if (emergency) setEmergency(true);
+      if (active) {
+        reply = emergencyText(locale, {
+          kind: aboutAnotherVessel(content) ? 'other_vessel' : 'unknown',
+        });
+      } else if (danger === 'suspected') {
+        ({ text: reply, options } = dangerAsked(locale));
+      } else if (told === 'no') {
+        setEmergency(false);
+        reply = dangerOver(locale);
+      } else if (danger === 'hypothetical') {
+        reply = dangerGuide(locale);
+      } else {
+        try {
+          const { answerOffline } = await import('@/lib/offlineChat');
+          reply = answerOffline(content, {
+            link: net.link,
+            lastAt: lastReached() ?? pack?.savedAt ?? null,
+            trip: pack,
+            locale,
+          });
+        } catch {
+          // Its rules had not been fetched yet when the connection went.
+          reply = `${t('offTitle')} ${t('offLive')}`;
+        }
       }
+      setMessages((previous) => [
+        ...previous,
+        said('assistant', reply, {
+          ...(emergency ? { emergency } : {}),
+          ...(options.length > 0
+            ? { clarification: { missing: 'danger', question: reply, options } }
+            : {}),
+        }),
+      ]);
+      return {
+        kind: 'answer',
+        content: reply,
+        locale,
+        place: OFFLINE_ID,
+        emergency,
+        danger: true,
+        whole: true,
+        options,
+      };
+    },
+    [locale, net.link, pack, session, setSheetOpen, t, talk],
+  );
+  /** The newest question, for a voice conversation begun while it is being answered. */
+  const newestTurn = useRef<Promise<TurnResult> | null>(null);
+  /** Asks, and tells what became of it. A spoken question is not handed back as a draft. */
+  const handleSend = useCallback(
+    (content: string, placeId?: string, spoken = false): Promise<TurnResult> => {
+      if (offline) return answerHere(content);
+      if (!session) return Promise.resolve({ kind: 'failed' });
       const mine = startRequest();
       const isNewest = (): boolean => requestRef.current === mine;
-      setSheetOpen(true);
+      // Talking, the map stays in view: the answer is heard, and shown in the voice panel.
+      if (!talk.isActive()) setSheetOpen(true);
       setPanel('ask');
       setChatError(null);
       // Before anything is sent: help must not wait for an answer or a network.
-      if (soundsLikeEmergency(content)) setEmergency(true);
+      const told = dangerOpen.current ? replyToDanger(content) : null;
+      if (soundsLikeEmergency(content) || told === 'yes') setEmergency(true);
+      else if (told === 'no') setEmergency(false);
+      dangerOpen.current = readDanger(content) === 'suspected';
       setIsSending(true);
       setProgress(null);
       setReading(null);
@@ -926,6 +1250,7 @@ export default function HomePage() {
               ...(fix.accuracyMetres !== null ? { accuracyM: fix.accuracyMetres } : {}),
               ...(fix.manualLabel ? { harbourName: fix.manualLabel } : {}),
               ...(ownPlace.current ? { ownPlace: true } : {}),
+              ...(placeId ? { placeId } : {}),
               ...(mode ? { mode } : {}),
               ...(selectedPfzId ? { selectedPfzId } : {}),
               ...(monitorId ? { monitorId } : {}),
@@ -950,7 +1275,9 @@ export default function HomePage() {
             },
           },
           (step) => {
-            if (isNewest()) setProgress(step);
+            if (!isNewest()) return;
+            setProgress(step);
+            talk.progress();
           },
           {
             signal: controller.signal,
@@ -965,7 +1292,7 @@ export default function HomePage() {
           },
         );
       };
-      ask(session.id)
+      const turn = ask(session.id)
         .catch(async (error: unknown) => {
           // This browser no longer owns the chat: it expired, or somebody
           // signed in or out in another tab. The question still deserves an
@@ -978,13 +1305,25 @@ export default function HomePage() {
           setMessages([pending]);
           return ask(fresh.id);
         })
-        .then((result) => {
-          if (!isNewest()) return;
+        .then((result): TurnResult => {
+          if (!isNewest()) return { kind: 'dropped' };
           ownPlace.current = false;
           // With something to show on the map, the two share the screen.
           const drawn = result.assistantMessage.metadata as Partial<AssistantMetadata>;
-          if (!keptOpen.current && drawn.layers?.focus) {
-            setSheet((current) => (current === 'full' ? 'half' : current));
+          // "Leave from Malpe instead." The answer that says so is already for there.
+          if (drawn.departure) moveDeparture(drawn.departure);
+          if (talk.isActive() && drawn.understanding?.primary === 'COMPARE_PFZ') {
+            // What was asked for is the comparison, and that is in the chat.
+            setSheet('full');
+          } else {
+            const share = !keptOpen.current && Boolean(drawn.layers?.focus);
+            setSheet((current) => {
+              // Read out while talking, so there it stays as it is, folded.
+              if (talk.isActive()) return share && current === 'full' ? 'collapsed' : current;
+              // Folded away while it was waited for: an answer is never left unseen.
+              if (current === 'collapsed') return 'half';
+              return share && current === 'full' ? 'half' : current;
+            });
           }
           // Swap the echo for the stored message, which carries the real id.
           setMessages((previous) => [
@@ -992,24 +1331,31 @@ export default function HomePage() {
             result.userMessage,
             result.assistantMessage,
           ]);
+          dangerOpen.current = drawn.clarification?.missing === 'danger';
+          return spokenTurn(content, result.assistantMessage);
         })
-        .catch((error: unknown) => {
-          if (!isNewest()) return;
+        .catch((error: unknown): TurnResult => {
+          if (!isNewest()) return { kind: 'dropped' };
           // The whole turn is one transaction, so a failure stored nothing.
           // Drop the echo and hand the words back rather than leaving a
           // question in the thread that the server never kept.
           setMessages((previous) => previous.filter((message) => message.id !== pendingId));
-          setFailedDraft(content);
+          if (!spoken) setFailedDraft(content);
           setChatError(describeError(error));
+          return { kind: 'failed' };
         })
         .finally(() => {
           if (!isNewest()) return;
           inFlight.current = null;
+          newestTurn.current = null;
           setIsSending(false);
           setTripPending(false);
         });
+      newestTurn.current = turn;
+      return turn;
     },
     [
+      answerHere,
       assessment,
       chosen,
       home,
@@ -1017,6 +1363,7 @@ export default function HomePage() {
       locale,
       mode,
       monitorId,
+      offline,
       position,
       positionForQuestion,
       selectedPfzId,
@@ -1025,10 +1372,54 @@ export default function HomePage() {
       setSheetOpen,
       settleTrip,
       messages,
+      moveDeparture,
       planner.saved,
       startRequest,
+      talk,
     ],
   );
+  /** Typed or tapped. While a conversation is open its answer is read out as well. */
+  const ask = useCallback(
+    (content: string, placeId?: string): void => {
+      const turn = handleSend(content, placeId);
+      if (talk.isActive()) talk.follow(turn);
+    },
+    [handleSend, talk],
+  );
+  talkPorts.current = {
+    // What was said last is what is asked, whatever is still on its way.
+    send: (text) => {
+      dropRequest();
+      return handleSend(text, undefined, true);
+    },
+    cancel: () => void dropRequest(),
+    showEmergency: () => setEmergency(true),
+    // Never where the boat is: whether this phone is on it has not been checked yet.
+    emergencyWords: (language, said) =>
+      readDanger(said) === 'suspected' ? dangerAsked(language).text : emergencySpoken(language),
+    showMap: () => setSheet('collapsed'),
+  };
+  const [focusBox, setFocusBox] = useState(0);
+  const handleTalk = useCallback(() => {
+    keptOpen.current = false;
+    setPanel('ask');
+    setSheet('collapsed');
+    talk.start(newestTurn.current);
+  }, [talk]);
+
+  const handleReturnToShore = useCallback(() => {
+    // A phone that is not known to be at sea has no way back to draw. The answer asks
+    // where the boat is; it never plans a trip out instead.
+    if (mode !== 'sea' || offline) {
+      ask(RETURN_QUERY);
+      return;
+    }
+    setSelectedPfzId(null);
+    showRouteLayer();
+    // On a phone, fold the sheet so the map and the cards are seen.
+    setSheetOpen(false);
+    toShore();
+  }, [ask, mode, offline, showRouteLayer, toShore, setSheetOpen]);
 
   // The language is how things are said, never what is talked about: the chat,
   // the trip, the map and a question on its way all stay. The next question
@@ -1038,6 +1429,11 @@ export default function HomePage() {
       chosenLocale.current = next;
       setLocale(next);
       setLanguageChosen(true);
+      try {
+        window.localStorage.setItem(LOCALE_KEY, next);
+      } catch {
+        // Private mode: it holds for this visit.
+      }
 
       // Signed in: remember the choice for future visits and devices.
       if (user) {
@@ -1049,7 +1445,7 @@ export default function HomePage() {
 
   // What the map could not be drawn with, by name. Not for a layer that is off,
   // and not beside the notice that nothing at all can be reached.
-  const mapError = connection === 'offline' ? null : mapNotice(mapUnread, visibleLayers);
+  const mapError = offline ? null : mapNotice(mapUnread, visibleLayers);
 
   const toggleLayer = useCallback(
     (layer: MapLayerId) => {
@@ -1123,6 +1519,22 @@ export default function HomePage() {
     () => rankPfz(answerPfz ?? [], fieldCentre, features),
     [answerPfz, fieldCentre, features],
   );
+  // The ways checked since this answer, so that comparing the zones can give their hours.
+  const [checkedWays, setCheckedWays] = useState<{ of: string; km: Record<string, number> }>({
+    of: '',
+    km: {},
+  });
+  const waysOf = `${lastAnswer?.id ?? ''}|${originLat}|${originLon}|${time.departAt ?? ''}`;
+  const checkedWay = planner.chosen;
+  useEffect(() => {
+    const { id, type } = checkedWay?.destination ?? {};
+    const km = checkedWay?.plan?.totalDistanceKm;
+    if (planner.loading || planner.saved || type !== 'fishing_zone' || !id || !km) return;
+    setCheckedWays((previous) => ({
+      of: waysOf,
+      km: { ...(previous.of === waysOf ? previous.km : {}), [id]: km },
+    }));
+  }, [checkedWay, planner.loading, planner.saved, waysOf]);
   // Someone told to stay ashore is not shown where to go, unless they asked.
   const staysAshore =
     (latestMetadata?.risk?.level === 'high' || latestMetadata?.risk?.level === 'severe') &&
@@ -1149,6 +1561,7 @@ export default function HomePage() {
                   km: planner.chosen.plan.totalDistanceKm,
                 }
               : null,
+          ways: checkedWays.of === waysOf ? checkedWays.km : {},
           onShowOnMap: (advisoryId, point) => {
             setVisibleLayers((previous) => [
               ...new Set([...previous, 'pfz' as const, 'route' as const]),
@@ -1163,8 +1576,12 @@ export default function HomePage() {
       : null;
 
   // A running watch knows more than the official feed: count what it found.
-  const groupedWarnings = new Set(alerts.map((alert) => alert.headline)).size;
-  const warningCritical = (watchedAlerts ?? alerts).some(
+  // The bell is the user's own place, or the one asked about while none is known. The
+  // all-India list is never counted: "13" beside a bell reads as 13 for this boat.
+  const ownAlerts = position ? alerts : askedPoint ? hereAlerts : NO_ALERTS;
+  const groupedWarnings = new Set(ownAlerts.filter(bearsOnTrip).map((alert) => alert.headline))
+    .size;
+  const warningCritical = (watchedAlerts ?? ownAlerts.filter(decidesTrip)).some(
     (alert) => alert.severity === 'extreme' || alert.severity === 'severe',
   );
 
@@ -1180,7 +1597,34 @@ export default function HomePage() {
       ? measured.point
       : null;
 
-  const isReady = session !== null && connection !== 'offline';
+  // The server knows whether the phone is on land. Until it has said so the banner gives
+  // the numbers alone. With no connection the phone looks at the coast it carries: well
+  // inside the land its reading is left out, and otherwise given with its own warning.
+  const emergencyWords = messages.filter(({ role }) => role === 'user').at(-1)?.content ?? '';
+  const serverSilent = !latestMetadata?.emergencyPlace && (offline || chatError !== null);
+  const fixKey = recentFix && serverSilent ? `${recentFix.latitude},${recentFix.longitude}` : null;
+  useEffect(() => {
+    if (!fixKey) return;
+    let wanted = true;
+    const [latitude, longitude] = fixKey.split(',').map(Number) as [number, number];
+    void phoneIsInland({ latitude, longitude }).then((inland) => {
+      if (wanted) setInlandFix({ key: fixKey, inland });
+    });
+    return () => {
+      wanted = false;
+    };
+  }, [fixKey]);
+  const emergencyKind =
+    latestMetadata?.emergencyPlace ??
+    (fixKey !== null && inlandFix?.key === fixKey && !inlandFix.inland ? 'phone' : 'unknown');
+  const emergencyPlace: EmergencyPlace = aboutAnotherVessel(emergencyWords)
+    ? { kind: 'other_vessel' }
+    : recentFix && emergencyKind === 'phone'
+      ? { kind: 'phone', ...recentFix, accuracyM: geolocation.accuracyMetres }
+      : { kind: 'unknown' };
+
+  // Without a connection the saved trip can still be asked about.
+  const isReady = offline || session !== null;
   const englishOnly = health?.language ? !health.language.enabled : false;
 
   // The sea in a few words, from readings already made by code.
@@ -1188,10 +1632,10 @@ export default function HomePage() {
   // A severe warning where the boat is stays up while another coast is asked about.
   const nearbyAlerts = [
     ...new Map(
-      [...placedAlerts, ...(viewPoint ? hereAlerts : []), ...answerAlerts].map((alert) => [
-        alert.id,
-        alert,
-      ]),
+      // A land warning is listed in Safety; it is no danger at sea.
+      [...placedAlerts, ...(askedPoint ? hereAlerts : []), ...answerAlerts]
+        .filter((alert) => bearsOnTrip(alert) && !warningEnded(alert))
+        .map((alert) => [alert.id, alert]),
     ).values(),
   ];
   const sea = seaState({
@@ -1202,13 +1646,12 @@ export default function HomePage() {
     watchAlerts: watchedAlerts,
     checking: isSending,
   });
-  const severeAlerts = nearbyAlerts.filter(
-    (alert) => alert.severity === 'severe' || alert.severity === 'extreme',
-  );
+  const severeAlerts = nearbyAlerts.filter((alert) => decidesTrip(alert) && isSevereAlert(alert));
   const severeCount = new Set(severeAlerts.map((alert) => alert.headline)).size;
+  const bellStatus = position ? ownStatus : hereStatus;
   const warningCount = watchedAlerts
     ? watchedAlerts.length
-    : alertStatus === 'ok' || (alertStatus !== 'loading' && groupedWarnings > 0)
+    : placeKnown && (bellStatus === 'ok' || (bellStatus !== 'loading' && groupedWarnings > 0))
       ? groupedWarnings
       : null;
   const hasOfficialBoundary = zones.some((zone) => zone.kind === 'international_boundary');
@@ -1221,7 +1664,7 @@ export default function HomePage() {
       : null,
     speaking: speakWarnings,
     onSpeakingChange: handleSpeakingChange,
-    onAskWhy: () => handleSend(WHY_WARNED_QUERY),
+    onAskWhy: () => ask(WHY_WARNED_QUERY),
     onReturnToShore: handleReturnToShore,
   };
 
@@ -1267,6 +1710,67 @@ export default function HomePage() {
     else openPanel(target);
   };
 
+  const handleOpenTrip = useCallback(() => {
+    if (!openTrip()) return;
+    setSelectedPfzId(null);
+    setVisibleLayers((previous) => [
+      ...new Set([...previous, 'pfz' as const, 'route' as const, 'zones' as const]),
+    ]);
+    setSheet('collapsed');
+    setShowPlan((count) => count + 1);
+  }, [openTrip]);
+  const offlineKit: OfflineKit = {
+    offline,
+    pack,
+    open: offlineTrip.isOpen,
+    saving: offlineTrip.saving,
+    trouble: offlineTrip.trouble,
+    onSave: () => void offlineTrip.save(),
+    onOpen: handleOpenTrip,
+    onRemove: offlineTrip.remove,
+  };
+  const netState: NetState = offline
+    ? 'offline'
+    : net.justBack && planner.loading
+      ? 'updating'
+      : net.link === 'weak'
+        ? 'weak'
+        : 'online';
+  // Nothing read since the page opened: the warnings kept with the trip are the last known.
+  const fromPack = offline && alertsReadAt === null && pack !== null && pack.warnings.checkedAt;
+  const savedWarning = useMemo(() => {
+    if (!offline) return null;
+    const known = fromPack ? pack.warnings.list : placeKnown ? hereAlerts : NO_ALERTS;
+    const worst = known
+      .filter((alert) => bearsOnTrip(alert) && !warningEnded(alert))
+      .sort((a, b) => Number(isSevereAlert(b)) - Number(isSevereAlert(a)))[0];
+    return worst
+      ? { alert: worst, readAt: fromPack ? pack.warnings.checkedAt : alertsCheckedAt }
+      : null;
+  }, [alertsCheckedAt, fromPack, hereAlerts, offline, pack, placeKnown]);
+  const gpsNote = ((): GpsNote => {
+    const { live, locatedAt, accuracyMetres, status, manualLabel, problem } = geolocation;
+    const at = live?.at ?? locatedAt;
+    if (status === 'manual' && manualLabel && !live) return { kind: 'harbour', name: manualLabel };
+    if (!at || (!live && status !== 'granted')) {
+      return { kind: 'none', problem: problem ? LOCATION_PROBLEM_TEXT[problem] : null };
+    }
+    const accuracyM = Math.ceil(live?.accuracyM ?? accuracyMetres ?? 0);
+    const old = Date.now() - Date.parse(at) > SAFETY_RULES.positionMaxAgeMs;
+    return {
+      kind: old ? 'old' : accuracyM > LOW_ACCURACY_METRES ? 'poor' : 'fix',
+      at,
+      accuracyM,
+    };
+  })();
+  // What the map is drawn with when the lists themselves could not be read.
+  const mapFeatures = useMemo(
+    () =>
+      features.length > 0 || !offlineTrip.isOpen || !pack?.harbour ? features : [pack.harbour],
+    [features, offlineTrip.isOpen, pack],
+  );
+  const mapZones = zones.length > 0 || !offlineTrip.isOpen || !pack ? zones : pack.boundaries;
+
   const nearestHarbour = useCallback(
     (at: GeoPoint) =>
       features
@@ -1294,6 +1798,14 @@ export default function HomePage() {
     placeAsked?.source === 'named' && (viewPoint !== null || position === null)
       ? (latestMetadata?.assumedLocation ?? placeAsked.label)?.split(',')[0]
       : null;
+  // Whose warnings the Safety tab shows, so that they are never taken for another place's.
+  const warningsAbout: WarningsAbout = fromPack
+    ? { name: pack.harbour?.properties.name ?? null }
+    : askedPoint
+      ? { name: viewing ?? latestMetadata?.assumedLocation?.split(',')[0] ?? null }
+      : position
+        ? { name: isManual ? geolocation.manualLabel : null }
+        : 'india';
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-page">
@@ -1308,6 +1820,7 @@ export default function HomePage() {
         warningCount={warningCount}
         warningCritical={warningCritical}
         onOpenWarnings={() => openPanel('safety')}
+        net={netState}
       />
       {locationOpen ? (
         <LocationDialog
@@ -1321,30 +1834,46 @@ export default function HomePage() {
           mode={tripMode.mode}
           onModeChange={tripMode.setMode}
           onUseGps={geolocation.requestPosition}
+          position={position}
           onChoose={handleChooseHarbour}
+          onAsk={({ id, name, district, state }) =>
+            ask(`Can I go fishing near ${[name, district, state].filter(Boolean).join(', ')}?`, id)
+          }
           onClear={geolocation.clearPosition}
           onClose={closeLocation}
         />
       ) : null}
 
       {emergency ? (
-        <EmergencyBanner position={recentFix} locale={locale} onClose={() => setEmergency(false)} />
+        <EmergencyBanner
+          place={emergencyPlace}
+          locale={locale}
+          onClose={() => setEmergency(false)}
+        />
       ) : null}
 
-      {connection === 'offline' ? (
-        <div
-          role="alert"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-3 bg-danger-soft px-4 py-2 text-sm font-medium text-danger-ink"
-        >
-          <span>{t('offlineNotice')}</span>
-          <button
-            type="button"
-            onClick={() => setBootAttempt((attempt) => attempt + 1)}
-            className="min-h-11 rounded-full border border-danger-ink/50 px-4 text-sm font-semibold hover:bg-white"
-          >
-            {t('tryAgain')}
-          </button>
-        </div>
+      {offline ? (
+        <OfflineStrip
+          link={net.link}
+          lastAt={lastReached() ?? pack?.savedAt ?? null}
+          warning={savedWarning}
+          gps={gpsNote}
+          hasTrip={pack !== null}
+          tripOpen={offlineTrip.isOpen}
+          onEmergency={() => setEmergency(true)}
+          onOpenTrip={handleOpenTrip}
+          onRetry={() => (session ? net.tryNow() : setBootAttempt((attempt) => attempt + 1))}
+          locale={locale}
+        />
+      ) : net.justBack ? (
+        <NetNote text={t(planner.loading && planner.saved ? 'netUpdating' : 'offBack')} />
+      ) : net.link === 'weak' ? (
+        <NetNote text={t('offWeak')} />
+      ) : newVersion ? (
+        <NetNote
+          text={t('offNewVersion')}
+          action={{ label: t('offReload'), onClick: () => window.location.reload() }}
+        />
       ) : null}
 
       {severeAlerts[0] ? (
@@ -1363,6 +1892,7 @@ export default function HomePage() {
       */}
       <main className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(380px,40fr)_minmax(0,60fr)]">
         <aside
+          ref={sheetBox}
           className={`relative z-[1500] order-2 flex min-h-0 flex-col rounded-t-3xl bg-page shadow-[0_-10px_30px_rgb(18_62_80/0.16)] max-lg:-mt-5 lg:order-1 lg:rounded-none lg:border-r lg:border-line lg:shadow-none ${SHEET_HEIGHT[sheet]}`}
         >
           <SheetHandle locale={locale} sheet={sheet} onChange={handleSheet} />
@@ -1382,7 +1912,7 @@ export default function HomePage() {
               watch={watch.state}
               onOpenSafety={() => openPanel('safety')}
             />
-            {viewing ? (
+            {viewing && !emergency ? (
               <PlaceStrip
                 viewing={viewing}
                 leaving={position ? place.long : null}
@@ -1393,7 +1923,8 @@ export default function HomePage() {
                 locale={locale}
               />
             ) : null}
-            {inland && messages.length === 0 && panel === 'ask' ? (
+            {/* While talking the map needs the room, and an answer asks when it has to. */}
+            {inland && messages.length === 0 && panel === 'ask' && !talking ? (
               <HarbourInvite
                 nearest={inland}
                 onChoose={handleChooseHarbour}
@@ -1421,13 +1952,15 @@ export default function HomePage() {
               error={
                 chatError === NO_CONNECTION
                   ? // The banner above already says it.
-                    connection === 'offline'
+                    offline
                     ? null
                     : t('offlineNotice')
                   : chatError && t(chatError as 'sendFailed' | 'sendBusy')
               }
-              onSend={handleSend}
+              onSend={ask}
               onReturnToShore={handleReturnToShore}
+              onRequestLocation={geolocation.requestPosition}
+              onChoosePlace={() => setLocationOpen(true)}
               location={position}
               mode={tripMode.mode}
               latestTrip={latestTrip}
@@ -1435,9 +1968,22 @@ export default function HomePage() {
               locale={locale}
               restoreDraft={failedDraft}
               onDraftRestored={() => setFailedDraft(null)}
+              offline={offline ? { hasTrip: pack !== null, onOpenTrip: handleOpenTrip } : null}
               onComposerFocus={() => {
+                talk.pause();
                 if (window.matchMedia('(max-width: 1023px)').matches) setSheet('full');
               }}
+              onTyping={talk.pause}
+              talkButton={
+                <TalkButton
+                  conversation={talk}
+                  locale={locale}
+                  ready={isReady}
+                  onStart={handleTalk}
+                />
+              }
+              talking={talking}
+              focusBox={focusBox}
             />
           </div>
           {/* Mounted while hidden, so what they read is ready when opened. */}
@@ -1469,15 +2015,24 @@ export default function HomePage() {
           >
             <SafetyPanel
               locale={locale}
-              alerts={mapAlerts}
+              alerts={fromPack ? pack.warnings.list : mapAlerts}
               // Warnings from an answer say nothing about what the feed left out.
               status={
-                answerAlerts.length > 0 &&
-                (hereStatus === 'loading' || hereStatus === 'unavailable')
-                  ? 'ok'
-                  : hereStatus
+                fromPack
+                  ? pack.warnings.list.length > 0
+                    ? 'stale'
+                    : 'unavailable'
+                  : answerAlerts.length > 0 &&
+                      (hereStatus === 'loading' || hereStatus === 'unavailable')
+                    ? offline
+                      ? 'stale'
+                      : 'ok'
+                    : hereStatus
               }
-              checkedAt={there ? there.checkedAt : alertsCheckedAt}
+              checkedAt={fromPack || (there ? there.checkedAt : alertsCheckedAt)}
+              about={warningsAbout}
+              onChoosePlace={() => setLocationOpen(true)}
+              onUseGps={handleLocateFromMap}
               watchOpen={alertsOpen}
               onWatchOpenChange={setAlertsOpen}
               onRetry={() => setAlertAttempt((attempt) => attempt + 1)}
@@ -1487,21 +2042,46 @@ export default function HomePage() {
               onEmergency={() => setEmergency(true)}
             />
           </div>
+          {/* Under every panel: whoever is listened to can always see it and end it. */}
+          {talking ? (
+            <div className="shrink-0 px-3 pt-1 pb-2">
+              <VoicePanel
+                conversation={talk}
+                onEmergency={() => setEmergency(true)}
+                locale={locale}
+                progress={progress}
+                hasTrip={pack !== null}
+                onAsk={ask}
+                onReadSaved={() => ask(READ_SAVED_QUERY)}
+                onLocaleChange={handleLocaleChange}
+                onType={() => {
+                  talk.end();
+                  setFocusBox((count) => count + 1);
+                }}
+              />
+              {/* Beside the message box on a wider screen, and that is away here. */}
+              <p className="mt-1.5 px-2 text-xs leading-snug text-muted lg:hidden">
+                ⚠ {t('safetyDisclaimer')}
+              </p>
+            </div>
+          ) : null}
         </aside>
 
         <div className="order-1 min-h-0 flex-1 lg:order-2">
           <MapPanel
-            features={features}
+            features={mapFeatures}
             userLocation={geolocation.live?.point ?? effectiveOrigin}
             accuracyM={geolocation.live?.accuracyM ?? geolocation.accuracyMetres}
             safetyAlerts={watchedAlerts ?? NO_SAFETY_ALERTS}
             safetyFeatures={(watch.running && watch.result?.mapFeatures) || NO_SAFETY_FEATURES}
             viewPoint={viewPoint}
+            viewedName={viewing ?? null}
             locationIsAssumed={locationIsAssumed}
             assumedLocationLabel={assumedLocationLabel}
             locale={locale}
             covered={sheet !== 'collapsed'}
             hidden={sheet === 'full'}
+            emergency={emergency}
             rankedPfz={rankedPfz}
             pfzUnread={pfzUnread}
             selectedPfzId={context.zoneId}
@@ -1513,7 +2093,7 @@ export default function HomePage() {
             onClearSelection={handleClearSelection}
             alerts={mapAlerts}
             alertStatus={hereStatus}
-            zones={zones}
+            zones={mapZones}
             askedBoundary={latestMetadata?.map?.boundary ?? null}
             cyclones={cyclones}
             region={region}
@@ -1538,6 +2118,9 @@ export default function HomePage() {
             community={community}
             communityFailed={communityFailed}
             onWithdrawReport={handleWithdrawReport}
+            offline={offlineKit}
+            attempt={refreshed}
+            showPlan={showPlan}
           />
         </div>
       </main>

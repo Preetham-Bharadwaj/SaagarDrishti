@@ -98,6 +98,50 @@ describe.skipIf(!usable)('official warnings on PostGIS', () => {
     expect((await alertFeedStatus()).status).toBe('unavailable');
   });
 
+  it('lists all of India with what reaches the coast first, and says which does not', async () => {
+    const ladakh = ['33.5,76.5 35.0,76.5 35.0,78.5 33.5,78.5 33.5,76.5'];
+    serveFeed([
+      severe('snow', { severity: 'Extreme', area: 'Leh, Ladakh', polygons: ladakh }),
+      severe('unplaced', { severity: 'Extreme', area: 'Doda, Jammu & Kashmir', polygons: [] }),
+      severe('coast', { severity: 'Moderate' }),
+      severe('nowhere', { severity: 'Moderate', area: '', polygons: [] }),
+      severe('order', {
+        area: 'Leh, Ladakh',
+        polygons: ladakh,
+        headline: 'Fishermen are advised not to venture into the sea',
+      }),
+    ]);
+    await refreshAlerts();
+    const all = await listActiveAlerts();
+    const reaches = new Map(
+      all.map(({ headline, reading }) => [headline, reading?.relevance !== 'outside_area']),
+    );
+    expect(Object.fromEntries(reaches)).toEqual({
+      'High waves snow': false,
+      'High waves unplaced': false,
+      'High waves coast': true,
+      // Nobody said where: never taken to be somewhere else.
+      'High waves nowhere': true,
+      'Fishermen are advised not to venture into the sea': true,
+    });
+    // The far ones are last however severe, and the limit takes them first.
+    expect(all.slice(-2).every(({ reading }) => reading?.relevance === 'outside_area')).toBe(true);
+    expect((await listActiveAlerts(3)).every((a) => reaches.get(a.headline))).toBe(true);
+  });
+
+  it('keeps a warning for several states at each of their coasts, and nowhere else', async () => {
+    serveFeed([
+      severe('states', { area: 'Gujarat, Maharashtra, Goa', polygons: [] }),
+      severe('inland', { area: 'Bihar, Jharkhand', polygons: [] }),
+    ]);
+    await refreshAlerts();
+    const at = async (latitude: number, longitude: number) =>
+      (await findAlertsNear({ latitude, longitude })).map(({ headline }) => headline);
+    expect(await at(23.22, 68.6)).toEqual(['High waves states']); // Jakhau
+    expect(await at(15.4, 73.8)).toEqual(['High waves states']); // Goa
+    expect(await at(13.12, 80.3)).toEqual([]); // Chennai
+  });
+
   it('drops expired and withdrawn warnings', async () => {
     serveFeed([severe('old', { expires: -1 }), severe('open', { expires: null }), severe('w1')]);
     await refreshAlerts();

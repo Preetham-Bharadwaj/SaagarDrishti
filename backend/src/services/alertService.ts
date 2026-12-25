@@ -1,10 +1,14 @@
-import type {
-  AlertFeedReport,
-  AlertKind,
-  AlertSeverity,
-  GeoPoint,
-  MarineAlert,
-  Position,
+import {
+  byRelevance,
+  readWarning,
+  type AlertFeedReport,
+  type AlertKind,
+  type AlertSeverity,
+  type GeoPoint,
+  type MarineAlert,
+  type Position,
+  type WarningMention,
+  type WarningTrip,
 } from '@saagardrishti/shared';
 
 import { env } from '../config/env';
@@ -12,11 +16,20 @@ import { fetchSachetAlerts, type FeedProblem, type SachetEntry } from '../dataso
 import type { PoolClient } from 'pg';
 
 import { query, withTransaction } from '../db/pool';
+import { referenceQuery } from '../db/referenceQuery';
 import { findNearestFeature } from './geoService';
 import { roundTo } from '../utils/geo';
 import { logger } from '../utils/logger';
 
 const FEED_ID = 'ndma-sachet';
+
+/** What the issuer said beyond the columns, kept in `raw`. */
+interface IssuerFields {
+  event: string | null;
+  instruction: string | null;
+  certainty: string | null;
+  mentions: WarningMention[];
+}
 
 interface AlertRow {
   id: string;
@@ -32,6 +45,7 @@ interface AlertRow {
   effective_from: Date | null;
   expires_at: Date | null;
   source_url: string | null;
+  raw: Partial<IssuerFields> | null;
   area_json: string | null;
   centroid_lon: number | null;
   centroid_lat: number | null;
@@ -52,6 +66,7 @@ const ALERT_COLUMNS = `
   a.effective_from,
   a.expires_at,
   a.source_url,
+  a.raw,
   ST_AsGeoJSON(a.area::geometry) AS area_json,
   ST_X(a.centroid::geometry) AS centroid_lon,
   ST_Y(a.centroid::geometry) AS centroid_lat
@@ -93,6 +108,10 @@ function toAlert(row: AlertRow): MarineAlert {
         : { longitude: row.centroid_lon, latitude: row.centroid_lat },
     sourceId: row.source_id,
     sourceUrl: row.source_url,
+    event: row.raw?.event ?? null,
+    instruction: row.raw?.instruction ?? null,
+    certainty: row.raw?.certainty ?? null,
+    mentions: row.raw?.mentions ?? [],
     ...(row.distance_km === null ? {} : { distanceKm: roundTo(row.distance_km, 1) }),
   };
 }
@@ -156,6 +175,7 @@ const UPSERT_ALERT = `
         area = EXCLUDED.area,
         polygon = EXCLUDED.polygon,
         centroid = EXCLUDED.centroid,
+        raw = EXCLUDED.raw,
         last_seen_at = now()
   RETURNING area IS NOT NULL AS placed`;
 
@@ -188,7 +208,14 @@ async function storeAlert(client: PoolClient, entry: SachetEntry): Promise<Store
         alert.expiresAt,
         alert.sourceUrl,
         polygons.map(polygonWkt),
-        JSON.stringify({ kind: alert.kind, resolved: entry.resolved }),
+        JSON.stringify({
+          kind: alert.kind,
+          resolved: entry.resolved,
+          event: alert.event ?? null,
+          instruction: alert.instruction?.slice(0, 1000) ?? null,
+          certainty: alert.certainty ?? null,
+          mentions: alert.mentions ?? [],
+        }),
       ]);
       await client.query('RELEASE SAVEPOINT one_alert');
       return polygons.length === 0 || rows[0]?.placed === true;
@@ -331,9 +358,29 @@ const SEVERITY_ORDER = `CASE near.severity
           WHEN 'extreme' THEN 0 WHEN 'severe' THEN 1 WHEN 'moderate' THEN 2
           WHEN 'minor' THEN 3 ELSE 4 END`;
 
+/**
+ * Warnings drawn nowhere near the coast. India's own waters begin at the shore,
+ * islands included, so they stand for it: our few harbours leave gaps wider than a
+ * district. Half a degree is about 50 km, and the outlines are thinned first: exact
+ * ones took over a minute for a day's warnings, and this only sorts a list.
+ *
+ * With no waters loaded nothing is known, and nothing is said to be inland.
+ */
+const DRAWN_INLAND = `
+  WITH sea AS MATERIALIZED (
+    SELECT ST_Simplify(geom::geometry, 0.05) AS g FROM maritime_zones WHERE kind = 'eez'
+  )
+  SELECT a.id FROM alerts a
+   WHERE ${ACTIVE_PREDICATE}
+     AND COALESCE(a.area, a.centroid) IS NOT NULL
+     AND EXISTS (SELECT 1 FROM sea)
+     AND NOT EXISTS (
+       SELECT 1 FROM sea
+        WHERE ST_DWithin(sea.g, ST_Simplify(COALESCE(a.area, a.centroid)::geometry, 0.02, true), 0.5))`;
+
 /** What an alert says and covers. Any change of it makes another version. */
 const VERSION = `md5(concat_ws('|', a.id, a.kind, a.severity, a.headline, a.description,
-  a.areas::text, a.issued_by, a.issued_at, a.effective_from, a.expires_at, a.source_url,
+  a.areas::text, a.issued_by, a.issued_at, a.effective_from, a.expires_at, a.source_url, a.raw::text,
   md5(ST_AsBinary(a.area)), md5(ST_AsBinary(a.centroid))))`;
 
 /**
@@ -380,15 +427,44 @@ async function readAlerts(
   });
 }
 
+/**
+ * Every warning in force in India, for somebody whose place is not known. It is
+ * an overview and never "the warnings here", so each one says whether it reaches
+ * the coast at all: snow in Ladakh was once listed beside a gale, as if both
+ * concerned a boat. One that does not is marked `outside_area`, never left out,
+ * and comes last, so that the limit cannot cut a sea warning to keep it.
+ */
 export async function listActiveAlerts(limit = 50): Promise<MarineAlert[]> {
-  return readAlerts(
+  const wanted = Math.trunc(limit);
+  const [coast, inland] = await Promise.all([
+    referenceQuery<{ state: string }>('SELECT DISTINCT state FROM coastal_features'),
+    query<{ id: string }>(DRAWN_INLAND),
+  ]);
+  const drawnInland = new Set(inland.rows.map(({ id }) => id));
+  const alerts = await readAlerts(
     `SELECT a.id, a.severity, a.issued_at, ${VERSION} AS version, NULL::double precision AS distance_km
        FROM alerts a
       WHERE ${ACTIVE_PREDICATE}`,
-    `${SEVERITY_ORDER}, near.issued_at DESC NULLS LAST`,
-    Math.trunc(limit),
-    [],
+    `near.id = ANY($2::uuid[]), ${SEVERITY_ORDER}, near.issued_at DESC NULLS LAST`,
+    Math.max(wanted, 100),
+    [[...drawnInland]],
   );
+  const states = coast.rows.map(({ state }) => state);
+  const awayFromCoast = (alert: MarineAlert): boolean =>
+    alert.polygon || alert.centroid
+      ? drawnInland.has(alert.id)
+      : states.length > 0 && !states.some((state) => alertConcernsState(alert, state));
+  return byRelevance(
+    alerts.map((alert) => {
+      const reading = readWarning(alert);
+      // An order to fishermen is kept as one, wherever its area was drawn.
+      if (reading.basis.includes('fishermen_told') || !awayFromCoast(alert)) {
+        return { ...alert, reading };
+      }
+      const basis = [...new Set(['drawn_elsewhere' as const, ...reading.basis])];
+      return { ...alert, reading: { ...reading, relevance: 'outside_area' as const, basis } };
+    }),
+  ).slice(0, wanted);
 }
 
 /** Every state and territory, so "somewhere else" can be told from "unknown". */
@@ -490,15 +566,22 @@ export function alertConcernsState(
  * still matters even though it cannot be placed on the map; of those, the ones
  * about another state are left out.
  *
+ * Each comes back with what it has to do with the trip (`readWarning`).
+ *
  * `limit` is applied last. Applied in the query, ten severe alerts for Uttar
  * Pradesh would crowd out the one for the coast the boat is on.
  */
 export async function findAlertsNear(
   location: GeoPoint,
   radiusKm = 200,
-  options: { limit?: number; includeUnlocated?: boolean } = {},
+  options: {
+    limit?: number;
+    includeUnlocated?: boolean;
+    /** When, and the other places of the trip. The position itself is always one of them. */
+    trip?: WarningTrip;
+  } = {},
 ): Promise<MarineAlert[]> {
-  const { limit = 20, includeUnlocated = true } = options;
+  const { limit = 20, includeUnlocated = true, trip = {} } = options;
 
   const alerts = await readAlerts(
     `SELECT a.id, a.severity, a.issued_at, ${VERSION} AS version,
@@ -523,9 +606,14 @@ export async function findAlertsNear(
   const coast = alerts.some(unplaced)
     ? (await findNearestFeature(location).catch(() => null))?.properties.state
     : undefined;
-  return alerts
-    .filter((alert) => !coast || !unplaced(alert) || alertConcernsState(alert, coast))
-    .slice(0, limit);
+  const places = [location, ...(trip.places ?? [])];
+  // Those that bear on the trip come first, so the limit never cuts one of them
+  // to make room for a land warning.
+  return byRelevance(
+    alerts
+      .filter((alert) => !coast || !unplaced(alert) || alertConcernsState(alert, coast))
+      .map((alert) => ({ ...alert, reading: readWarning(alert, { ...trip, places }) })),
+  ).slice(0, limit);
 }
 
 export async function countAlertsBySeverity(): Promise<Record<AlertSeverity, number>> {
