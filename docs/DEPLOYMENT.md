@@ -64,7 +64,8 @@ Read on 25 December 2026; check again before relying on it.
 - **It sleeps after 15 minutes without a visitor** and takes about a minute to
   wake. Open the site a few minutes before showing it.
 - **It cannot send email through Gmail.** Ports 25, 465 and 587 are blocked, so
-  sign-up by password and password reset need a mail service that listens on 2525.
+  sign-up by password and password reset need a mail service that listens on 2525,
+  such as Brevo (SETUP.md, 3a).
   Google sign-in and signed-out use work without any.
 - **The region is chosen once.** `render.yaml` names Frankfurt because the database
   is in eu-central-1. For a database elsewhere, change it before the first deploy.

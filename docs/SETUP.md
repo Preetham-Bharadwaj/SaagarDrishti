@@ -98,12 +98,12 @@ under **Authorised JavaScript origins** add `http://localhost:3000` (and the
 real web address later). Copy the **Client ID** into `GOOGLE_CLIENT_ID`. The
 client secret is not used; keep it out of the project.
 
-**Email** — for the confirmation and reset links. With Gmail: turn on 2-Step
-Verification, create an App Password at
-<https://myaccount.google.com/apppasswords>, then set `SMTP_HOST=smtp.gmail.com`,
-`SMTP_PORT=587`, `SMTP_USER` (the Gmail address), `SMTP_PASS` (the 16-letter
-App Password, not the Gmail password) and `MAIL_FROM`. Set `APP_URL` to the
-web app's address so links open it.
+**Email** — for the confirmation and reset links. With Brevo's
+free plan: confirm an address under "Senders", create an SMTP key under "SMTP &
+API", then set `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=2525`, `SMTP_USER`
+(the login shown there), `SMTP_PASS` (the SMTP key, not an API key) and
+`MAIL_FROM` (the confirmed address). Set `APP_URL` to the web app's address so
+links open it. Any other mail service that speaks SMTP works the same way.
 
 ## 4. AI models (optional)
 
