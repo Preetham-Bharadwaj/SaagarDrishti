@@ -27,13 +27,15 @@ export function PlaceStrip({
     <div
       role="status"
       data-viewing
-      className="flex items-center gap-x-3 rounded-2xl border border-ocean/30 bg-ocean-soft px-3 py-1"
+      // Long words take a line of their own and the buttons the next one: squeezed in
+      // beside the buttons, the Tamil ones stood five lines high.
+      className="flex flex-wrap items-center gap-x-3 rounded-2xl border border-ocean/30 bg-ocean-soft px-3 py-1"
     >
-      <p className="min-w-0 flex-1 text-sm leading-tight text-ink max-lg:text-[13px]">
+      <p className="min-w-[48%] flex-1 text-sm leading-tight text-ink max-lg:text-[13px]">
         <span className="block font-semibold">{t('viewing', { name: viewing })}</span>
         {leaving ? <span className="block text-muted">{leaving}</span> : null}
       </p>
-      <span className="flex shrink-0 items-center gap-3">
+      <span className="ml-auto flex shrink-0 items-center gap-3">
         <button type="button" onClick={onLeaveHere} className={button}>
           {t('viewLeaveHere')}
         </button>

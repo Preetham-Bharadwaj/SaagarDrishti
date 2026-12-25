@@ -108,10 +108,11 @@ export function BottomNav({
  * The phone's three snaps, as the share of the screen the sheet takes: folded
  * (about a quarter: the quick actions and the box to ask in), a short answer
  * with the map still in view, and reading or typing. `dvh` follows the keyboard.
+ * Half is measured for each answer (`useSheetFit`), so that the answer is in it.
  */
 export const SHEET_HEIGHT: Record<SheetState, string> = {
   collapsed: 'max-lg:shrink-0',
-  half: 'max-lg:h-[50dvh] max-lg:shrink-0',
+  half: 'max-lg:h-(--sheet-half,50dvh) max-lg:shrink-0',
   full: 'max-lg:h-[calc(100%-0.75rem)]',
 };
 

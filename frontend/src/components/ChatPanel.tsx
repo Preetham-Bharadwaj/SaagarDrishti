@@ -2,7 +2,6 @@
 
 import {
   MAX_MESSAGE_LENGTH,
-  SUPPORTED_LOCALES,
   type AssistantMetadata,
   type Capability,
   type ChatMessage,
@@ -30,9 +29,9 @@ import { TripCards } from './TripCards';
 import type { GeolocationStatus, LocationProblem } from '@/hooks/useGeolocation';
 import type { TripMode } from '@/hooks/useTripMode';
 import { uiText, type Translate, type UiKey } from '@/lib/i18n';
+import { nextActions, type ActionId } from '@/lib/followUps';
 import { PROGRESS_TEXT } from '@/lib/i18nAssistant';
 import type { RankedPfz } from '@/lib/pfzRanking';
-import { isVoiceInputSupported, useVoiceInput } from '@/hooks/useVoiceInput';
 
 /** Places the assistant offered when it had to ask which one was meant. */
 function placeOptions(message: ChatMessage): string[] {
@@ -40,8 +39,10 @@ function placeOptions(message: ChatMessage): string[] {
   return clarification?.options ?? [];
 }
 
-type QuickActionId =
-  'findZones' | 'goToday' | 'returnShore' | 'nearbyFishers' | 'warnings' | 'restricted';
+const isEmergency = ({ metadata }: ChatMessage): boolean =>
+  (metadata as Partial<AssistantMetadata>).emergency === true;
+
+type QuickActionId = ActionId;
 
 /**
  * What each quick action asks. Sent in English on purpose: the rule-based
@@ -70,12 +71,24 @@ const QUICK_ACTIONS: Record<QuickActionId, { label: UiKey; query: string }> = {
     label: 'qaRestricted',
     query: 'Am I near any restricted waters or maritime boundary?',
   },
+  tomorrow: { label: 'nxTomorrow', query: 'What about tomorrow?' },
+  bestTime: { label: 'nxBestTime', query: 'What is the best time to go fishing?' },
+  why: { label: 'nxWhy', query: 'Why?' },
+  waves: { label: 'nxWaves', query: 'How are the waves?' },
+  wind: { label: 'nxWind', query: 'How is the wind?' },
+  howLong: { label: 'nxHowLong', query: 'How long will it take to get there?' },
+  whenBack: { label: 'nxReturn', query: 'When should I be back?' },
+  compare: { label: 'nxCompare', query: 'Compare the fishing zones.' },
 };
+
+/** Answered on the phone, from what was saved (`offlineChat.ts`). */
+export const READ_SAVED_QUERY = 'Show my saved trip.';
 
 /** A tapped button is shown as it was labelled, not as the English it sends. */
 const LABEL_OF = new Map<string, UiKey>([
   ...Object.values(QUICK_ACTIONS).map(({ label, query }) => [query, label] as const),
   ['Why did I receive this warning?', 'watchWhy'],
+  [READ_SAVED_QUERY, 'voiceReadSaved'],
 ]);
 function asAsked(message: ChatMessage, t: Translate): ChatMessage {
   const label = message.role === 'user' ? LABEL_OF.get(message.content) : undefined;
@@ -83,7 +96,7 @@ function asAsked(message: ChatMessage, t: Translate): ChatMessage {
 }
 
 /** What each button asks for, so that "Ask next" never offers what was just answered. */
-const ACTION_CAPABILITY: Record<QuickActionId, Capability> = {
+const ACTION_CAPABILITY: Partial<Record<QuickActionId, Capability>> = {
   findZones: 'FIND_PFZ',
   goToday: 'CHECK_FISHING_CONDITIONS',
   returnShore: 'RETURN_TO_SHORE',
@@ -106,6 +119,14 @@ const ACTION_ICON: Record<QuickActionId, string> = {
   nearbyFishers: '👥',
   warnings: '⚠️',
   restricted: '🚧',
+  tomorrow: '📅',
+  bestTime: '🕒',
+  why: '❓',
+  waves: '🌊',
+  wind: '💨',
+  howLong: '⏱️',
+  whenBack: '⚓',
+  compare: '⚖️',
 };
 
 export interface LatestTrip {
@@ -124,6 +145,8 @@ export interface LatestTrip {
   speedKmh?: number | null;
   /** The checked way by sea that is drawn, and the zone it goes to. */
   way?: { zoneId: string; km: number } | null;
+  /** Km by sea of every zone whose way was checked for this answer. */
+  ways?: Readonly<Record<string, number>>;
 }
 
 /** The four welcome cards: what most fishermen come to ask. */
@@ -138,10 +161,15 @@ const WELCOME_SHORE = ['findZones', 'goToday', 'nearbyFishers', 'returnShore'] a
 /** At sea the way home comes first, full width. */
 const WELCOME_SEA = ['returnShore', 'goToday', 'findZones', 'nearbyFishers'] as const;
 
-function understoodAs(messages: ChatMessage[]): Capability | null {
+function lastAnswer(messages: ChatMessage[]): Partial<AssistantMetadata> | undefined {
   const answer = [...messages].reverse().find((message) => message.role === 'assistant');
-  const metadata = answer?.metadata as Partial<AssistantMetadata> | undefined;
-  return metadata?.understanding?.primary ?? null;
+  return answer?.metadata as Partial<AssistantMetadata> | undefined;
+}
+
+/** What the phone can offer when the answer needs to know where the boat is. */
+function positionActions(message: ChatMessage): NonNullable<Clarification['actions']> {
+  const { clarification } = message.metadata as { clarification?: Clarification | null };
+  return clarification?.actions ?? [];
 }
 
 const NO_CHANGES: HarbourChange[] = [];
@@ -180,8 +208,8 @@ interface ChatPanelProps {
   location: GeoPoint | null;
   mode: TripMode | null;
   /*
-   * Location is now chosen from the header (LocationDialog). These are
-   * accepted, unused, so older callers keep compiling.
+   * Location is chosen from the header (LocationDialog), and offered here only when
+   * an answer needs it. The others are accepted, unused, so older callers compile.
    */
   locationStatus?: GeolocationStatus;
   locationProblem?: LocationProblem | null;
@@ -189,6 +217,8 @@ interface ChatPanelProps {
   accuracyMetres?: number | null;
   manualLabel?: string | null;
   onRequestLocation?: () => void;
+  /** Opens the dialog where a harbour or a place can be picked instead. */
+  onChoosePlace?: () => void;
   onClearLocation?: () => void;
   harbours?: CoastalFeature[];
   onChooseHarbour?: (feature: CoastalFeature) => void;
@@ -207,6 +237,16 @@ interface ChatPanelProps {
   communitySlot?: ReactNode;
   /** On a phone, typing opens the sheet fully so the keyboard cannot cover the thread. */
   onComposerFocus?: () => void;
+  /** Something is being typed. */
+  onTyping?: () => void;
+  /** "Talk to SaagarDrishti", above the message box: the one microphone on this screen. */
+  talkButton?: ReactNode;
+  /** A voice conversation is open: it has the microphone, and on a phone the box's place. */
+  talking?: boolean;
+  /** Raised to put the cursor in the message box. */
+  focusBox?: number;
+  /** No connection: only the saved trip can be asked about, and only that is offered. */
+  offline?: { hasTrip: boolean; onOpenTrip: () => void } | null;
 }
 
 export function ChatPanel({
@@ -221,6 +261,8 @@ export function ChatPanel({
   error,
   onSend,
   onReturnToShore,
+  onRequestLocation,
+  onChoosePlace,
   location,
   mode,
   latestTrip,
@@ -229,29 +271,18 @@ export function ChatPanel({
   restoreDraft = null,
   onDraftRestored,
   onComposerFocus,
+  onTyping,
+  talkButton = null,
+  talking = false,
+  focusBox = 0,
+  offline = null,
 }: ChatPanelProps) {
   const t = uiText(locale);
   const [draft, setDraft] = useState('');
-  // The hook hands back the whole line it has built (what was already typed
-  // plus what has been heard so far), so dictation adds to a draft.
-  const voiceCancelled = useRef(false);
-  const draftBeforeVoice = useRef('');
-  const voice = useVoiceInput(locale, (text) => {
-    // A late result after Cancel must not put the words back.
-    if (!voiceCancelled.current) setDraft(text.slice(0, MAX_MESSAGE_LENGTH));
-  });
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  // Started only by a tap on the mic, never on load.
-  const startVoice = (): void => {
-    voiceCancelled.current = false;
-    draftBeforeVoice.current = draft;
-    voice.start(draft);
-  };
-  const cancelVoice = (): void => {
-    voiceCancelled.current = true;
-    voice.stop();
-    setDraft(draftBeforeVoice.current);
-  };
+  useEffect(() => {
+    if (focusBox > 0) inputRef.current?.focus();
+  }, [focusBox]);
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     setSlow(false);
@@ -268,15 +299,6 @@ export function ChatPanel({
     // A scrollbar only once the text is taller than the box may grow.
     box.style.overflowY = box.scrollHeight > 144 ? 'auto' : 'hidden';
   }, [draft]);
-  // The language the recogniser is actually listening in — not always the one
-  // chosen, because no browser ships a recogniser for every Indian language.
-  const listeningLabel =
-    SUPPORTED_LOCALES.find((entry) => entry.code === voice.listeningLocale)?.endonym ??
-    voice.listeningLocale;
-  const chosenLabel = SUPPORTED_LOCALES.find((entry) => entry.code === locale)?.endonym ?? locale;
-  // Decided after mount, never during render, or hydration mismatches.
-  const [micSupported, setMicSupported] = useState(false);
-  useEffect(() => setMicSupported(isVoiceInputSupported()), []);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -326,8 +348,9 @@ export function ChatPanel({
   const canSend = isReady && !isSending && draft.trim().length > 0;
   const order = ORDER[mode ?? 'unknown'];
   const lastQuestion = [...messages].reverse().find((message) => message.role === 'user');
-  const answered = understoodAs(messages);
-  const followUps = order
+  const newestAnswer = lastAnswer(messages);
+  const answered = newestAnswer?.understanding?.primary ?? null;
+  const followUps = (offline ? [] : nextActions(newestAnswer, mode === 'sea', order))
     .filter(
       (id) =>
         QUICK_ACTIONS[id].query !== lastQuestion?.content && ACTION_CAPABILITY[id] !== answered,
@@ -409,12 +432,10 @@ export function ChatPanel({
     );
   };
 
-  const listening = voice.status === 'listening';
-
   return (
     <section className="flex h-full min-h-0 flex-col">
       {/* Once there is an answer, its map matters more than what else to ask. */}
-      {collapsed && messages.length === 0 ? (
+      {collapsed && messages.length === 0 && !offline && !talking ? (
         <div className="flex shrink-0 gap-2 no-scrollbar overflow-x-auto px-3 pt-1 pb-2 lg:hidden">
           {order.slice(0, 4).map((id) => quickActionButton(id))}
         </div>
@@ -422,6 +443,7 @@ export function ChatPanel({
 
       <div
         ref={scrollRef}
+        data-thread
         onWheel={byHand}
         onTouchMove={byHand}
         onKeyDown={(event) => {
@@ -435,7 +457,20 @@ export function ChatPanel({
           collapsed ? 'max-lg:hidden' : ''
         }`}
       >
-        {messages.length === 0 && !isSending ? (
+        {messages.length === 0 && !isSending && offline ? (
+          <div className="mx-auto max-w-xl space-y-3 py-2">
+            <p className="text-base text-ink">{t(offline.hasTrip ? 'offChatNote' : 'ocNoTrip')}</p>
+            {offline.hasTrip ? (
+              <button
+                type="button"
+                onClick={offline.onOpenTrip}
+                className="min-h-11 rounded-full bg-ocean px-4 text-sm font-semibold text-white"
+              >
+                {t('offOpen')}
+              </button>
+            ) : null}
+          </div>
+        ) : messages.length === 0 && !isSending ? (
           <div className="mx-auto max-w-xl space-y-4 py-2 max-lg:space-y-3 max-lg:py-0">
             <div>
               <h2 className="text-2xl leading-snug font-bold text-ink max-sm:text-lg">
@@ -473,7 +508,7 @@ export function ChatPanel({
                 trip={message === lastMessage ? (latestTrip?.trip ?? null) : null}
               />
               {message === lastMessage && message.role === 'assistant' ? (
-                <div className="flex flex-wrap gap-2">
+                <div data-choices className="flex flex-wrap gap-2">
                   {placeOptions(message).map((place) => (
                     <button
                       key={place}
@@ -482,13 +517,28 @@ export function ChatPanel({
                       onClick={() => onSend(place)}
                       className="min-h-11 rounded-full border border-ocean/40 bg-ocean-soft px-4 text-sm font-medium text-ocean-dark hover:border-ocean disabled:opacity-50"
                     >
-                      <span aria-hidden>⚓ </span>
+                      {isEmergency(message) ? null : <span aria-hidden>⚓ </span>}
                       {place}
+                    </button>
+                  ))}
+                  {positionActions(message).map((action) => (
+                    <button
+                      key={action}
+                      type="button"
+                      onClick={action === 'locate' ? onRequestLocation : onChoosePlace}
+                      className="min-h-11 rounded-full border border-ocean/40 bg-ocean-soft px-4 text-sm font-medium text-ocean-dark hover:border-ocean"
+                    >
+                      <span aria-hidden>{action === 'locate' ? '📍 ' : '🗺️ '}</span>
+                      {t(action === 'locate' ? 'askUpdateLocation' : 'askChoosePlace')}
                     </button>
                   ))}
                 </div>
               ) : null}
-              {message === lastMessage && message.role === 'assistant' && latestTrip ? (
+              {/* The reasons for a decision are words: its zones were shown with it. */}
+              {message === lastMessage &&
+              message.role === 'assistant' &&
+              answered !== 'EXPLAIN_DECISION' &&
+              latestTrip ? (
                 <TripCards
                   zones={latestTrip.zones}
                   trip={latestTrip.trip ?? null}
@@ -499,8 +549,10 @@ export function ChatPanel({
                   selectedPfzId={latestTrip.selectedPfzId}
                   onShowOnMap={latestTrip.onShowOnMap}
                   onCompare={latestTrip.onCompare}
+                  compare={answered === 'COMPARE_PFZ'}
                   speedKmh={latestTrip.speedKmh ?? null}
                   way={latestTrip.way ?? null}
+                  {...(latestTrip.ways ? { ways: latestTrip.ways } : {})}
                   locale={locale}
                 />
               ) : null}
@@ -558,7 +610,7 @@ export function ChatPanel({
           />
         ) : null}
 
-        {messages.length > 0 && !isSending && lastMessage?.role === 'assistant' ? (
+        {followUps.length > 0 && !isSending && lastMessage?.role === 'assistant' ? (
           <div className="space-y-2 pt-1">
             <p className="text-sm font-medium text-muted">{t('askNext')}</p>
             <div className="flex flex-wrap gap-2">
@@ -567,12 +619,6 @@ export function ChatPanel({
           </div>
         ) : null}
       </div>
-
-      {voice.messageKey ? (
-        <p className="mx-3 mb-1 shrink-0 rounded-xl bg-caution-soft px-3 py-2 text-sm text-caution-ink">
-          {t(voice.messageKey, { lang: chosenLabel })}
-        </p>
-      ) : null}
 
       {error ? (
         <p
@@ -583,70 +629,29 @@ export function ChatPanel({
         </p>
       ) : null}
 
-      <form onSubmit={handleSubmit} className="shrink-0 px-3 pt-1 pb-2">
-        {listening ? (
-          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-2xl border border-ocean/30 bg-ocean-soft px-3 py-2">
-            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-danger" aria-hidden />
-            <span className="min-w-0 flex-1 text-sm text-ocean-dark" role="status">
-              <span className="font-semibold">
-                {t('voiceListeningIn', { lang: listeningLabel })}
-              </span>
-              <span className="block text-xs">{t('voiceHint')}</span>
-            </span>
-            <button
-              type="button"
-              onClick={cancelVoice}
-              className="min-h-11 rounded-full px-3 text-sm font-medium text-ink hover:bg-white"
-            >
-              {t('voiceCancel')}
-            </button>
-            <button
-              type="button"
-              onClick={voice.stop}
-              className="min-h-11 rounded-full bg-ocean px-4 text-sm font-semibold text-white"
-            >
-              {t('voiceStop')}
-            </button>
-          </div>
-        ) : null}
+      <form
+        onSubmit={handleSubmit}
+        className={`shrink-0 px-3 pt-1 pb-2 ${talking ? 'max-lg:hidden' : ''}`}
+      >
+        {talking ? null : talkButton}
         <div className="flex items-end gap-1.5 rounded-3xl border border-line bg-surface p-1.5 shadow-float focus-within:border-ocean">
           <textarea
             ref={inputRef}
             value={draft}
-            onChange={(event) => setDraft(event.target.value.slice(0, MAX_MESSAGE_LENGTH))}
+            onChange={(event) => {
+              setDraft(event.target.value.slice(0, MAX_MESSAGE_LENGTH));
+              onTyping?.();
+            }}
             onKeyDown={handleKeyDown}
             onFocus={onComposerFocus}
             rows={1}
-            placeholder={isReady ? t('placeholderSea') : t('connecting')}
+            placeholder={
+              offline ? t('offAskHint') : isReady ? t('placeholderSea') : t('connecting')
+            }
             disabled={!isReady}
             aria-label={t('ask')}
             className="max-h-36 min-h-11 flex-1 resize-none bg-transparent px-3 py-2.5 text-base text-ink placeholder:text-muted/80 placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap max-sm:placeholder:text-[0.9rem] focus-visible:outline-none! disabled:cursor-not-allowed disabled:opacity-60"
           />
-          {micSupported ? (
-            <button
-              type="button"
-              onClick={() => (listening ? voice.stop() : startVoice())}
-              disabled={!isReady}
-              aria-label={listening ? t('stopListening') : t('speak')}
-              aria-pressed={listening}
-              title={listening ? t('stopListening') : t('speak')}
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                listening ? 'bg-danger-ink text-white' : 'text-ink hover:bg-surface-2'
-              }`}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                className="h-6 w-6"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden
-              >
-                <rect x="9" y="2" width="6" height="12" rx="3" />
-                <path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" strokeLinecap="round" />
-              </svg>
-            </button>
-          ) : null}
           <button
             type="submit"
             disabled={!canSend}
