@@ -1,6 +1,14 @@
 import type { NextConfig } from 'next';
 
 /**
+ * Where the browser finds the API. A site that passes the calls on itself
+ * (API_PROXY_TARGET) needs no address, so on a host that one setting is enough:
+ * forgetting the other must not send visitors to their own computer.
+ */
+const browserApi =
+  process.env.NEXT_PUBLIC_API_URL ?? (process.env.API_PROXY_TARGET ? '' : 'http://localhost:4000');
+
+/**
  * What a page may load and whom it may talk to. If a script ever got in where
  * it should not, it could still not come from another site, nor send what it
  * read there. Next puts its own page data in inline scripts, so those stay
@@ -12,8 +20,6 @@ function contentRules(): string {
   const rules = ["frame-ancestors 'none'"];
   if (process.env.NODE_ENV !== 'production') return rules.join('; ');
   const google = 'https://accounts.google.com';
-  // Empty when the site passes API calls on itself. The default is the one in lib/api.ts.
-  const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
   const maps = [
     'https://tile.openstreetmap.org',
     'https://tiles.maps.eox.at',
@@ -28,7 +34,7 @@ function contentRules(): string {
     "default-src 'self'",
     `script-src 'self' 'unsafe-inline' ${google}`,
     `style-src 'self' 'unsafe-inline' ${google}`,
-    `connect-src 'self' ${api} ${google}`,
+    `connect-src 'self' ${browserApi} ${google}`,
     `img-src 'self' data: ${maps.join(' ')}`,
     "font-src 'self' data:",
     `frame-src ${google}`,
@@ -43,6 +49,7 @@ function contentRules(): string {
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  env: { NEXT_PUBLIC_API_URL: browserApi },
   // A second copy of the app (the local geofencing demonstration) builds into its
   // own folder, so it never writes over the .next of one already running.
   distDir: process.env.NEXT_DIST_DIR || '.next',

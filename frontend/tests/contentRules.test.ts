@@ -41,6 +41,25 @@ describe('content rules of the website', () => {
     expect(said['frame-ancestors']).toBe("'none'");
   });
 
+  it('needs one setting on a host: the address of the backend', async () => {
+    const browserAsks = async (): Promise<string | undefined> => {
+      vi.resetModules();
+      return (await import('../next.config')).default.env?.NEXT_PUBLIC_API_URL;
+    };
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('NEXT_PUBLIC_API_URL', undefined);
+    vi.stubEnv('API_PROXY_TARGET', 'https://api.example');
+    expect(await browserAsks()).toBe('');
+    expect((await rules())['connect-src']).toBe("'self' https://accounts.google.com");
+
+    vi.stubEnv('NEXT_PUBLIC_API_URL', 'https://other.example');
+    expect(await browserAsks()).toBe('https://other.example');
+
+    vi.stubEnv('NEXT_PUBLIC_API_URL', undefined);
+    vi.stubEnv('API_PROXY_TARGET', undefined);
+    expect(await browserAsks()).toBe('http://localhost:4000');
+  });
+
   it('leaves the development server its tools', async () => {
     vi.stubEnv('NODE_ENV', 'development');
     expect(await rules()).toEqual({ 'frame-ancestors': "'none'" });
