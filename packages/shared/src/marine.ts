@@ -1,3 +1,4 @@
+import type { ZoneActivity } from './zoneActivity';
 import type { PfzRestriction } from './geofence';
 import type { GeoPoint, Position } from './geo';
 import type { RiskLevel } from './risk';
@@ -222,7 +223,8 @@ export interface HighSeasBulletin {
   id: string;
   number: string | null;
   issuedBy: string;
-  issuedAt: string;
+  /** Null when the bulletin does not say, as some do not. Its validity it always gives. */
+  issuedAt: string | null;
   validFrom: string;
   validTo: string;
   /** The storm warning as issued. Null when the bulletin says "NIL". */
@@ -233,7 +235,7 @@ export interface HighSeasBulletin {
 /** What the high-seas bulletin says where the boat is, while it is in force. */
 export interface HighSeasReading {
   bulletinId: string;
-  issuedAt: string;
+  issuedAt: string | null;
   validTo: string;
   /** Null when this area's own lines could not be read. */
   area: HighSeasArea | null;
@@ -277,6 +279,13 @@ export interface PfzAdvisory {
   restriction?: PfzRestriction;
   /** Conditions at the zone itself, when an answer compared zones. */
   conditions?: ZoneConditions;
+  /** What fishermen share about this zone beside the others. Never part of its safety. */
+  activity?: ZoneActivity;
+  /**
+   * The number this zone had in the list the fisherman was shown. Kept while the
+   * talk is about that list, so that "the second one" stays the second one.
+   */
+  shownAs?: number;
 }
 
 /** Forecast for a fishing zone's own water, not for where the user is. */

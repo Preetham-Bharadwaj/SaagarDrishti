@@ -1,13 +1,17 @@
+import { SUPPORTED_LOCALES } from '@saagardrishti/shared';
 import { describe, expect, it } from 'vitest';
 
 import {
   asksAboutMissingZones,
   detectCapabilities,
   detectZoneReference,
+  seaBasinIn,
+  withoutSeaNames,
 } from '../src/llm/capabilities';
 import { checkGrounding, quoteExternal } from '../src/llm/grounding';
 import { detectLanguage } from '../src/llm/language';
 import { applyFollowUp, parseModelReading, planWithRules } from '../src/llm/planner';
+import { talk } from '../src/llm/talkText';
 import { parseTimeExpression } from '../src/llm/timeExpressions';
 
 /** Wed 16 Dec 2026, 15:00 in India. */
@@ -199,5 +203,21 @@ describe('a question about the app itself', () => {
     ['Where is the nearest fishing zone?', false],
   ])('"%s" -> %s', (text, expected) => {
     expect(asksAboutMissingZones(text)).toBe(expected);
+  });
+});
+
+describe('the two seas, by the names the app itself gives them', () => {
+  // "ಬಂಗಾಳ ಕೊಲ್ಲಿಯಲ್ಲಿ" (in the Bay of Bengal) was once read as Kollam, on the other sea.
+  it.each(SUPPORTED_LOCALES.map(({ code }) => code))('are read in %s', (locale) => {
+    for (const key of ['seaBay', 'seaBayIn'] as const) {
+      expect(seaBasinIn(talk(locale, key))).toBe('bay_of_bengal');
+    }
+    for (const key of ['seaArabian', 'seaArabianIn'] as const) {
+      expect(seaBasinIn(talk(locale, key))).toBe('arabian_sea');
+    }
+    // Nothing of the name itself is left to be looked up as a place.
+    for (const key of ['seaBay', 'seaArabian'] as const) {
+      expect(withoutSeaNames(talk(locale, key)).replace(/^the/, '').trim().length).toBeLessThan(3);
+    }
   });
 });

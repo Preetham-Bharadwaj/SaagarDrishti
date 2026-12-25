@@ -43,6 +43,37 @@ function instant(match: RegExpExecArray, from: number): number {
   return date + Number(hour) * HOUR;
 }
 
+/** The bulletin's own validity, never that of one sea's forecast further down in it. */
+const VALIDITY = new RegExp(String.raw`(?<!FORECAST )\bVALID FROM ${WHEN} TO ${WHEN}`);
+
+const ISSUED = /DATE\/TIME OF ISSUE ?: ?(\d{2})-(\d{2})-(\d{4}) ?\/ ?(\d{2})(\d{2}) ?UTC/;
+
+/**
+ * When a bulletin was issued, or null when it does not say. IMD now sends it without
+ * that line some days. The validity still dates it, and the message's own heading
+ * ("FQIN01 DEMS 241800": the 24th, 18 UTC) has to agree with it, so that an old
+ * validity under a new heading is refused. The heading is never given out as the time
+ * of issue: on a day with both, the two were five hours apart.
+ */
+function issueTime(text: string, heading: string, from: number, to: number): number | null {
+  const said = ISSUED.exec(text);
+  if (said) {
+    const [, day, month, year, hour, minute] = said;
+    const at = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:00Z`);
+    if (Number.isNaN(at) || to <= at) throw new Error('its issue time does not fit');
+    return at;
+  }
+  if (text.includes('TIME OF ISSUE')) throw new Error('its issue time cannot be read');
+  const [day, hour, minute] = [0, 2, 4].map((at) => Number(heading.slice(-6).substr(at, 2)));
+  const start = new Date(from);
+  const near = [-1, 0, 1].some((months) => {
+    const at = Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months, day, hour, minute);
+    return new Date(at).getUTCDate() === day && Math.abs(at - from) <= 24 * HOUR;
+  });
+  if (!near) throw new Error('its heading and its validity are not of the same day');
+  return null;
+}
+
 /** Lines are cut in the middle of sentences, and some signs arrive escaped. */
 const unwrap = (raw: string): string =>
   raw
@@ -97,20 +128,18 @@ export function parseHighSeas(raw: unknown): HighSeasBulletin {
   ) {
     throw new Error('Not the IMD high-seas bulletin');
   }
-  const issued = /DATE\/TIME OF ISSUE: ?(\d{2})-(\d{2})-(\d{4})\/(\d{2})(\d{2}) ?UTC/.exec(text);
-  const valid = new RegExp(`\\bVALID FROM ${WHEN} TO ${WHEN}`).exec(text);
+  const valid = VALIDITY.exec(text);
   const storm = /PART-? ?I STORM WARNING ?:? ?(.*?) ?PART-? ?II\b/.exec(text)?.[1];
-  if (!issued || !valid || !storm) {
-    throw new Error('The high-seas bulletin lacks its issue time, validity or storm warning');
+  if (!valid || !storm) {
+    throw new Error('The high-seas bulletin lacks its validity or storm warning');
   }
-  const [, day, month, year, hour, minute] = issued;
-  const issuedAt = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:00Z`);
   const from = instant(valid, 1);
   const to = instant(valid, 5);
   // IMD issues it for about two days. Anything far from that was misread.
-  if (Number.isNaN(issuedAt) || to <= from || to - from > 96 * HOUR || to <= issuedAt) {
+  if (to <= from || to - from > 96 * HOUR) {
     throw new Error('The times in the high-seas bulletin do not fit together');
   }
+  const issuedAt = issueTime(text, heading, from, to);
   const areas = parseAreas(text);
   const stormWarning = /^(NIL|NONE|NO (STORM )?WARNINGS?) ?\.?$/.test(storm)
     ? null
@@ -123,7 +152,7 @@ export function parseHighSeas(raw: unknown): HighSeasBulletin {
     id: heading,
     number: /GMDSS BULLETIN NO ([A-Z0-9 ]+?) ISSUED BY/.exec(text)?.[1] ?? null,
     issuedBy: 'India Meteorological Department',
-    issuedAt: new Date(issuedAt).toISOString(),
+    issuedAt: issuedAt === null ? null : new Date(issuedAt).toISOString(),
     validFrom: new Date(from).toISOString(),
     validTo: new Date(to).toISOString(),
     stormWarning,
@@ -172,7 +201,8 @@ export async function fetchHighSeasForecast({
  */
 export interface StormBulletin {
   id: string;
-  issuedAt: string;
+  /** Null when the bulletin does not say; its validity always does. */
+  issuedAt: string | null;
   validFrom: string;
   validTo: string;
   /** IMD's own subject line. */
@@ -199,21 +229,20 @@ export function parseStormBulletin(raw: unknown): StormBulletin {
   ) {
     throw new Error('Not the IMD storm bulletin');
   }
-  const issued = /DATE\/TIME OF ISSUE: ?(\d{2})-(\d{2})-(\d{4})\/(\d{2})(\d{2}) ?UTC/.exec(text);
-  const valid = new RegExp(`\\bVALID FROM ${WHEN} TO ${WHEN}`).exec(text);
+  const valid = VALIDITY.exec(text);
   const subject = new RegExp(
     String.raw`SUBJECT: ?(?:THE )?(${CATEGORIES})(?: ([A-Z]+) \(PRONOUNCED[^)]*\))?(.*?)(?= THE (?:${CATEGORIES})|$)`,
   ).exec(text);
-  if (!issued || !valid || !subject) {
-    throw new Error('The storm bulletin lacks its issue time, validity or subject');
+  if (!valid || !subject) {
+    throw new Error('The storm bulletin lacks its validity or subject');
   }
-  const [, day, month, year, hour, minute] = issued;
-  const issuedAt = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:00Z`);
   const from = instant(valid, 1);
   const to = instant(valid, 5);
-  if (Number.isNaN(issuedAt) || to <= from || to - from > 96 * HOUR || to <= issuedAt) {
+  if (to <= from || to - from > 96 * HOUR) {
     throw new Error('The times in the storm bulletin do not fit together');
   }
+  const issued = issueTime(text, heading, from, to);
+  const issuedAt = issued === null ? null : new Date(issued).toISOString();
   const name = subject[2] ? sentence(subject[2]) : sentence(subject[1]!);
   const rows = [
     ...text.matchAll(
@@ -231,7 +260,7 @@ export function parseStormBulletin(raw: unknown): StormBulletin {
         Number(row[4]),
         Number(row[5]),
       ) - IST_MS;
-    if (Number.isNaN(at) || Math.abs(at - issuedAt) > 5 * 24 * HOUR) {
+    if (Number.isNaN(at) || Math.abs(at - (issued ?? from)) > 5 * 24 * HOUR) {
       throw new Error('A time in the storm bulletin cannot be read');
     }
     const fix: CycloneFix = {
@@ -259,7 +288,7 @@ export function parseStormBulletin(raw: unknown): StormBulletin {
   const [now, ...ahead] = rows;
   return {
     id: heading,
-    issuedAt: new Date(issuedAt).toISOString(),
+    issuedAt,
     validFrom: new Date(from).toISOString(),
     validTo: new Date(to).toISOString(),
     subject: `${subject[1]}${subject[2] ? ` ${subject[2]}` : ''}${subject[3] ?? ''}`.slice(0, 300),
@@ -271,7 +300,7 @@ export function parseStormBulletin(raw: unknown): StormBulletin {
         nearestDistanceKm: null,
         sourceId: 'imd-storm-bulletin',
         stormId: null,
-        issuedAt: new Date(issuedAt).toISOString(),
+        issuedAt,
         issuedBy: 'India Meteorological Department',
       },
     ],

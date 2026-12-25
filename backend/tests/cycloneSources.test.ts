@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import type { AgentFindings, CycloneTrack } from '@saagardrishti/shared';
+import { SUPPORTED_LOCALES, type AgentFindings, type CycloneTrack } from '@saagardrishti/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const nearest = vi.hoisted(() => ({ state: 'Tamil Nadu' as string | null }));
@@ -32,6 +32,7 @@ const { PROVIDERS, provides } = await import('../src/datasources/providers');
 const { fetchJtwcWarnings } = await import('../src/datasources/jtwc');
 const { datedFreshness, jtwcFreshness, listFreshness } =
   await import('../src/services/sourceFreshness');
+const { talk } = await import('../src/llm/talkText');
 const { regionAnswer } = await import('../src/services/agentOrchestrator');
 const { planWithRules } = await import('../src/llm/planner');
 const { bulletinsFor, coastalBulletinCovers } = await import('../src/services/bulletinStanding');
@@ -52,6 +53,9 @@ const { validateSafety } = await import('../src/services/safetyValidation');
 const fixture = (name: string) =>
   readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 const OUTLOOK = fixture('wtin20.dems.txt');
+/** IMD's layouts of 24 Dec 2026: the table by columns, and no time of issue. */
+const OUTLOOK_COLUMNS = fixture('wtin20.columns.txt');
+const SEAS_UNDATED = fixture('imd-high-seas.no-issue-time.txt');
 const STORM_BULLETIN = fixture('wtin01.dems.txt');
 const JTWC_KAANI = fixture('wtio31.pgtw.txt');
 const JTWC_DITWAH_2025 = fixture('wtio32.pgtw.txt');
@@ -560,7 +564,7 @@ describe('questions about a whole sea', () => {
         { cyclones: [], cycloneSource: 'gdacs-cyclone' },
         null,
       );
-      expect(unread).toMatch(/couldn't read IMD's tropical outlook for the Arabian Sea/);
+      expect(unread).toMatch(/couldn't read IMD's storm forecast for the Arabian Sea/);
     } finally {
       vi.useRealTimers();
     }
@@ -672,7 +676,7 @@ describe('NIL, a dash and nothing read are three different things', () => {
   it('says when no cyclone source at all could be read, for a whole sea', async () => {
     const text = await say('What is the cyclone outlook for the Bay of Bengal?', {}, null);
     expect(text).toMatch(/couldn't check the cyclone warning lists/);
-    expect(text).toMatch(/couldn't read IMD's tropical outlook for the Bay of Bengal/);
+    expect(text).toMatch(/couldn't read IMD's storm forecast for the Bay of Bengal/);
     expect(text).not.toMatch(/No cyclone|does not show/);
   });
 });
@@ -802,7 +806,54 @@ describe('cyclone sources through the agent (simulated)', () => {
     expect(findings.outlook).toBeUndefined();
     expect(sources.find(({ id }) => id === 'imd-outlook')?.freshness?.standing).toBe('malformed');
     const text = await say('Any low pressure in the Arabian Sea?', findings, null);
-    expect(text).toMatch(/couldn't read IMD's tropical outlook/);
+    expect(text).toMatch(/couldn't read IMD's storm forecast/);
+  });
+
+  it('answers from the layouts IMD sent on 24 December, and dates them', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-24T19:00:00Z'), toFake: ['Date'] });
+    serve({ gdacsapi: NO_STORMS, wtin20: OUTLOOK_COLUMNS, fqin01: SEAS_UNDATED });
+    const wide = await look(null, 'Any low pressure in the Bay of Bengal?');
+    const outlook = wide.sources.find(({ id }) => id === 'imd-outlook')?.freshness;
+    expect(outlook).toMatchObject({ standing: 'current', publishedAt: '2026-12-24T06:00:00.000Z' });
+    const text = await say('Any low pressure in the Bay of Bengal?', wide.findings, null);
+    expect(text).toMatch(/no low-pressure system/);
+    expect(text).not.toMatch(/couldn't read/);
+    // "Not shown up to" a day, never "no chance".
+    expect(text).toMatch(/does not show a depression forming there up to/);
+
+    const near = await look(CHENNAI, 'Is any cyclone coming towards Chennai?');
+    const seas = near.sources.find(({ id }) => id === 'imd-high-seas')?.freshness;
+    expect(seas).toMatchObject({ standing: 'current', validUntil: '2026-12-26T12:00:00.000Z' });
+    // It did not say when it was issued, so nobody is told a time.
+    expect(seas).not.toHaveProperty('publishedAt');
+    expect(near.findings.highSeas).toMatchObject({ issuedAt: null, stormWarning: null });
+    // Neither of them is the coastal bulletin.
+    expect(near.findings.bulletinsRead).toBe(false);
+  });
+
+  it('calls an open-sea bulletin past its validity expired, and takes nothing from it', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-28T06:00:00Z'), toFake: ['Date'] });
+    serve({ gdacsapi: NO_STORMS, fqin01: SEAS_UNDATED });
+    const { findings, sources } = await look(CHENNAI, 'Is any cyclone coming towards Chennai?');
+    expect(findings.highSeas).toBeUndefined();
+    expect(sources.find(({ id }) => id === 'imd-high-seas')?.freshness?.standing).toBe('expired');
+  });
+
+  it('says it could not read a sea, and that this is not "no storm", in ten languages', async () => {
+    vi.useFakeTimers({ now: OUTLOOK_DAY, toFake: ['Date'] });
+    serve({ gdacsapi: NO_STORMS });
+    const { findings, sources } = await look(null, 'Any low pressure in the Bay of Bengal?');
+    expect(sources.find(({ id }) => id === 'imd-outlook')?.freshness?.standing).toBe('unavailable');
+    const text = await say('Any low pressure in the Bay of Bengal?', findings, null);
+    expect(text).toContain("couldn't read IMD's storm forecast for the Bay of Bengal");
+    expect(text).toContain(talk('en', 'outlookUnreadMeans'));
+    expect(text).not.toMatch(/no low-pressure system|tropical outlook|WTIN|http/i);
+    for (const { code } of SUPPORTED_LOCALES) {
+      if (code === 'en') continue;
+      for (const key of ['outlookUnread', 'outlookUnreadMeans'] as const) {
+        expect(talk(code, key, { sea: 'X' })).not.toBe(talk('en', key, { sea: 'X' }));
+      }
+    }
   });
 
   it('names an outlook past its 36 hours as old, and does not use it', async () => {

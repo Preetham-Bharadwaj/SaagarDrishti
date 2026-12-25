@@ -288,7 +288,18 @@ export const weatherAgent: Agent = {
 
     // --- The open sea, which is not the coast --------------------------------
     // It can add a storm warning. `bulletinsRead` above never looks at it.
-    output.sources.push(openSea.source);
+    output.sources.push(
+      datedFreshness(
+        openSea,
+        ({ issuedAt, validFrom, validTo }) => ({
+          ...(issuedAt ? { publishedAt: issuedAt } : {}),
+          validFrom,
+          validUntil: validTo,
+        }),
+        ({ validTo }) => Date.parse(validTo) > Date.now(),
+        'expired',
+      ),
+    );
     const openSeaAt = (at: Date) =>
       openSea.ok && context.location ? highSeasAt(openSea.value, context.location, at) : null;
     const ahead = openSeaAt(leaves);
@@ -298,7 +309,7 @@ export const weatherAgent: Agent = {
     if (reading) {
       output.findings.highSeas = reading;
       const { area, stormWarning, issuedAt, validTo } = reading;
-      const times = `issued ${formatIst(issuedAt)}, until ${formatIst(validTo)}`;
+      const times = `${issuedAt ? `issued ${formatIst(issuedAt)}` : 'time of issue not given'}, until ${formatIst(validTo)}`;
       output.evidence.push(
         makeEvidence(
           'Storm warning in the open-sea forecast',
@@ -369,7 +380,7 @@ function addCyclones(
       datedFreshness(
         more.bulletin,
         ({ issuedAt, validFrom, validTo }) => ({
-          publishedAt: issuedAt,
+          ...(issuedAt ? { publishedAt: issuedAt } : {}),
           validFrom,
           validUntil: validTo,
         }),

@@ -437,7 +437,7 @@ describe('a whole sea', () => {
 
   it('keeps NIL, a dash and nothing read apart', async () => {
     const unread = (await sea('Is there any low-pressure system in the Arabian Sea?', {})).text;
-    expect(unread).toMatch(/couldn't read IMD's tropical outlook for the Arabian Sea/);
+    expect(unread).toMatch(/couldn't read IMD's storm forecast for the Arabian Sea/);
     expect(unread).toMatch(/couldn't check the cyclone warning lists/);
     expect(unread).not.toMatch(/does not show|no low-pressure|Conditions can change/);
   });

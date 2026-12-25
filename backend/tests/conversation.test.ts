@@ -70,7 +70,6 @@ const calm = (): AgentFindings =>
         window: { hours: 6 },
         byCategory: { GOOD_CATCH: 2 },
       },
-      aroundPfz: [],
     },
     routeAssessment: {
       selectedId: 'r1',
@@ -268,6 +267,27 @@ describe('"can I go fishing today?"', () => {
     );
     expect(text).toContain('High wave alert');
     expect(text).not.toContain('13 km');
+  });
+
+  it('names every state of a warning, or counts them, and never the last one only', async () => {
+    const findings = calm();
+    findings.risk!.level = 'high';
+    const wave = {
+      headline: 'High wave alert',
+      description: 'Fishermen are advised not to venture into the sea',
+      issuedBy: 'INCOIS',
+      severity: 'severe',
+    };
+    findings.alerts = [{ ...wave, areas: ['Gujarat', 'Maharashtra', 'Goa'] }] as never;
+    expect(await ask(CAN_I_GO, findings)).toContain('(Gujarat, Maharashtra +1)');
+    // The same words sent once for each state.
+    findings.alerts = [
+      { ...wave, areas: ['Gujarat'] },
+      { ...wave, areas: ['Maharashtra'] },
+    ] as never;
+    const text = await ask(CAN_I_GO, findings);
+    expect(text).toContain('(Gujarat, Maharashtra)');
+    expect(text.split('High wave alert')).toHaveLength(2);
   });
 });
 

@@ -1,5 +1,8 @@
 import type { RiskLevel } from '@saagardrishti/shared';
 
+import { ACTIVITY_EN, ACTIVITY_TEXT } from './activityText';
+import { QUESTION_EN, QUESTION_TEXT } from './questionText';
+
 /**
  * Everything SaagarDrishti says in its own words, the way a friend at the
  * harbour would say it, in every language.
@@ -19,7 +22,10 @@ const EN = {
   whenDate: 'on {date}',
   thisIsFor: 'This is for {x}.',
   nearestPort:
-    'You are a little away from the sea, so this is for {place}, the nearest harbour, {d} km from you.',
+    'You are a little away from the sea, so this is for {place}, the nearest harbour, {d} km from you in a straight line.',
+  leavingNow: 'You now leave from {place}.',
+  noHarbourThere:
+    'I know no harbour at {place}. The nearest one on my list is {harbour}, {d} km away in a straight line.',
   askHarbour: 'Which harbour are you planning to leave from?',
   askHarbourNear: 'The nearest ones to you are {list}.',
   posOld: 'Your location is {n} minutes old. If you have moved since, refresh it and ask again.',
@@ -92,7 +98,8 @@ const EN = {
   outlookChanceNil:
     'It does not show a depression forming there up to {day}. Conditions can change.',
   outlookNotCoast: 'This is for the sea as a whole, not a warning for your harbour.',
-  outlookUnread: "I couldn't read IMD's tropical outlook for {sea}.",
+  outlookUnread: "I couldn't read IMD's storm forecast for {sea}.",
+  outlookUnreadMeans: 'That does not mean no storm is coming.',
   outlookNotGiven: 'For the days after that, the outlook gives no chance figure.',
   outlookNoFigures: 'The outlook gives no chance figure for these days.',
   cycloneBackupNoneShort: 'A backup list (GDACS) shows no cyclone, but it can miss one.',
@@ -111,6 +118,24 @@ const EN = {
   noWarningsShort: 'The NDMA list shows no warning here.',
   noWarnings: 'I found no official warning for this area in the NDMA list.',
   warnings: 'Official warnings active for this area: {n}. Please follow them.',
+  landWarning:
+    "There is an official {hazard} warning for {area}. I couldn't confirm whether it affects your harbour or fishing area.",
+  personalWarning:
+    'There is an official {hazard} warning for {area}. Take care of yourself and your crew.',
+  unclearWarning:
+    "I couldn't confirm whether this official warning affects your harbour or fishing area:",
+  noSeaWarnings: 'I found no official sea or storm warning for this area in the NDMA list.',
+  hzFire: 'forest-fire',
+  hzFlood: 'flood',
+  hzLandslide: 'landslide',
+  hzAvalanche: 'avalanche',
+  hzHeat: 'heat',
+  hzCold: 'cold',
+  borderGapPlace: "I can't confirm how far the {country} sea border is from {place}.",
+  areaMaybeShort: 'A protected marine area may be nearby. Check with your harbour before leaving.',
+  borderPlaceApprox:
+    'This is approximate, and measured from the place, not from your boat. Check official navigation information.',
+  fromPlace: 'Distances to the zones are from {place}, in a straight line.',
   calmButWarned: 'The forecast looks calm, but follow the official warning.',
   bulletin:
     "I couldn't check the latest official sea bulletin, so ask your harbour before leaving.",
@@ -171,8 +196,7 @@ const EN = {
     'No other SaagarDrishti user has shared anything {where} lately. That does not mean the sea is empty.',
   communityUnread:
     "I couldn't read what fishermen are sharing right now, so I can't say how busy it is.",
-  fewest: 'Zone {n} has fewer reported boats than the other zones I could compare.',
-  fewestUnknown: 'There are not enough reports to say which zone has fewer boats.',
+  fewest: 'Fewer boats have been reported near zone {n}.',
   onlyUsers: 'Only boats using SaagarDrishti are counted, so others may be there too.',
   unverified: 'These reports come from fishermen and are not verified.',
   GOOD_CATCH: 'good catch',
@@ -264,6 +288,8 @@ const EN = {
   seaBayIn: 'in the Bay of Bengal',
   seaArabianIn: 'in the Arabian Sea',
   gapAllOfficial: "I couldn't check the official sea bulletin, or the cyclone and port warnings.",
+  ...QUESTION_EN,
+  ...ACTIVITY_EN,
 } as const;
 
 export type TalkKey = keyof typeof EN;
@@ -272,6 +298,8 @@ type Sentences = Readonly<Record<TalkKey, string>>;
 const TEXT: Readonly<Record<string, Sentences>> = {
   en: EN,
   hi: {
+    ...QUESTION_TEXT.hi!,
+    ...ACTIVITY_TEXT.hi!,
     near: '{place} के पास',
     nearYou: 'आपके पास',
     whenNow: 'अगले 12 घंटों में',
@@ -279,7 +307,11 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     whenTomorrow: 'कल',
     whenDate: '{date} को',
     thisIsFor: 'यह जानकारी {x} के लिए है।',
-    nearestPort: 'आप समुद्र से थोड़ा दूर हैं, इसलिए यह सबसे पास के बंदरगाह {place} के लिए है, आपसे {d} km।',
+    nearestPort:
+      'आप समुद्र से थोड़ा दूर हैं, इसलिए यह सबसे पास के बंदरगाह {place} के लिए है, आपसे {d} km (सीधी दूरी)।',
+    leavingNow: 'अब आप {place} से निकलेंगे।',
+    noHarbourThere:
+      '{place} में मुझे कोई बंदरगाह नहीं पता। मेरी सूची में सबसे पास {harbour} है, {d} km (सीधी दूरी)।',
     askHarbour: 'आप किस बंदरगाह से निकलने वाले हैं?',
     askHarbourNear: 'आपके सबसे पास ये हैं: {list}।',
     posOld: 'आपकी जगह {n} मिनट पुरानी है। अगर आप आगे बढ़ गए हैं तो उसे ताज़ा करके फिर पूछें।',
@@ -343,7 +375,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     outlookChanceHigh: '{day} के आसपास अवदाब बनने की अधिक संभावना है।',
     outlookChanceNil: 'IMD के आउटलुक में {day} तक वहाँ अवदाब बनता नहीं दिखाया गया है। हालात बदल सकते हैं।',
     outlookNotCoast: 'यह पूरे समुद्र के लिए है, आपके बंदरगाह की चेतावनी नहीं।',
-    outlookUnread: '{sea} के लिए IMD का उष्णकटिबंधीय आउटलुक मैं पढ़ नहीं सका।',
+    outlookUnread: '{sea} के लिए IMD का तूफ़ान का पूर्वानुमान मैं पढ़ नहीं सका।',
+    outlookUnreadMeans: 'इसका मतलब यह नहीं कि कोई तूफ़ान नहीं आ रहा।',
     outlookNotGiven: 'उसके बाद के दिनों के लिए आउटलुक कोई संभावना नहीं बताता।',
     outlookNoFigures: 'इन दिनों के लिए आउटलुक कोई संभावना नहीं बताता।',
     cycloneBackupNoneShort: 'GDACS वैकल्पिक सूची में कोई नहीं है, पर उसमें चूक हो सकती है।',
@@ -361,6 +394,23 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     noWarningsShort: 'NDMA की सूची में यहाँ के लिए चेतावनी नहीं है।',
     noWarnings: 'NDMA की सूची में इस इलाके के लिए कोई सरकारी चेतावनी नहीं मिली।',
     warnings: 'इस इलाके के लिए लागू सरकारी चेतावनियाँ: {n}। इनका पालन करें।',
+    landWarning:
+      '{area} के लिए {hazard} की सरकारी चेतावनी है। यह आपके बंदरगाह या मछली पकड़ने के इलाके पर असर करेगी या नहीं, मैं पक्का नहीं कर सका।',
+    personalWarning: '{area} के लिए {hazard} की सरकारी चेतावनी है। अपना और अपने साथियों का ध्यान रखें।',
+    unclearWarning:
+      'यह सरकारी चेतावनी आपके बंदरगाह या मछली पकड़ने के इलाके पर असर करेगी या नहीं, मैं पक्का नहीं कर सका:',
+    noSeaWarnings: 'NDMA की सूची में इस इलाके के लिए समुद्र या तूफ़ान की कोई सरकारी चेतावनी नहीं मिली।',
+    hzFire: 'जंगल की आग',
+    hzFlood: 'बाढ़',
+    hzLandslide: 'भूस्खलन',
+    hzAvalanche: 'हिमस्खलन',
+    hzHeat: 'गर्मी',
+    hzCold: 'ठंड',
+    borderGapPlace: '{place} से {country} की समुद्री सीमा कितनी दूर है, मैं पक्का नहीं कह सकता।',
+    areaMaybeShort: 'एक संरक्षित समुद्री क्षेत्र पास में हो सकता है। निकलने से पहले अपने बंदरगाह से पूछें।',
+    borderPlaceApprox:
+      'यह अनुमानित है और उस जगह से नापा गया है, आपकी नाव से नहीं। सरकारी नौवहन जानकारी देखें।',
+    fromPlace: 'क्षेत्रों की दूरी {place} से सीधी रेखा में है।',
     calmButWarned: 'अनुमान शांत है, पर सरकारी चेतावनी मानें।',
     bulletin: 'ताज़ा सरकारी समुद्री बुलेटिन मैं पढ़ नहीं सका, इसलिए निकलने से पहले अपने बंदरगाह से पूछें।',
     bulletinSea: 'ताज़ा सरकारी समुद्री बुलेटिन मैं पढ़ नहीं सका। अपने बंदरगाह के संपर्क में रहें।',
@@ -411,7 +461,6 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'हाल में {where} किसी और SaagarDrishti वाले ने कुछ साझा नहीं किया। इसका मतलब यह नहीं कि समुद्र ख़ाली है।',
     communityUnread: 'मछुआरों की साझा जानकारी अभी पढ़ी नहीं जा सकी, इसलिए भीड़ के बारे में नहीं बता सकता।',
     fewest: 'जिन क्षेत्रों की तुलना हो सकी, उनमें क्षेत्र {n} में सबसे कम नावों की ख़बर है।',
-    fewestUnknown: 'इतनी ख़बरें नहीं हैं कि बता सकूँ किस क्षेत्र में कम नावें हैं।',
     onlyUsers: 'सिर्फ़ SaagarDrishti वाली नावें गिनी जाती हैं, वहाँ और नावें भी हो सकती हैं।',
     unverified: 'ये ख़बरें मछुआरों की हैं, इनकी पुष्टि नहीं हुई है।',
     GOOD_CATCH: 'अच्छी पकड़',
@@ -493,6 +542,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     gapAllOfficial: 'ताज़ा सरकारी समुद्री बुलेटिन, और सरकारी चक्रवात व बंदरगाह चेतावनियाँ, मैं देख नहीं सका।',
   },
   mr: {
+    ...QUESTION_TEXT.mr!,
+    ...ACTIVITY_TEXT.mr!,
     near: '{place} जवळ',
     nearYou: 'तुमच्या जवळ',
     whenNow: 'पुढच्या 12 तासांत',
@@ -501,7 +552,10 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     whenDate: '{date} रोजी',
     thisIsFor: 'ही माहिती {x} साठी आहे.',
     nearestPort:
-      'तुम्ही समुद्रापासून थोडे दूर आहात, म्हणून हे सर्वात जवळच्या बंदरासाठी आहे: {place}, तुमच्यापासून {d} km.',
+      'तुम्ही समुद्रापासून थोडे दूर आहात, म्हणून हे सर्वात जवळच्या बंदरासाठी आहे: {place}, तुमच्यापासून {d} km (सरळ अंतर).',
+    leavingNow: 'आता तुम्ही {place} येथून निघाल.',
+    noHarbourThere:
+      '{place} येथे मला कोणतेही बंदर माहीत नाही. माझ्या यादीत सर्वात जवळचे {harbour} आहे, {d} km (सरळ अंतर).',
     askHarbour: 'तुम्ही कोणत्या बंदरातून निघणार आहात?',
     askHarbourNear: 'तुमच्या सर्वात जवळची बंदरे: {list}.',
     posOld: 'तुमचे ठिकाण {n} मिनिटे जुने आहे. तुम्ही पुढे गेला असाल तर ते ताजे करून पुन्हा विचारा.',
@@ -566,7 +620,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     outlookChanceNil:
       'IMD च्या आउटलुकमध्ये {day} पर्यंत तिथे डिप्रेशन तयार होताना दाखवलेले नाही. परिस्थिती बदलू शकते.',
     outlookNotCoast: 'हे संपूर्ण समुद्रासाठी आहे, तुमच्या बंदरासाठीचा इशारा नाही.',
-    outlookUnread: '{sea}: IMD चा उष्णकटिबंधीय आउटलुक मला वाचता आला नाही.',
+    outlookUnread: '{sea}: IMD चा वादळाचा अंदाज मला वाचता आला नाही.',
+    outlookUnreadMeans: 'याचा अर्थ वादळ येणार नाही असा नाही.',
     outlookNotGiven: 'त्यानंतरच्या दिवसांसाठी आउटलुक कोणतीही शक्यता देत नाही.',
     outlookNoFigures: 'या दिवसांसाठी आउटलुक कोणतीही शक्यता देत नाही.',
     cycloneBackupNoneShort: 'GDACS या पर्यायी यादीत एकही नाही, पण त्यात चूक होऊ शकते.',
@@ -584,6 +639,23 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     noWarningsShort: 'NDMA च्या यादीत इथे इशारा नाही.',
     noWarnings: 'NDMA च्या यादीत या भागासाठी सरकारी इशारा आढळला नाही.',
     warnings: 'या भागासाठी लागू सरकारी इशारे: {n}. ते पाळा.',
+    landWarning:
+      '{area} साठी {hazard} याचा सरकारी इशारा आहे. त्याचा तुमच्या बंदरावर किंवा मासेमारीच्या भागावर परिणाम होईल का, हे मी नक्की करू शकलो नाही.',
+    personalWarning: '{area} साठी {hazard} याचा सरकारी इशारा आहे. स्वतःची आणि सोबत्यांची काळजी घ्या.',
+    unclearWarning:
+      'या सरकारी इशाऱ्याचा तुमच्या बंदरावर किंवा मासेमारीच्या भागावर परिणाम होईल का, हे मी नक्की करू शकलो नाही:',
+    noSeaWarnings: 'NDMA च्या यादीत या भागासाठी समुद्र किंवा वादळाचा सरकारी इशारा मिळाला नाही.',
+    hzFire: 'जंगलातील आग',
+    hzFlood: 'पूर',
+    hzLandslide: 'दरड कोसळणे',
+    hzAvalanche: 'हिमस्खलन',
+    hzHeat: 'उष्णता',
+    hzCold: 'थंडी',
+    borderGapPlace: '{place} पासून {country} ची सागरी सीमा किती दूर आहे, हे मी नक्की सांगू शकत नाही.',
+    areaMaybeShort: 'एक संरक्षित सागरी क्षेत्र जवळ असू शकते. निघण्यापूर्वी तुमच्या बंदरात विचारा.',
+    borderPlaceApprox:
+      'हे अंदाजे आहे आणि त्या ठिकाणापासून मोजले आहे, तुमच्या बोटीपासून नाही. अधिकृत नौवहन माहिती तपासा.',
+    fromPlace: 'क्षेत्रांचे अंतर {place} पासून सरळ रेषेत आहे.',
     calmButWarned: 'अंदाज शांत आहे, पण सरकारी इशारा पाळा.',
     bulletin: 'ताजे सरकारी सागरी बुलेटिन मला वाचता आले नाही, म्हणून निघण्यापूर्वी तुमच्या बंदरात विचारा.',
     bulletinSea: 'ताजे सरकारी सागरी बुलेटिन मला वाचता आले नाही. तुमच्या बंदराच्या संपर्कात रहा.',
@@ -633,7 +705,6 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'अलीकडे {where} दुसऱ्या कोणत्याही SaagarDrishti वापरकर्त्याने काही शेअर केले नाही. याचा अर्थ समुद्र रिकामा आहे असा नाही.',
     communityUnread: 'मच्छीमारांनी शेअर केलेली माहिती आत्ता वाचता आली नाही, म्हणून गर्दी सांगू शकत नाही.',
     fewest: 'तुलना करता आलेल्या क्षेत्रांत क्षेत्र {n} मध्ये सर्वात कमी होड्यांची नोंद आहे.',
-    fewestUnknown: 'कोणत्या क्षेत्रात कमी होड्या आहेत हे सांगण्याइतकी माहिती नाही.',
     onlyUsers: 'फक्त SaagarDrishti वापरणाऱ्या होड्या मोजल्या जातात, तिथे इतरही असू शकतात.',
     unverified: 'ही माहिती मच्छीमारांनी दिली आहे, ती तपासलेली नाही.',
     GOOD_CATCH: 'चांगली पकड',
@@ -716,6 +787,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     gapAllOfficial: 'ताजे सरकारी सागरी बुलेटिन, तसेच सरकारी चक्रीवादळ आणि बंदर इशारे मला पाहता आले नाहीत.',
   },
   bn: {
+    ...QUESTION_TEXT.bn!,
+    ...ACTIVITY_TEXT.bn!,
     near: '{place}-এর কাছে',
     nearYou: 'আপনার কাছে',
     whenNow: 'আগামী 12 ঘণ্টায়',
@@ -724,7 +797,10 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     whenDate: '{date}',
     thisIsFor: 'এই খবর {x}-এর জন্য।',
     nearestPort:
-      'আপনি সমুদ্র থেকে একটু দূরে, তাই এটি সবচেয়ে কাছের বন্দর {place}-এর জন্য, আপনার থেকে {d} km।',
+      'আপনি সমুদ্র থেকে একটু দূরে, তাই এটি সবচেয়ে কাছের বন্দর {place}-এর জন্য, আপনার থেকে {d} km (সোজা দূরত্ব)।',
+    leavingNow: 'এখন আপনি {place} থেকে বেরোবেন।',
+    noHarbourThere:
+      '{place}-এ কোনো বন্দর আমার জানা নেই। আমার তালিকায় সবচেয়ে কাছে {harbour}, {d} km (সোজা দূরত্ব)।',
     askHarbour: 'আপনি কোন বন্দর থেকে বেরোবেন?',
     askHarbourNear: 'আপনার সবচেয়ে কাছে আছে: {list}।',
     posOld: 'আপনার অবস্থান {n} মিনিট পুরনো। এর মধ্যে সরে গিয়ে থাকলে নতুন করে নিয়ে আবার জিজ্ঞাসা করুন।',
@@ -789,7 +865,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     outlookChanceNil:
       'IMD-র আউটলুকে {day} পর্যন্ত সেখানে নিম্নচাপ তৈরি হতে দেখানো হয়নি। পরিস্থিতি বদলাতে পারে।',
     outlookNotCoast: 'এটি পুরো সমুদ্রের জন্য, আপনার বন্দরের সতর্কতা নয়।',
-    outlookUnread: '{sea}: IMD-র ক্রান্তীয় আউটলুক আমি পড়তে পারিনি।',
+    outlookUnread: '{sea}: IMD-র ঝড়ের পূর্বাভাস আমি পড়তে পারিনি।',
+    outlookUnreadMeans: 'এর মানে এই নয় যে কোনো ঝড় আসছে না।',
     outlookNotGiven: 'তার পরের দিনগুলির জন্য আউটলুক কোনো সম্ভাবনা দেয়নি।',
     outlookNoFigures: 'এই দিনগুলির জন্য আউটলুক কোনো সম্ভাবনা দেয়নি।',
     cycloneBackupNoneShort: 'GDACS বিকল্প তালিকায় কোনোটি নেই, তবে তা একটি বাদ দিতে পারে।',
@@ -807,6 +884,24 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     noWarningsShort: 'NDMA-র তালিকায় এখানকার জন্য সতর্কতা নেই।',
     noWarnings: 'NDMA-র তালিকায় এই এলাকার জন্য সরকারি সতর্কতা পাইনি।',
     warnings: 'এই এলাকায় জারি সরকারি সতর্কতা: {n}। এগুলি মেনে চলুন।',
+    landWarning:
+      '{area}-এর জন্য {hazard} নিয়ে সরকারি সতর্কতা আছে। এটি আপনার বন্দর বা মাছ ধরার এলাকায় প্রভাব ফেলবে কি না, আমি নিশ্চিত হতে পারিনি।',
+    personalWarning: '{area}-এর জন্য {hazard} নিয়ে সরকারি সতর্কতা আছে। নিজের ও সঙ্গীদের খেয়াল রাখুন।',
+    unclearWarning:
+      'এই সরকারি সতর্কতা আপনার বন্দর বা মাছ ধরার এলাকায় প্রভাব ফেলবে কি না, আমি নিশ্চিত হতে পারিনি:',
+    noSeaWarnings: 'NDMA-র তালিকায় এই এলাকার জন্য সমুদ্র বা ঝড়ের কোনো সরকারি সতর্কতা পাইনি।',
+    hzFire: 'বনের আগুন',
+    hzFlood: 'বন্যা',
+    hzLandslide: 'ভূমিধস',
+    hzAvalanche: 'তুষারধস',
+    hzHeat: 'গরম',
+    hzCold: 'ঠান্ডা',
+    borderGapPlace: '{place} থেকে {country}-এর সমুদ্রসীমা কত দূরে, আমি নিশ্চিত বলতে পারছি না।',
+    areaMaybeShort:
+      'একটি সংরক্ষিত সামুদ্রিক এলাকা কাছেই থাকতে পারে। রওনা দেওয়ার আগে আপনার বন্দরে জিজ্ঞাসা করুন।',
+    borderPlaceApprox:
+      'এটি আনুমানিক, আর ওই জায়গা থেকে মাপা, আপনার নৌকা থেকে নয়। সরকারি নৌচালনার তথ্য দেখুন।',
+    fromPlace: 'এলাকাগুলোর দূরত্ব {place} থেকে সোজা রেখায়।',
     calmButWarned: 'পূর্বাভাস শান্ত, তবু সরকারি সতর্কতা মানুন।',
     bulletin: 'সর্বশেষ সরকারি সমুদ্র বুলেটিন পড়তে পারিনি, তাই বেরোনোর আগে বন্দরে জিজ্ঞাসা করুন।',
     bulletinSea: 'সর্বশেষ সরকারি সমুদ্র বুলেটিন পড়তে পারিনি। বন্দরের সঙ্গে যোগাযোগ রাখুন।',
@@ -856,7 +951,6 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'সম্প্রতি {where} আর কোনো SaagarDrishti ব্যবহারকারী কিছু জানাননি। তার মানে এই নয় যে সমুদ্র ফাঁকা।',
     communityUnread: 'জেলেরা কী জানাচ্ছেন তা এখন পড়তে পারিনি, তাই ভিড়ের কথা বলতে পারছি না।',
     fewest: 'যে এলাকাগুলি তুলনা করা গেছে, তার মধ্যে এলাকা {n}-এ সবচেয়ে কম নৌকার খবর আছে।',
-    fewestUnknown: 'কোন এলাকায় কম নৌকা, তা বলার মতো যথেষ্ট খবর নেই।',
     onlyUsers: 'শুধু SaagarDrishti ব্যবহারকারী নৌকা গোনা হয়, সেখানে অন্য নৌকাও থাকতে পারে।',
     unverified: 'এই খবর জেলেদের দেওয়া, যাচাই করা নয়।',
     GOOD_CATCH: 'ভালো মাছ ধরা',
@@ -939,6 +1033,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     gapAllOfficial: 'সর্বশেষ সরকারি সমুদ্র বুলেটিন, এবং সরকারি ঘূর্ণিঝড় ও বন্দরের সতর্কতা দেখতে পারিনি।',
   },
   ta: {
+    ...QUESTION_TEXT.ta!,
+    ...ACTIVITY_TEXT.ta!,
     near: '{place} அருகே',
     nearYou: 'உங்கள் அருகே',
     whenNow: 'அடுத்த 12 மணி நேரத்தில்',
@@ -947,7 +1043,10 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     whenDate: '{date} அன்று',
     thisIsFor: 'இது {x} பற்றிய தகவல்.',
     nearestPort:
-      'நீங்கள் கடலில் இருந்து சற்றுத் தள்ளி இருக்கிறீர்கள், அதனால் இது அருகிலுள்ள துறைமுகம் {place} பற்றியது, உங்களிடமிருந்து {d} km.',
+      'நீங்கள் கடலில் இருந்து சற்றுத் தள்ளி இருக்கிறீர்கள், அதனால் இது அருகிலுள்ள துறைமுகம் {place} பற்றியது, உங்களிடமிருந்து {d} km (நேர்கோட்டுத் தூரம்).',
+    leavingNow: 'இனி நீங்கள் {place} இலிருந்து கிளம்புவீர்கள்.',
+    noHarbourThere:
+      '{place} இல் எந்தத் துறைமுகமும் எனக்குத் தெரியவில்லை. என் பட்டியலில் அருகில் உள்ளது {harbour}, {d} km (நேர்கோட்டுத் தூரம்).',
     askHarbour: 'எந்தத் துறைமுகத்தில் இருந்து கிளம்பப் போகிறீர்கள்?',
     askHarbourNear: 'உங்களுக்கு அருகில் உள்ளவை: {list}.',
     posOld: 'உங்கள் இருப்பிடம் {n} நிமிடம் பழையது. அதன் பிறகு நகர்ந்திருந்தால், புதுப்பித்து மீண்டும் கேளுங்கள்.',
@@ -1013,7 +1112,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     outlookChanceNil:
       'IMD அவுட்லுக்கில் {day} வரை அங்கு காற்றழுத்தத் தாழ்வு மண்டலம் உருவாவதாகக் காட்டவில்லை. நிலைமை மாறலாம்.',
     outlookNotCoast: 'இது முழுக் கடலுக்கானது, உங்கள் துறைமுகத்துக்கான எச்சரிக்கை அல்ல.',
-    outlookUnread: '{sea}: IMD-இன் வெப்பமண்டல அவுட்லுக்கைப் படிக்க முடியவில்லை.',
+    outlookUnread: '{sea}: IMD-இன் புயல் முன்னறிவிப்பைப் படிக்க முடியவில்லை.',
+    outlookUnreadMeans: 'புயல் வராது என்று இதற்கு அர்த்தம் இல்லை.',
     outlookNotGiven: 'அதற்குப் பிறகான நாட்களுக்கு அவுட்லுக் எந்த வாய்ப்பையும் சொல்லவில்லை.',
     outlookNoFigures: 'இந்த நாட்களுக்கு அவுட்லுக் எந்த வாய்ப்பையும் சொல்லவில்லை.',
     cycloneBackupNoneShort: 'GDACS மாற்றுப் பட்டியலில் எதுவும் இல்லை, ஆனால் அது ஒன்றைத் தவறவிடலாம்.',
@@ -1033,6 +1133,27 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     noWarningsShort: 'NDMA பட்டியலில் இங்கே எச்சரிக்கை இல்லை.',
     noWarnings: 'NDMA பட்டியலில் இந்தப் பகுதிக்கு அரசு எச்சரிக்கை எதுவும் கிடைக்கவில்லை.',
     warnings: 'இந்தப் பகுதிக்கு உள்ள அரசு எச்சரிக்கைகள்: {n}. அவற்றைப் பின்பற்றுங்கள்.',
+    landWarning:
+      '{area} பகுதிக்கு {hazard} பற்றிய அரசு எச்சரிக்கை உள்ளது. அது உங்கள் துறைமுகத்தையோ மீன்பிடிப் பகுதியையோ பாதிக்குமா என்று என்னால் உறுதிப்படுத்த முடியவில்லை.',
+    personalWarning:
+      '{area} பகுதிக்கு {hazard} பற்றிய அரசு எச்சரிக்கை உள்ளது. உங்களையும் உடன் வருபவர்களையும் கவனித்துக்கொள்ளுங்கள்.',
+    unclearWarning:
+      'இந்த அரசு எச்சரிக்கை உங்கள் துறைமுகத்தையோ மீன்பிடிப் பகுதியையோ பாதிக்குமா என்று என்னால் உறுதிப்படுத்த முடியவில்லை:',
+    noSeaWarnings:
+      'NDMA பட்டியலில் இந்தப் பகுதிக்குக் கடல் அல்லது புயல் பற்றிய அரசு எச்சரிக்கை எதுவும் கிடைக்கவில்லை.',
+    hzFire: 'காட்டுத் தீ',
+    hzFlood: 'வெள்ளம்',
+    hzLandslide: 'நிலச்சரிவு',
+    hzAvalanche: 'பனிச்சரிவு',
+    hzHeat: 'வெப்பம்',
+    hzCold: 'குளிர்',
+    borderGapPlace:
+      '{place} இலிருந்து {country} கடல் எல்லை எவ்வளவு தூரம் என்று என்னால் உறுதியாகச் சொல்ல முடியவில்லை.',
+    areaMaybeShort:
+      'ஒரு பாதுகாக்கப்பட்ட கடல் பகுதி அருகில் இருக்கலாம். புறப்படும் முன் உங்கள் துறைமுகத்தில் கேளுங்கள்.',
+    borderPlaceApprox:
+      'இது தோராயமானது; அந்த இடத்திலிருந்து அளந்தது, உங்கள் படகிலிருந்து அல்ல. அரசின் கடல்வழித் தகவலைப் பாருங்கள்.',
+    fromPlace: 'பகுதிகளின் தூரம் {place} இலிருந்து நேர்கோட்டில்.',
     calmButWarned: 'கணிப்பு அமைதியாக உள்ளது, ஆனாலும் அரசு எச்சரிக்கையைப் பின்பற்றுங்கள்.',
     bulletin: 'புதிய அரசு கடல் அறிக்கையைப் படிக்க முடியவில்லை, அதனால் கிளம்பும் முன் துறைமுகத்தில் கேளுங்கள்.',
     bulletinSea: 'புதிய அரசு கடல் அறிக்கையைப் படிக்க முடியவில்லை. துறைமுகத்துடன் தொடர்பில் இருங்கள்.',
@@ -1085,7 +1206,6 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'சமீபத்தில் {where} வேறு எந்த SaagarDrishti பயனரும் எதுவும் பகிரவில்லை. கடல் காலியாக உள்ளது என்று அர்த்தம் இல்லை.',
     communityUnread: 'மீனவர்கள் பகிர்வதை இப்போது படிக்க முடியவில்லை, அதனால் கூட்டம் பற்றிச் சொல்ல முடியாது.',
     fewest: 'ஒப்பிட முடிந்த மண்டலங்களில் மண்டலம் {n} இல் குறைந்த படகுகளே சொல்லப்பட்டுள்ளன.',
-    fewestUnknown: 'எந்த மண்டலத்தில் குறைந்த படகுகள் என்று சொல்லப் போதுமான தகவல் இல்லை.',
     onlyUsers: 'SaagarDrishti பயன்படுத்தும் படகுகள் மட்டுமே எண்ணப்படுகின்றன, வேறு படகுகளும் இருக்கலாம்.',
     unverified: 'இவை மீனவர்கள் சொன்னவை, சரிபார்க்கப்படவில்லை.',
     GOOD_CATCH: 'நல்ல பிடிப்பு',
@@ -1176,6 +1296,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'புதிய அரசு கடல் அறிக்கையையும், அரசு புயல் மற்றும் துறைமுக எச்சரிக்கைகளையும் பார்க்க முடியவில்லை.',
   },
   te: {
+    ...QUESTION_TEXT.te!,
+    ...ACTIVITY_TEXT.te!,
     near: '{place} దగ్గర',
     nearYou: 'మీ దగ్గర',
     whenNow: 'వచ్చే 12 గంటల్లో',
@@ -1183,7 +1305,10 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     whenTomorrow: 'రేపు',
     whenDate: '{date} న',
     thisIsFor: 'ఈ సమాచారం {x} కోసం.',
-    nearestPort: 'మీరు సముద్రానికి కొంచెం దూరంలో ఉన్నారు, కాబట్టి ఇది దగ్గరి ఓడరేవు {place} కోసం, మీ నుంచి {d} km.',
+    nearestPort:
+      'మీరు సముద్రానికి కొంచెం దూరంలో ఉన్నారు, కాబట్టి ఇది దగ్గరి ఓడరేవు {place} కోసం, మీ నుంచి {d} km (నేరు దూరం).',
+    leavingNow: 'ఇప్పుడు మీరు {place} నుంచి బయలుదేరతారు.',
+    noHarbourThere: '{place} దగ్గర నాకు ఏ రేవూ తెలియదు. నా జాబితాలో దగ్గరిది {harbour}, {d} km (నేరు దూరం).',
     askHarbour: 'మీరు ఏ ఓడరేవు నుంచి బయలుదేరుతున్నారు?',
     askHarbourNear: 'మీకు దగ్గరగా ఉన్నవి: {list}.',
     posOld: 'మీ స్థానం {n} నిమిషాల పాతది. ఆ తర్వాత కదిలి ఉంటే, కొత్తగా తీసుకుని మళ్లీ అడగండి.',
@@ -1247,7 +1372,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     outlookChanceHigh: '{day} నాటికి వాయుగుండం ఏర్పడే అవకాశం ఎక్కువగా ఉంది.',
     outlookChanceNil: 'IMD అవుట్‌లుక్‌లో {day} వరకు అక్కడ వాయుగుండం ఏర్పడుతున్నట్లు చూపలేదు. పరిస్థితి మారవచ్చు.',
     outlookNotCoast: 'ఇది మొత్తం సముద్రానికి సంబంధించినది, మీ ఓడరేవుకు హెచ్చరిక కాదు.',
-    outlookUnread: '{sea}: IMD ఉష్ణమండల అవుట్‌లుక్‌ను చదవలేకపోయాను.',
+    outlookUnread: '{sea}: IMD తుఫాను ముందస్తు సమాచారాన్ని చదవలేకపోయాను.',
+    outlookUnreadMeans: 'అంటే తుఫాను రాదని కాదు.',
     outlookNotGiven: 'ఆ తర్వాతి రోజులకు అవుట్‌లుక్ ఏ అవకాశమూ చెప్పలేదు.',
     outlookNoFigures: 'ఈ రోజులకు అవుట్‌లుక్ ఏ అవకాశమూ చెప్పలేదు.',
     cycloneBackupNoneShort: 'GDACS ప్రత్యామ్నాయ జాబితాలో ఏదీ లేదు, కానీ అది ఒకదాన్ని వదిలేయవచ్చు.',
@@ -1265,6 +1391,21 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     noWarningsShort: 'NDMA జాబితాలో ఇక్కడికి హెచ్చరిక లేదు.',
     noWarnings: 'NDMA జాబితాలో ఈ ప్రాంతానికి ప్రభుత్వ హెచ్చరిక కనిపించలేదు.',
     warnings: 'ఈ ప్రాంతానికి ఉన్న ప్రభుత్వ హెచ్చరికలు: {n}. వాటిని పాటించండి.',
+    landWarning:
+      '{area}కు {hazard} గురించి ప్రభుత్వ హెచ్చరిక ఉంది. అది మీ ఓడరేవును లేదా చేపల వేట ప్రాంతాన్ని ప్రభావితం చేస్తుందో లేదో నిర్ధారించలేకపోయాను.',
+    personalWarning: '{area}కు {hazard} గురించి ప్రభుత్వ హెచ్చరిక ఉంది. మీరు, మీ తోటివారు జాగ్రత్తగా ఉండండి.',
+    unclearWarning: 'ఈ ప్రభుత్వ హెచ్చరిక మీ ఓడరేవును లేదా చేపల వేట ప్రాంతాన్ని ప్రభావితం చేస్తుందో లేదో నిర్ధారించలేకపోయాను:',
+    noSeaWarnings: 'NDMA జాబితాలో ఈ ప్రాంతానికి సముద్రం లేదా తుఫాను గురించిన ప్రభుత్వ హెచ్చరిక ఏదీ కనిపించలేదు.',
+    hzFire: 'అడవి మంటలు',
+    hzFlood: 'వరద',
+    hzLandslide: 'కొండచరియలు విరిగిపడటం',
+    hzAvalanche: 'హిమపాతం',
+    hzHeat: 'వేడి',
+    hzCold: 'చలి',
+    borderGapPlace: '{place} నుండి {country} సముద్ర సరిహద్దు ఎంత దూరమో నేను ఖచ్చితంగా చెప్పలేను.',
+    areaMaybeShort: 'ఒక సంరక్షిత సముద్ర ప్రాంతం దగ్గరలో ఉండవచ్చు. బయలుదేరే ముందు మీ ఓడరేవులో అడగండి.',
+    borderPlaceApprox: 'ఇది సుమారుగా, ఆ ప్రదేశం నుండి కొలిచింది, మీ పడవ నుండి కాదు. అధికారిక నావిగేషన్ సమాచారం చూడండి.',
+    fromPlace: 'ప్రాంతాల దూరాలు {place} నుండి సరళ రేఖలో ఉన్నాయి.',
     calmButWarned: 'అంచనా ప్రశాంతంగా ఉంది, అయినా ప్రభుత్వ హెచ్చరికను పాటించండి.',
     bulletin: 'తాజా ప్రభుత్వ సముద్ర బులెటిన్ చదవలేకపోయాను, కాబట్టి బయలుదేరే ముందు ఓడరేవులో అడగండి.',
     bulletinSea: 'తాజా ప్రభుత్వ సముద్ర బులెటిన్ చదవలేకపోయాను. మీ ఓడరేవుతో మాట్లాడుతూ ఉండండి.',
@@ -1311,7 +1452,6 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     quiet: 'ఇటీవల {where} వేరే SaagarDrishti వాడుకరి ఎవరూ ఏమీ పంచుకోలేదు. అంటే సముద్రం ఖాళీగా ఉందని కాదు.',
     communityUnread: 'మత్స్యకారులు పంచుకునేవి ఇప్పుడు చదవలేకపోయాను, కాబట్టి రద్దీ గురించి చెప్పలేను.',
     fewest: 'పోల్చగలిగిన ప్రాంతాల్లో ప్రాంతం {n} లో తక్కువ పడవలు ఉన్నట్టు సమాచారం.',
-    fewestUnknown: 'ఏ ప్రాంతంలో తక్కువ పడవలు ఉన్నాయో చెప్పడానికి తగినంత సమాచారం లేదు.',
     onlyUsers: 'SaagarDrishti వాడే పడవలనే లెక్కిస్తాం, అక్కడ వేరేవి కూడా ఉండవచ్చు.',
     unverified: 'ఇవి మత్స్యకారులు చెప్పినవి, నిర్ధారించినవి కావు.',
     GOOD_CATCH: 'మంచి వేట',
@@ -1391,6 +1531,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     gapAllOfficial: 'తాజా ప్రభుత్వ సముద్ర బులెటిన్‌ను, ప్రభుత్వ తుఫాను, ఓడరేవు హెచ్చరికలను చూడలేకపోయాను.',
   },
   ml: {
+    ...QUESTION_TEXT.ml!,
+    ...ACTIVITY_TEXT.ml!,
     near: '{place} സമീപം',
     nearYou: 'നിങ്ങളുടെ അടുത്ത്',
     whenNow: 'അടുത്ത 12 മണിക്കൂറിൽ',
@@ -1399,7 +1541,10 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     whenDate: '{date}',
     thisIsFor: 'ഇത് {x} സംബന്ധിച്ചാണ്.',
     nearestPort:
-      'നിങ്ങൾ കടലിൽ നിന്ന് അല്പം അകലെയാണ്, അതിനാൽ ഇത് ഏറ്റവും അടുത്ത തുറമുഖമായ {place} സംബന്ധിച്ചാണ്, നിങ്ങളിൽ നിന്ന് {d} km.',
+      'നിങ്ങൾ കടലിൽ നിന്ന് അല്പം അകലെയാണ്, അതിനാൽ ഇത് ഏറ്റവും അടുത്ത തുറമുഖമായ {place} സംബന്ധിച്ചാണ്, നിങ്ങളിൽ നിന്ന് {d} km (നേർരേഖാ ദൂരം).',
+    leavingNow: 'ഇനി നിങ്ങൾ {place} നിന്നാണ് പുറപ്പെടുന്നത്.',
+    noHarbourThere:
+      '{place} എന്നിടത്ത് ഒരു തുറമുഖവും എനിക്കറിയില്ല. എന്റെ പട്ടികയിൽ ഏറ്റവും അടുത്തത് {harbour}, {d} km (നേർരേഖാ ദൂരം).',
     askHarbour: 'ഏത് തുറമുഖത്തു നിന്നാണ് പുറപ്പെടുന്നത്?',
     askHarbourNear: 'നിങ്ങൾക്ക് അടുത്തുള്ളവ: {list}.',
     posOld: 'നിങ്ങളുടെ സ്ഥാനം {n} മിനിറ്റ് പഴയതാണ്. അതിനുശേഷം നീങ്ങിയെങ്കിൽ പുതുക്കി വീണ്ടും ചോദിക്കുക.',
@@ -1464,7 +1609,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     outlookChanceNil:
       'IMD ഔട്ട്‌ലുക്കിൽ {day} വരെ അവിടെ തീവ്ര ന്യൂനമർദ്ദം രൂപപ്പെടുന്നതായി കാണിക്കുന്നില്ല. സ്ഥിതി മാറാം.',
     outlookNotCoast: 'ഇത് കടലിന് മൊത്തമായുള്ളതാണ്, നിങ്ങളുടെ തുറമുഖത്തിനുള്ള മുന്നറിയിപ്പല്ല.',
-    outlookUnread: '{sea}: IMD-യുടെ ഉഷ്ണമേഖലാ ഔട്ട്‌ലുക്ക് വായിക്കാനായില്ല.',
+    outlookUnread: '{sea}: IMD-യുടെ കൊടുങ്കാറ്റ് പ്രവചനം വായിക്കാനായില്ല.',
+    outlookUnreadMeans: 'കൊടുങ്കാറ്റ് വരില്ലെന്ന് ഇതിനർത്ഥമില്ല.',
     outlookNotGiven: 'അതിനു ശേഷമുള്ള ദിവസങ്ങൾക്ക് ഔട്ട്‌ലുക്ക് സാധ്യതയൊന്നും പറയുന്നില്ല.',
     outlookNoFigures: 'ഈ ദിവസങ്ങൾക്ക് ഔട്ട്‌ലുക്ക് സാധ്യതയൊന്നും പറയുന്നില്ല.',
     cycloneBackupNoneShort: 'GDACS എന്ന പകരം പട്ടികയിൽ ഒന്നുമില്ല, പക്ഷേ അത് ഒന്ന് വിട്ടുപോയേക്കാം.',
@@ -1482,6 +1628,25 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     noWarningsShort: 'NDMA പട്ടികയിൽ ഇവിടെ മുന്നറിയിപ്പില്ല.',
     noWarnings: 'NDMA പട്ടികയിൽ ഈ പ്രദേശത്തിന് ഔദ്യോഗിക മുന്നറിയിപ്പ് കണ്ടില്ല.',
     warnings: 'ഈ പ്രദേശത്തുള്ള ഔദ്യോഗിക മുന്നറിയിപ്പുകൾ: {n}. അവ പാലിക്കുക.',
+    landWarning:
+      '{area} പ്രദേശത്തിന് {hazard} സംബന്ധിച്ച ഔദ്യോഗിക മുന്നറിയിപ്പുണ്ട്. അത് നിങ്ങളുടെ തുറമുഖത്തെയോ മീൻപിടിത്ത സ്ഥലത്തെയോ ബാധിക്കുമോ എന്ന് എനിക്ക് ഉറപ്പിക്കാനായില്ല.',
+    personalWarning:
+      '{area} പ്രദേശത്തിന് {hazard} സംബന്ധിച്ച ഔദ്യോഗിക മുന്നറിയിപ്പുണ്ട്. നിങ്ങളും കൂടെയുള്ളവരും ശ്രദ്ധിക്കുക.',
+    unclearWarning:
+      'ഈ ഔദ്യോഗിക മുന്നറിയിപ്പ് നിങ്ങളുടെ തുറമുഖത്തെയോ മീൻപിടിത്ത സ്ഥലത്തെയോ ബാധിക്കുമോ എന്ന് എനിക്ക് ഉറപ്പിക്കാനായില്ല:',
+    noSeaWarnings:
+      'NDMA പട്ടികയിൽ ഈ പ്രദേശത്തിന് കടലിനെയോ കൊടുങ്കാറ്റിനെയോ കുറിച്ചുള്ള ഔദ്യോഗിക മുന്നറിയിപ്പ് കണ്ടില്ല.',
+    hzFire: 'കാട്ടുതീ',
+    hzFlood: 'വെള്ളപ്പൊക്കം',
+    hzLandslide: 'മണ്ണിടിച്ചിൽ',
+    hzAvalanche: 'ഹിമപാതം',
+    hzHeat: 'ചൂട്',
+    hzCold: 'തണുപ്പ്',
+    borderGapPlace: '{place} നിന്ന് {country} സമുദ്രാതിർത്തി എത്ര ദൂരെയാണെന്ന് എനിക്ക് ഉറപ്പിച്ച് പറയാനാവില്ല.',
+    areaMaybeShort: 'ഒരു സംരക്ഷിത സമുദ്ര പ്രദേശം അടുത്തുണ്ടാകാം. പുറപ്പെടും മുമ്പ് നിങ്ങളുടെ തുറമുഖത്ത് ചോദിക്കുക.',
+    borderPlaceApprox:
+      'ഇത് ഏകദേശമാണ്; ആ സ്ഥലത്ത് നിന്ന് അളന്നത്, നിങ്ങളുടെ ബോട്ടിൽ നിന്നല്ല. ഔദ്യോഗിക നാവിഗേഷൻ വിവരങ്ങൾ നോക്കുക.',
+    fromPlace: 'പ്രദേശങ്ങളിലേക്കുള്ള ദൂരം {place} നിന്ന് നേർരേഖയിലാണ്.',
     calmButWarned: 'പ്രവചനം ശാന്തമാണ്, എങ്കിലും ഔദ്യോഗിക മുന്നറിയിപ്പ് പാലിക്കുക.',
     bulletin: 'പുതിയ ഔദ്യോഗിക കടൽ ബുള്ളറ്റിൻ വായിക്കാനായില്ല, അതിനാൽ പുറപ്പെടും മുൻപ് തുറമുഖത്ത് ചോദിക്കുക.',
     bulletinSea: 'പുതിയ ഔദ്യോഗിക കടൽ ബുള്ളറ്റിൻ വായിക്കാനായില്ല. തുറമുഖവുമായി ബന്ധം പുലർത്തുക.',
@@ -1534,7 +1699,6 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'അടുത്തിടെ {where} മറ്റൊരു SaagarDrishti ഉപയോക്താവും ഒന്നും പങ്കിട്ടിട്ടില്ല. കടൽ ഒഴിഞ്ഞിരിക്കുന്നു എന്നല്ല അർത്ഥം.',
     communityUnread: 'മത്സ്യത്തൊഴിലാളികൾ പങ്കിടുന്നത് ഇപ്പോൾ വായിക്കാനായില്ല, അതിനാൽ തിരക്ക് പറയാനാവില്ല.',
     fewest: 'താരതമ്യം ചെയ്യാനായ മേഖലകളിൽ മേഖല {n} ലാണ് കുറച്ച് വള്ളങ്ങൾ റിപ്പോർട്ട് ചെയ്തത്.',
-    fewestUnknown: 'ഏത് മേഖലയിലാണ് വള്ളങ്ങൾ കുറവെന്ന് പറയാൻ വേണ്ടത്ര വിവരമില്ല.',
     onlyUsers: 'SaagarDrishti ഉപയോഗിക്കുന്ന വള്ളങ്ങൾ മാത്രമേ എണ്ണുന്നുള്ളൂ, മറ്റുള്ളവയും ഉണ്ടാകാം.',
     unverified: 'ഇവ മത്സ്യത്തൊഴിലാളികൾ പറഞ്ഞതാണ്, സ്ഥിരീകരിച്ചതല്ല.',
     GOOD_CATCH: 'നല്ല മീൻപിടിത്തം',
@@ -1620,6 +1784,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     gapAllOfficial: 'പുതിയ ഔദ്യോഗിക കടൽ ബുള്ളറ്റിനും ഔദ്യോഗിക ചുഴലിക്കാറ്റ്, തുറമുഖ മുന്നറിയിപ്പുകളും നോക്കാനായില്ല.',
   },
   kn: {
+    ...QUESTION_TEXT.kn!,
+    ...ACTIVITY_TEXT.kn!,
     near: '{place} ಬಳಿ',
     nearYou: 'ನಿಮ್ಮ ಹತ್ತಿರ',
     whenNow: 'ಮುಂದಿನ 12 ಗಂಟೆಗಳಲ್ಲಿ',
@@ -1628,7 +1794,10 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     whenDate: '{date} ರಂದು',
     thisIsFor: 'ಈ ಮಾಹಿತಿ {x} ಕುರಿತು.',
     nearestPort:
-      'ನೀವು ಸಮುದ್ರದಿಂದ ಸ್ವಲ್ಪ ದೂರದಲ್ಲಿದ್ದೀರಿ, ಹಾಗಾಗಿ ಇದು ಹತ್ತಿರದ ಬಂದರು {place} ಕುರಿತು, ನಿಮ್ಮಿಂದ {d} km.',
+      'ನೀವು ಸಮುದ್ರದಿಂದ ಸ್ವಲ್ಪ ದೂರದಲ್ಲಿದ್ದೀರಿ, ಹಾಗಾಗಿ ಇದು ಹತ್ತಿರದ ಬಂದರು {place} ಕುರಿತು, ನಿಮ್ಮಿಂದ {d} km (ನೇರ ದೂರ).',
+    leavingNow: 'ಈಗ ನೀವು {place} ನಿಂದ ಹೊರಡುತ್ತೀರಿ.',
+    noHarbourThere:
+      '{place} ನಲ್ಲಿ ಯಾವ ಬಂದರೂ ನನಗೆ ಗೊತ್ತಿಲ್ಲ. ನನ್ನ ಪಟ್ಟಿಯಲ್ಲಿ ಹತ್ತಿರದ್ದು {harbour}, {d} km (ನೇರ ದೂರ).',
     askHarbour: 'ನೀವು ಯಾವ ಬಂದರಿನಿಂದ ಹೊರಡುತ್ತೀರಿ?',
     askHarbourNear: 'ನಿಮಗೆ ಹತ್ತಿರ ಇರುವವು: {list}.',
     posOld: 'ನಿಮ್ಮ ಸ್ಥಳ {n} ನಿಮಿಷ ಹಳೆಯದು. ಆಮೇಲೆ ನೀವು ಮುಂದೆ ಹೋಗಿದ್ದರೆ, ಹೊಸದಾಗಿ ಪಡೆದು ಮತ್ತೆ ಕೇಳಿ.',
@@ -1692,7 +1861,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     outlookChanceHigh: '{day} ಸುಮಾರಿಗೆ ವಾಯುಭಾರ ಕುಸಿತ ಉಂಟಾಗುವ ಹೆಚ್ಚಿನ ಸಾಧ್ಯತೆ ಇದೆ.',
     outlookChanceNil: '{day} ವರೆಗೆ ಅಲ್ಲಿ ವಾಯುಭಾರ ಕುಸಿತ ಉಂಟಾಗುವ ಸೂಚನೆ ಇಲ್ಲ. ಪರಿಸ್ಥಿತಿ ಬದಲಾಗಬಹುದು.',
     outlookNotCoast: 'ಇದು ಇಡೀ ಸಮುದ್ರಕ್ಕೆ, ನಿಮ್ಮ ಬಂದರಿನ ಎಚ್ಚರಿಕೆ ಅಲ್ಲ.',
-    outlookUnread: '{sea}: IMD ಯ ಉಷ್ಣವಲಯದ ಔಟ್‌ಲುಕ್ ಓದಲು ಆಗಲಿಲ್ಲ.',
+    outlookUnread: '{sea}: IMD ಯ ಚಂಡಮಾರುತ ಮುನ್ಸೂಚನೆ ಓದಲು ಆಗಲಿಲ್ಲ.',
+    outlookUnreadMeans: 'ಚಂಡಮಾರುತ ಬರುವುದಿಲ್ಲ ಎಂದು ಇದರ ಅರ್ಥವಲ್ಲ.',
     outlookNotGiven: 'ಅದರ ನಂತರದ ದಿನಗಳಿಗೆ ಔಟ್‌ಲುಕ್ ಯಾವುದೇ ಸಾಧ್ಯತೆ ಹೇಳಿಲ್ಲ.',
     outlookNoFigures: 'ಈ ದಿನಗಳಿಗೆ ಔಟ್‌ಲುಕ್ ಯಾವುದೇ ಸಾಧ್ಯತೆ ಹೇಳಿಲ್ಲ.',
     cycloneBackupNoneShort: 'ಬದಲಿ ಪಟ್ಟಿಯಲ್ಲಿ (GDACS) ಯಾವ ಚಂಡಮಾರುತವೂ ಇಲ್ಲ, ಆದರೆ ಅದು ಕೆಲವನ್ನು ತಪ್ಪಿಸಬಹುದು.',
@@ -1710,6 +1880,22 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     noWarningsShort: 'NDMA ಪಟ್ಟಿಯಲ್ಲಿ ಇಲ್ಲಿಗೆ ಎಚ್ಚರಿಕೆ ಇಲ್ಲ.',
     noWarnings: 'NDMA ಪಟ್ಟಿಯಲ್ಲಿ ಈ ಪ್ರದೇಶಕ್ಕೆ ಸರ್ಕಾರಿ ಎಚ್ಚರಿಕೆ ಕಾಣಲಿಲ್ಲ.',
     warnings: 'ಈ ಪ್ರದೇಶಕ್ಕೆ ಇರುವ ಸರ್ಕಾರಿ ಎಚ್ಚರಿಕೆಗಳು: {n}. ಅವನ್ನು ಪಾಲಿಸಿ.',
+    landWarning:
+      '{area} ಪ್ರದೇಶಕ್ಕೆ {hazard} ಕುರಿತ ಸರ್ಕಾರಿ ಎಚ್ಚರಿಕೆ ಇದೆ. ಅದು ನಿಮ್ಮ ಬಂದರು ಅಥವಾ ಮೀನುಗಾರಿಕೆ ಪ್ರದೇಶದ ಮೇಲೆ ಪರಿಣಾಮ ಬೀರುತ್ತದೆಯೇ ಎಂದು ಖಚಿತಪಡಿಸಲು ಆಗಲಿಲ್ಲ.',
+    personalWarning: '{area} ಪ್ರದೇಶಕ್ಕೆ {hazard} ಕುರಿತ ಸರ್ಕಾರಿ ಎಚ್ಚರಿಕೆ ಇದೆ. ನೀವು ಮತ್ತು ಜೊತೆಗಿರುವವರು ಜಾಗ್ರತೆಯಿಂದಿರಿ.',
+    unclearWarning:
+      'ಈ ಸರ್ಕಾರಿ ಎಚ್ಚರಿಕೆ ನಿಮ್ಮ ಬಂದರು ಅಥವಾ ಮೀನುಗಾರಿಕೆ ಪ್ರದೇಶದ ಮೇಲೆ ಪರಿಣಾಮ ಬೀರುತ್ತದೆಯೇ ಎಂದು ಖಚಿತಪಡಿಸಲು ಆಗಲಿಲ್ಲ:',
+    noSeaWarnings: 'NDMA ಪಟ್ಟಿಯಲ್ಲಿ ಈ ಪ್ರದೇಶಕ್ಕೆ ಸಮುದ್ರ ಅಥವಾ ಬಿರುಗಾಳಿಯ ಸರ್ಕಾರಿ ಎಚ್ಚರಿಕೆ ಕಾಣಲಿಲ್ಲ.',
+    hzFire: 'ಕಾಡ್ಗಿಚ್ಚು',
+    hzFlood: 'ಪ್ರವಾಹ',
+    hzLandslide: 'ಭೂಕುಸಿತ',
+    hzAvalanche: 'ಹಿಮಕುಸಿತ',
+    hzHeat: 'ಬಿಸಿಲು',
+    hzCold: 'ಚಳಿ',
+    borderGapPlace: '{place} ನಿಂದ {country} ಸಮುದ್ರ ಗಡಿ ಎಷ್ಟು ದೂರ ಎಂದು ಖಚಿತವಾಗಿ ಹೇಳಲಾರೆ.',
+    areaMaybeShort: 'ಒಂದು ಸಂರಕ್ಷಿತ ಸಮುದ್ರ ಪ್ರದೇಶ ಹತ್ತಿರದಲ್ಲಿರಬಹುದು. ಹೊರಡುವ ಮೊದಲು ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.',
+    borderPlaceApprox: 'ಇದು ಅಂದಾಜು; ಆ ಜಾಗದಿಂದ ಅಳೆದದ್ದು, ನಿಮ್ಮ ದೋಣಿಯಿಂದ ಅಲ್ಲ. ಅಧಿಕೃತ ನೌಕಾಯಾನ ಮಾಹಿತಿ ನೋಡಿ.',
+    fromPlace: 'ಪ್ರದೇಶಗಳ ದೂರ {place} ನಿಂದ ನೇರ ರೇಖೆಯಲ್ಲಿದೆ.',
     calmButWarned: 'ಮುನ್ಸೂಚನೆ ಶಾಂತವಾಗಿದೆ, ಆದರೂ ಸರ್ಕಾರಿ ಎಚ್ಚರಿಕೆಯನ್ನು ಪಾಲಿಸಿ.',
     bulletin: 'ಇತ್ತೀಚಿನ ಸರ್ಕಾರಿ ಸಮುದ್ರ ಬುಲೆಟಿನ್ ಓದಲು ಆಗಲಿಲ್ಲ, ಹಾಗಾಗಿ ಹೊರಡುವ ಮೊದಲು ನಿಮ್ಮ ಬಂದರಿನಲ್ಲಿ ಕೇಳಿ.',
     bulletinSea: 'ಇತ್ತೀಚಿನ ಸರ್ಕಾರಿ ಸಮುದ್ರ ಬುಲೆಟಿನ್ ಓದಲು ಆಗಲಿಲ್ಲ. ನಿಮ್ಮ ಬಂದರಿನ ಸಂಪರ್ಕದಲ್ಲಿರಿ.',
@@ -1758,7 +1944,6 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     quiet: 'ಇತ್ತೀಚೆಗೆ {where} ಬೇರೆ ಯಾವ SaagarDrishti ಬಳಕೆದಾರರೂ ಏನನ್ನೂ ಹಂಚಿಲ್ಲ. ಹಾಗೆಂದರೆ ಸಮುದ್ರ ಖಾಲಿ ಎಂದಲ್ಲ.',
     communityUnread: 'ಮೀನುಗಾರರು ಹಂಚುತ್ತಿರುವುದನ್ನು ಈಗ ಓದಲು ಆಗಲಿಲ್ಲ, ಹಾಗಾಗಿ ಜನದಟ್ಟಣೆ ಹೇಳಲಾರೆ.',
     fewest: 'ಹೋಲಿಸಲು ಆದ ವಲಯಗಳಲ್ಲಿ ವಲಯ {n} ರಲ್ಲಿ ಕಡಿಮೆ ದೋಣಿಗಳ ವರದಿ ಇದೆ.',
-    fewestUnknown: 'ಯಾವ ವಲಯದಲ್ಲಿ ಕಡಿಮೆ ದೋಣಿಗಳಿವೆ ಎಂದು ಹೇಳಲು ಸಾಕಷ್ಟು ವರದಿಗಳಿಲ್ಲ.',
     onlyUsers: 'SaagarDrishti ಬಳಸುವ ದೋಣಿಗಳನ್ನು ಮಾತ್ರ ಎಣಿಸುತ್ತೇವೆ, ಬೇರೆಯವೂ ಅಲ್ಲಿರಬಹುದು.',
     unverified: 'ಇವು ಮೀನುಗಾರರು ತಿಳಿಸಿದ್ದು, ಪರಿಶೀಲಿಸಿದ್ದಲ್ಲ.',
     GOOD_CATCH: 'ಉತ್ತಮ ಹಿಡಿತ',
@@ -1839,6 +2024,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'ಇತ್ತೀಚಿನ ಅಧಿಕೃತ ಸಮುದ್ರ ಬುಲೆಟಿನ್, ಹಾಗೂ ಅಧಿಕೃತ ಚಂಡಮಾರುತ ಮತ್ತು ಬಂದರು ಎಚ್ಚರಿಕೆಗಳನ್ನು ಪರಿಶೀಲಿಸಲು ಸಾಧ್ಯವಾಗಿಲ್ಲ.',
   },
   gu: {
+    ...QUESTION_TEXT.gu!,
+    ...ACTIVITY_TEXT.gu!,
     near: '{place} પાસે',
     nearYou: 'તમારી પાસે',
     whenNow: 'આવતા 12 કલાકમાં',
@@ -1846,7 +2033,11 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     whenTomorrow: 'આવતીકાલે',
     whenDate: '{date} ના રોજ',
     thisIsFor: 'આ માહિતી {x} માટે છે.',
-    nearestPort: 'તમે દરિયાથી થોડા દૂર છો, એટલે આ સૌથી નજીકના બંદર {place} માટે છે, તમારાથી {d} km.',
+    nearestPort:
+      'તમે દરિયાથી થોડા દૂર છો, એટલે આ સૌથી નજીકના બંદર {place} માટે છે, તમારાથી {d} km (સીધું અંતર).',
+    leavingNow: 'હવે તમે {place} થી નીકળશો.',
+    noHarbourThere:
+      '{place} માં મને કોઈ બંદર ખબર નથી. મારી યાદીમાં સૌથી નજીક {harbour} છે, {d} km (સીધું અંતર).',
     askHarbour: 'તમે કયા બંદરેથી નીકળવાના છો?',
     askHarbourNear: 'તમારી સૌથી નજીક: {list}.',
     posOld: 'તમારું સ્થાન {n} મિનિટ જૂનું છે. ત્યાર પછી આગળ ગયા હો તો તાજું કરીને ફરી પૂછો.',
@@ -1910,7 +2101,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     outlookChanceHigh: '{day} આસપાસ ડિપ્રેશન બનવાની વધુ શક્યતા છે.',
     outlookChanceNil: 'IMD ના આઉટલુકમાં {day} સુધી ત્યાં ડિપ્રેશન બનતું બતાવ્યું નથી. પરિસ્થિતિ બદલાઈ શકે.',
     outlookNotCoast: 'આ આખા સમુદ્ર માટે છે, તમારા બંદરની ચેતવણી નથી.',
-    outlookUnread: '{sea}: IMD નો ઉષ્ણકટિબંધીય આઉટલુક હું વાંચી શક્યો નથી.',
+    outlookUnread: '{sea}: IMD ની વાવાઝોડાની આગાહી હું વાંચી શક્યો નથી.',
+    outlookUnreadMeans: 'આનો અર્થ એ નથી કે વાવાઝોડું નહીં આવે.',
     outlookNotGiven: 'તે પછીના દિવસો માટે આઉટલુક કોઈ શક્યતા આપતું નથી.',
     outlookNoFigures: 'આ દિવસો માટે આઉટલુક કોઈ શક્યતા આપતું નથી.',
     cycloneBackupNoneShort: 'GDACS વૈકલ્પિક યાદીમાં એક પણ નથી, પણ તે કોઈ ચૂકી શકે.',
@@ -1928,6 +2120,23 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     noWarningsShort: 'NDMA ની યાદીમાં અહીં માટે ચેતવણી નથી.',
     noWarnings: 'NDMA ની યાદીમાં આ વિસ્તાર માટે સરકારી ચેતવણી મળી નથી.',
     warnings: 'આ વિસ્તાર માટે લાગુ સરકારી ચેતવણીઓ: {n}. તેનું પાલન કરો.',
+    landWarning:
+      '{area} માટે {hazard} અંગે સરકારી ચેતવણી છે. તેની અસર તમારા બંદર કે માછીમારીના વિસ્તાર પર થશે કે નહીં તે હું ચોક્કસ કરી શક્યો નહીં.',
+    personalWarning: '{area} માટે {hazard} અંગે સરકારી ચેતવણી છે. પોતાનું અને સાથીઓનું ધ્યાન રાખો.',
+    unclearWarning:
+      'આ સરકારી ચેતવણીની અસર તમારા બંદર કે માછીમારીના વિસ્તાર પર થશે કે નહીં તે હું ચોક્કસ કરી શક્યો નહીં:',
+    noSeaWarnings: 'NDMA ની યાદીમાં આ વિસ્તાર માટે દરિયા કે વાવાઝોડાની કોઈ સરકારી ચેતવણી મળી નથી.',
+    hzFire: 'જંગલની આગ',
+    hzFlood: 'પૂર',
+    hzLandslide: 'ભૂસ્ખલન',
+    hzAvalanche: 'હિમપ્રપાત',
+    hzHeat: 'ગરમી',
+    hzCold: 'ઠંડી',
+    borderGapPlace: '{place} થી {country} ની દરિયાઈ સીમા કેટલી દૂર છે તે હું ચોક્કસ કહી શકતો નથી.',
+    areaMaybeShort: 'એક સંરક્ષિત દરિયાઈ વિસ્તાર નજીકમાં હોઈ શકે. નીકળતા પહેલાં તમારા બંદરે પૂછો.',
+    borderPlaceApprox:
+      'આ અંદાજિત છે અને તે જગ્યાએથી માપેલું છે, તમારી બોટથી નહીં. સત્તાવાર નૌકાયાન માહિતી જુઓ.',
+    fromPlace: 'વિસ્તારોનું અંતર {place} થી સીધી રેખામાં છે.',
     calmButWarned: 'આગાહી શાંત છે, છતાં સરકારી ચેતવણીનું પાલન કરો.',
     bulletin: 'તાજું સરકારી દરિયાઈ બુલેટિન હું વાંચી શક્યો નથી, એટલે નીકળતાં પહેલાં તમારા બંદરે પૂછો.',
     bulletinSea: 'તાજું સરકારી દરિયાઈ બુલેટિન હું વાંચી શક્યો નથી. તમારા બંદરના સંપર્કમાં રહો.',
@@ -1977,7 +2186,6 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'તાજેતરમાં {where} બીજા કોઈ SaagarDrishti વાપરનારે કંઈ શેર કર્યું નથી. એનો અર્થ એ નથી કે દરિયો ખાલી છે.',
     communityUnread: 'માછીમારો શું શેર કરે છે તે હમણાં વાંચી શકાયું નથી, એટલે ભીડ વિશે કહી શકતો નથી.',
     fewest: 'જે વિસ્તારો સરખાવી શકાયા, તેમાં વિસ્તાર {n} માં સૌથી ઓછી હોડીઓની ખબર છે.',
-    fewestUnknown: 'કયા વિસ્તારમાં ઓછી હોડીઓ છે તે કહેવા પૂરતી ખબર નથી.',
     onlyUsers: 'ફક્ત SaagarDrishti વાપરતી હોડીઓ ગણાય છે, ત્યાં બીજી પણ હોઈ શકે.',
     unverified: 'આ ખબર માછીમારોએ આપી છે, તેની ખાતરી થઈ નથી.',
     GOOD_CATCH: 'સારી પકડ',
@@ -2059,6 +2267,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     gapAllOfficial: 'તાજું સરકારી દરિયાઈ બુલેટિન, તેમજ સરકારી વાવાઝોડા અને બંદરની ચેતવણીઓ હું જોઈ શક્યો નથી.',
   },
   or: {
+    ...QUESTION_TEXT.or!,
+    ...ACTIVITY_TEXT.or!,
     near: '{place} ପାଖରେ',
     nearYou: 'ଆପଣଙ୍କ ପାଖରେ',
     whenNow: 'ଆଗାମୀ 12 ଘଣ୍ଟାରେ',
@@ -2066,7 +2276,11 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     whenTomorrow: 'ଆସନ୍ତାକାଲି',
     whenDate: '{date} ଦିନ',
     thisIsFor: 'ଏହି ସୂଚନା {x} ପାଇଁ।',
-    nearestPort: 'ଆପଣ ସମୁଦ୍ରରୁ ଟିକେ ଦୂରରେ ଅଛନ୍ତି, ତେଣୁ ଏହା ସବୁଠାରୁ ପାଖ ବନ୍ଦର {place} ପାଇଁ, ଆପଣଙ୍କଠାରୁ {d} km।',
+    nearestPort:
+      'ଆପଣ ସମୁଦ୍ରରୁ ଟିକେ ଦୂରରେ ଅଛନ୍ତି, ତେଣୁ ଏହା ସବୁଠାରୁ ପାଖ ବନ୍ଦର {place} ପାଇଁ, ଆପଣଙ୍କଠାରୁ {d} km (ସିଧା ଦୂରତା)।',
+    leavingNow: 'ଏବେ ଆପଣ {place} ରୁ ବାହାରିବେ।',
+    noHarbourThere:
+      '{place} ରେ ମୋତେ କୌଣସି ବନ୍ଦର ଜଣା ନାହିଁ। ମୋ ତାଲିକାରେ ସବୁଠାରୁ ପାଖ {harbour}, {d} km (ସିଧା ଦୂରତା)।',
     askHarbour: 'ଆପଣ କେଉଁ ବନ୍ଦରରୁ ବାହାରିବେ?',
     askHarbourNear: 'ଆପଣଙ୍କ ସବୁଠାରୁ ପାଖରେ: {list}।',
     posOld: 'ଆପଣଙ୍କ ସ୍ଥାନ {n} ମିନିଟ ପୁରୁଣା। ତା ପରେ ଆଗକୁ ଯାଇଥିଲେ, ନୂଆ କରି ନେଇ ପୁଣି ପଚାରନ୍ତୁ।',
@@ -2130,7 +2344,8 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     outlookChanceHigh: '{day} ବେଳକୁ ଅବପାତ ସୃଷ୍ଟି ହେବାର ଅଧିକ ସମ୍ଭାବନା ଅଛି।',
     outlookChanceNil: 'IMD ଆଉଟଲୁକରେ {day} ପର୍ଯ୍ୟନ୍ତ ସେଠାରେ ଅବପାତ ସୃଷ୍ଟି ହେବା ଦେଖାଯାଇନାହିଁ। ପରିସ୍ଥିତି ବଦଳିପାରେ।',
     outlookNotCoast: 'ଏହା ସମଗ୍ର ସମୁଦ୍ର ପାଇଁ, ଆପଣଙ୍କ ବନ୍ଦରର ଚେତାବନୀ ନୁହେଁ।',
-    outlookUnread: '{sea}: IMD ର ଉଷ୍ଣମଣ୍ଡଳୀୟ ଆଉଟଲୁକ୍ ମୁଁ ପଢ଼ିପାରିଲି ନାହିଁ।',
+    outlookUnread: '{sea}: IMD ର ଝଡ଼ ପୂର୍ବାନୁମାନ ମୁଁ ପଢ଼ିପାରିଲି ନାହିଁ।',
+    outlookUnreadMeans: 'ଏହାର ଅର୍ଥ ନୁହେଁ ଯେ ଝଡ଼ ଆସିବ ନାହିଁ।',
     outlookNotGiven: 'ତା ପରର ଦିନଗୁଡ଼ିକ ପାଇଁ ଆଉଟଲୁକ କୌଣସି ସମ୍ଭାବନା ଦେଇନାହିଁ।',
     outlookNoFigures: 'ଏହି ଦିନଗୁଡ଼ିକ ପାଇଁ ଆଉଟଲୁକ କୌଣସି ସମ୍ଭାବନା ଦେଇନାହିଁ।',
     cycloneBackupNoneShort: 'GDACS ବିକଳ୍ପ ତାଲିକାରେ କିଛି ନାହିଁ, କିନ୍ତୁ ଏହା ଗୋଟିଏ ଛାଡ଼ିପାରେ।',
@@ -2148,6 +2363,23 @@ const TEXT: Readonly<Record<string, Sentences>> = {
     noWarningsShort: 'NDMA ତାଲିକାରେ ଏଠା ପାଇଁ ଚେତାବନୀ ନାହିଁ।',
     noWarnings: 'NDMA ତାଲିକାରେ ଏହି ଅଞ୍ଚଳ ପାଇଁ ସରକାରୀ ଚେତାବନୀ ମିଳିଲା ନାହିଁ।',
     warnings: 'ଏହି ଅଞ୍ଚଳ ପାଇଁ ଥିବା ସରକାରୀ ଚେତାବନୀ: {n}। ସେଗୁଡ଼ିକ ମାନନ୍ତୁ।',
+    landWarning:
+      '{area} ପାଇଁ {hazard} ନେଇ ସରକାରୀ ଚେତାବନୀ ଅଛି। ଏହା ଆପଣଙ୍କ ବନ୍ଦର କିମ୍ବା ମାଛଧରା ଅଞ୍ଚଳ ଉପରେ ପ୍ରଭାବ ପକାଇବ କି ନାହିଁ, ମୁଁ ନିଶ୍ଚିତ କରିପାରିଲି ନାହିଁ।',
+    personalWarning: '{area} ପାଇଁ {hazard} ନେଇ ସରକାରୀ ଚେତାବନୀ ଅଛି। ନିଜର ଓ ସାଥୀମାନଙ୍କ ଯତ୍ନ ନିଅନ୍ତୁ।',
+    unclearWarning:
+      'ଏହି ସରକାରୀ ଚେତାବନୀ ଆପଣଙ୍କ ବନ୍ଦର କିମ୍ବା ମାଛଧରା ଅଞ୍ଚଳ ଉପରେ ପ୍ରଭାବ ପକାଇବ କି ନାହିଁ, ମୁଁ ନିଶ୍ଚିତ କରିପାରିଲି ନାହିଁ:',
+    noSeaWarnings: 'NDMA ତାଲିକାରେ ଏହି ଅଞ୍ଚଳ ପାଇଁ ସମୁଦ୍ର କିମ୍ବା ଝଡ଼ର କୌଣସି ସରକାରୀ ଚେତାବନୀ ମିଳିଲା ନାହିଁ।',
+    hzFire: 'ଜଙ୍ଗଲ ନିଆଁ',
+    hzFlood: 'ବନ୍ୟା',
+    hzLandslide: 'ଭୂସ୍ଖଳନ',
+    hzAvalanche: 'ହିମସ୍ଖଳନ',
+    hzHeat: 'ଗରମ',
+    hzCold: 'ଥଣ୍ଡା',
+    borderGapPlace: '{place} ରୁ {country} ସମୁଦ୍ର ସୀମା କେତେ ଦୂର, ମୁଁ ନିଶ୍ଚିତ କହିପାରିବି ନାହିଁ।',
+    areaMaybeShort: 'ଗୋଟିଏ ସଂରକ୍ଷିତ ସାମୁଦ୍ରିକ ଅଞ୍ଚଳ ପାଖରେ ଥାଇପାରେ। ବାହାରିବା ପୂର୍ବରୁ ଆପଣଙ୍କ ବନ୍ଦରରେ ପଚାରନ୍ତୁ।',
+    borderPlaceApprox:
+      'ଏହା ଆନୁମାନିକ, ଏବଂ ସେହି ଜାଗାରୁ ମପାଯାଇଛି, ଆପଣଙ୍କ ଡଙ୍ଗାରୁ ନୁହେଁ। ସରକାରୀ ନୌଚାଳନା ସୂଚନା ଦେଖନ୍ତୁ।',
+    fromPlace: 'ଅଞ୍ଚଳଗୁଡ଼ିକର ଦୂରତା {place} ରୁ ସିଧା ରେଖାରେ।',
     calmButWarned: 'ପୂର୍ବାନୁମାନ ଶାନ୍ତ ଅଛି, ତଥାପି ସରକାରୀ ଚେତାବନୀ ମାନନ୍ତୁ।',
     bulletin: 'ସଦ୍ୟତମ ସରକାରୀ ସମୁଦ୍ର ବୁଲେଟିନ ପଢ଼ିପାରିଲି ନାହିଁ, ତେଣୁ ବାହାରିବା ଆଗରୁ ଆପଣଙ୍କ ବନ୍ଦରରେ ପଚାରନ୍ତୁ।',
     bulletinSea: 'ସଦ୍ୟତମ ସରକାରୀ ସମୁଦ୍ର ବୁଲେଟିନ ପଢ଼ିପାରିଲି ନାହିଁ। ଆପଣଙ୍କ ବନ୍ଦର ସହ ଯୋଗାଯୋଗରେ ରୁହନ୍ତୁ।',
@@ -2195,7 +2427,6 @@ const TEXT: Readonly<Record<string, Sentences>> = {
       'ନିକଟରେ {where} ଅନ୍ୟ କୌଣସି SaagarDrishti ବ୍ୟବହାରକାରୀ କିଛି ଜଣାଇନାହାନ୍ତି। ଏହାର ଅର୍ଥ ନୁହେଁ ଯେ ସମୁଦ୍ର ଖାଲି ଅଛି।',
     communityUnread: 'ମତ୍ସ୍ୟଜୀବୀମାନେ କଣ ଜଣାଉଛନ୍ତି ଏବେ ପଢ଼ିହେଲା ନାହିଁ, ତେଣୁ ଭିଡ଼ କଥା କହିପାରିବି ନାହିଁ।',
     fewest: 'ତୁଳନା ହୋଇପାରିଥିବା ଅଞ୍ଚଳ ଭିତରୁ ଅଞ୍ଚଳ {n} ରେ ସବୁଠାରୁ କମ୍ ଡଙ୍ଗାର ଖବର ଅଛି।',
-    fewestUnknown: 'କେଉଁ ଅଞ୍ଚଳରେ କମ୍ ଡଙ୍ଗା ଅଛି କହିବା ପାଇଁ ଯଥେଷ୍ଟ ଖବର ନାହିଁ।',
     onlyUsers: 'କେବଳ SaagarDrishti ବ୍ୟବହାର କରୁଥିବା ଡଙ୍ଗା ଗଣାଯାଏ, ସେଠାରେ ଅନ୍ୟ ଡଙ୍ଗା ବି ଥାଇପାରେ।',
     unverified: 'ଏହି ଖବର ମତ୍ସ୍ୟଜୀବୀମାନଙ୍କର, ଯାଞ୍ଚ ହୋଇନାହିଁ।',
     GOOD_CATCH: 'ଭଲ ଧରା',

@@ -32,6 +32,7 @@ const unwrap = (raw: string): string =>
     .toUpperCase()
     .replace(/&AMP;/g, '&')
     .replace(/\\U2019/g, "'")
+    .replace(/\\U201[34]|[\u2013\u2014]/g, '-')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -61,6 +62,7 @@ const BANDS: Readonly<Record<string, GenesisChance | null>> = {
   NIL: 'nil',
   LOW: 'low',
   MOD: 'moderate',
+  MODERATE: 'moderate',
   HIGH: 'high',
   // IMD's sign that a depression has already formed.
   '-': null,
@@ -80,46 +82,80 @@ const SYSTEMS = [
   'CYCLONIC CIRCULATION',
 ] as const;
 
+const HERE = 'LAY|LIES|LAYS|PERSISTS?|PERSISTED';
+/** Said of a system that is there no more. */
+const GONE = /LESS[- ]MARKED|UNIMPORTANT|DISSIPATED/;
+
 /**
  * The strongest system said to be there now. A system "likely to intensify into
- * a depression" is not one now, so only what lies, lay, formed or persists counts.
+ * a depression" is not one now, so only what lies, lay, formed or persists counts:
+ * "lay as a depression", or "the low-pressure area lay over the same region".
  */
 function strongestNow(body: string): string | null {
+  const still = body.split(/(?<=\.) /).filter((sentence) => !GONE.test(sentence));
   for (const name of SYSTEMS) {
     const now = new RegExp(
-      String.raw`\b(?:LAY|LIES|LAYS|PERSISTS?|PERSISTED|FORMED|CONCENTRATED|INTENSIFIED|WEAKENED|MOVED)\b[^.]{0,80}?\b(?:AS|INTO) (?:AN? )?${name}\b`,
+      String.raw`\b(?:${HERE}|FORMED|CONCENTRATED|INTENSIFIED|WEAKENED|MOVED)\b[^.]{0,80}?\b(?:AS|INTO) (?:AN? )?${name}\b`,
     );
-    if (now.test(body)) return name.replace(/\[- \]/g, ' ').toLowerCase();
+    // A circulation is nearly always named beside a system, and is none by itself.
+    const named = new RegExp(String.raw`\b(?:THE|A|AN) ${name}\b[^.]*?\b(?:${HERE})\b`);
+    const there =
+      now.test(body) ||
+      (name !== 'CYCLONIC CIRCULATION' && still.some((sentence) => named.test(sentence)));
+    if (there) return name.replace(/\[- \]/g, ' ').toLowerCase();
   }
   return null;
 }
 
+const PERIODS = ['24', '24-48', '48-72', '72-96', '96-120', '120-144', '144-168'] as const;
+
+const SEA_HEADING = String.raw`BAY OF BENGAL ?:|ARABIAN SEA ?:`;
+
 const TABLE = new RegExp(
-  String.raw`PROBABILITY OF CYCLOGENESIS \(FORMATION OF DEPRESSION\) DURING NEXT 168 HRS: ?` +
-    String.raw`24 24-48 48-72 72-96 96-120 120-144 144-168 (?:HOURS ?){7}((?:(?:NIL|LOW|MOD|HIGH|-) ?){7})`,
+  String.raw`PROBABILITY OF CYCLOGENESIS \(FORMATION OF DEPRESSION\) DURING (?:THE )?NEXT 168 (?:HRS|HOURS) ?:` +
+    String.raw`(.*?)(?=\*? ?NOTE ?:|\(I\)|${SEA_HEADING}|REMARKS|PROBABILITY OF CYCLOGENESIS|$)`,
   'g',
 );
+
+/**
+ * The seven figures of one table, or null when it is not plainly seven periods
+ * with seven figures. IMD sends it row by row on one day and column by column on
+ * another, so the order of the cells is not relied on: the periods have to be all
+ * there and in their order, and so the figures. A cell too few, or a word not known,
+ * and none of it is used: a blank must never move Tuesday's chance to Monday.
+ */
+function readTable(table: string): Array<GenesisChance | null> | null {
+  const cells = table.split(' ').filter((cell) => cell !== '' && !/^(HOURS?|HRS?)$/.test(cell));
+  const periods = cells.filter((cell) => /^\d/.test(cell));
+  const figures = cells
+    .filter((cell) => !/^\d/.test(cell))
+    .map((cell) => cell.replace(/^-+$/, '-'));
+  const whole =
+    periods.join() === PERIODS.join() &&
+    figures.length === PERIODS.length &&
+    figures.every((figure) => figure in BANDS);
+  return whole ? figures.map((figure) => BANDS[figure] ?? null) : null;
+}
 
 function parseBasins(text: string, basedOn: number): OutlookBasin[] {
   const basins: OutlookBasin[] = [];
   let previousEnd = 0;
   for (const match of text.matchAll(TABLE)) {
     const before = text.slice(previousEnd, match.index);
-    const bay = before.lastIndexOf('BAY OF BENGAL:');
-    const arabian = before.lastIndexOf('ARABIAN SEA:');
+    const heading = [...before.matchAll(new RegExp(SEA_HEADING, 'g'))].at(-1);
     previousEnd = (match.index ?? 0) + match[0].length;
-    if (bay < 0 && arabian < 0) continue;
-    const basin = bay > arabian ? 'bay_of_bengal' : 'arabian_sea';
+    const figures = readTable(match[1] ?? '');
+    // Left out, the sea is one that could not be read, and the answer says so.
+    if (!heading || !figures) continue;
+    const basin = heading[0].startsWith('BAY') ? 'bay_of_bengal' : 'arabian_sea';
     if (basins.some((entry) => entry.basin === basin)) {
       throw new Error('The tropical outlook gives one sea twice');
     }
-    const body = before.slice(Math.max(bay, arabian)).replace(/^[A-Z ]+: ?/, '');
-    const words = (match[1] ?? '').trim().split(' ');
-    if (words.length !== 7) throw new Error('The outlook table does not have seven days');
-    const genesis: GenesisPeriod[] = words.map((word, day) => ({
+    const body = before.slice(heading.index + heading[0].length).trim();
+    const genesis: GenesisPeriod[] = figures.map((chance, day) => ({
       from: new Date(basedOn + day * 24 * HOUR).toISOString(),
       to: new Date(basedOn + (day + 1) * 24 * HOUR).toISOString(),
-      chance: BANDS[word] ?? null,
+      chance,
     }));
     const strongest = strongestNow(body);
     const mentions = /LOW[- ]PRESSURE|DEPRESSION|CYCLONIC (STORM|CIRCULATION)/.test(body);
@@ -132,6 +168,30 @@ function parseBasins(text: string, basedOn: number): OutlookBasin[] {
     });
   }
   return basins;
+}
+
+/** Between two seas' wind warnings. The text itself has no line breaks left. */
+const NEXT_WARNING = '\n';
+
+/** The wind and sea warnings of both seas. IMD leaves the part out when it has none. */
+function parseWarnings(text: string): Pick<TropicalOutlook, 'windWarning' | 'seaWarning'> {
+  const parts = text
+    .split(/\(I\) WIND WARNINGS? ?:/)
+    .slice(1)
+    .map(
+      (part) =>
+        part.split(
+          / (?:BAY OF BENGAL|(?<!(?:EAST|WEST|NORTH|SOUTH|CENTRAL) )ARABIAN SEA) ?:|REMARKS/,
+        )[0]!,
+    )
+    .map((part) => part.split(/\(II\) SEA CONDITIONS? ?:/));
+  const joined = (index: 0 | 1): string | null => {
+    const said = parts
+      .map((part) => (part[index] ?? '').replace(/=$/, '').trim().slice(0, 600))
+      .filter((words) => words !== '' && !/^NIL\.?$/.test(words));
+    return said.length > 0 ? said.join(NEXT_WARNING) : null;
+  };
+  return { windWarning: joined(0), seaWarning: joined(1) };
 }
 
 /** Throws on anything that is not plainly this outlook. Exported for tests. */
@@ -160,8 +220,6 @@ export function parseTropicalOutlook(raw: unknown): TropicalOutlook {
   if (basins.length === 0) {
     throw new Error('The tropical outlook has no table that can be read');
   }
-  const warning =
-    /\(I\) WIND WARNING: ?(.*?) ?\(II\) SEA CONDITIONS: ?(.*?) ?(?=ARABIAN SEA:|$)/.exec(text);
   return {
     id: heading,
     issuedBy: 'India Meteorological Department (RSMC New Delhi)',
@@ -169,14 +227,19 @@ export function parseTropicalOutlook(raw: unknown): TropicalOutlook {
     basedOn: new Date(basedOn).toISOString(),
     usableUntil: new Date(issuedAt + OUTLOOK_USABLE_HOURS * HOUR).toISOString(),
     basins,
-    windWarning: warning?.[1] ? warning[1].slice(0, 600) : null,
-    seaWarning: warning?.[2] ? warning[2].replace(/=$/, '').slice(0, 600) : null,
+    ...parseWarnings(text),
   };
 }
 
-/** The outlook, if still in use at `now`. An old copy says nothing about today. */
+/**
+ * The outlook, if still in use at `now`. An old copy says nothing about today, and
+ * one dated days ahead has its date wrong: it is not known what day it is about.
+ */
 export const outlookInUse = (outlook: TropicalOutlook, now = new Date()): TropicalOutlook | null =>
-  Date.parse(outlook.usableUntil) > now.getTime() ? outlook : null;
+  Date.parse(outlook.usableUntil) > now.getTime() &&
+  Date.parse(outlook.issuedAt) - 12 * HOUR <= now.getTime()
+    ? outlook
+    : null;
 
 /**
  * The end of the last period the outlook gives, whether or not with a figure:
@@ -224,22 +287,22 @@ export function outlookWarningFor(
   coast: string | null,
   at: GeoPoint | null = null,
 ): string | null {
-  const text = outlook.windWarning;
-  if (!coast || !text) return null;
+  if (!coast || !outlook.windWarning) return null;
   const state = COASTS.find(({ name }) => coast.toLowerCase().startsWith(name.toLowerCase()));
   if (!state) return null;
   const name = state.name.toUpperCase();
-  const mentions = [
-    ...text.matchAll(new RegExp(String.raw`(\b(?:NORTH|SOUTH)\s+)?\b${name}\b`, 'g')),
-  ];
-  const applies = mentions.some((match) => {
-    const part = match[1]?.trim();
-    if (!part) return true;
-    // Without a position, a part of the state is not assumed to be this one.
-    if (!at) return false;
-    return part === 'SOUTH' ? at.latitude <= state.middle : at.latitude >= state.middle;
-  });
-  return applies ? text : null;
+  const applies = (text: string): boolean =>
+    [...text.matchAll(new RegExp(String.raw`(\b(?:NORTH|SOUTH)\s+)?\b${name}\b`, 'g'))].some(
+      (match) => {
+        const part = match[1]?.trim();
+        if (!part) return true;
+        // Without a position, a part of the state is not assumed to be this one.
+        if (!at) return false;
+        return part === 'SOUTH' ? at.latitude <= state.middle : at.latitude >= state.middle;
+      },
+    );
+  // One sea's warning is not quoted for a coast that only the other's names.
+  return outlook.windWarning.split(NEXT_WARNING).filter(applies).join(' ') || null;
 }
 
 export async function fetchTropicalOutlook({
