@@ -57,7 +57,9 @@ const EnvSchema = z.object({
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
 
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
-  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(120),
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
+  /** Questions and routes a minute from one address. */
+  RATE_LIMIT_MAX_HEAVY: z.coerce.number().int().positive().default(40),
 
   /** Enable only when the API genuinely sits behind a reverse proxy. */
   /*
@@ -265,6 +267,7 @@ export const env = {
   rateLimit: {
     windowMs: raw.RATE_LIMIT_WINDOW_MS,
     max: raw.RATE_LIMIT_MAX,
+    maxHeavy: raw.RATE_LIMIT_MAX_HEAVY,
   },
 
   database: {

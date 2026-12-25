@@ -22,6 +22,28 @@ export const rateLimiter: RequestHandler = rateLimit({
 });
 
 /**
+ * Questions and routes, by address, on top of the general limit. One of these
+ * sets several agents, a model with a daily allowance and the outside sources
+ * to work, where a page's other requests are one stored list each. The number
+ * leaves room for a harbour behind one mobile tower.
+ */
+export const heavyWorkLimiter: RequestHandler = rateLimit({
+  windowMs: 60_000,
+  limit: env.rateLimit.maxHeavy,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  handler: (_req, _res, next) => {
+    next(
+      new HttpError(
+        429,
+        'RATE_LIMITED',
+        'Too many questions at once. Please wait a minute and try again.',
+      ),
+    );
+  },
+});
+
+/**
  * Per-account limiter for community writes. Keyed on the signed-in user, not
  * the IP: boats behind one harbour's shared mobile tower would otherwise
  * exhaust each other's allowance. Must run after `requireAuth`.

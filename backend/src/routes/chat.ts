@@ -8,6 +8,7 @@ import { z } from 'zod';
 
 import { isTimezone } from '../llm/timeExpressions';
 import { describeError } from '../middleware/errorHandler';
+import { heavyWorkLimiter } from '../middleware/rateLimiter';
 import { requesterForNewSession, requesterOf } from '../middleware/requester';
 import * as chatService from '../services/chatService';
 import { asyncRoute } from '../utils/asyncRoute';
@@ -153,6 +154,7 @@ chatRouter.get(
 
 chatRouter.post(
   '/messages',
+  heavyWorkLimiter,
   asyncRoute(async (req, res) => {
     const body = parseOrThrow(SendMessageBody, req.body ?? {});
     // Lets the work stop when the phone has hung up, or asked something else.

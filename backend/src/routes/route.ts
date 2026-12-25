@@ -2,6 +2,7 @@ import { ROUTE_RULES, type RoutePlanResponse } from '@saagardrishti/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 
+import { heavyWorkLimiter } from '../middleware/rateLimiter';
 import { assessRoutes, leadingOption } from '../services/routeService';
 import { asyncRoute } from '../utils/asyncRoute';
 import { parseOrThrow } from '../utils/validate';
@@ -72,6 +73,7 @@ const PlanBody = z
 
 routeRouter.post(
   '/plan',
+  heavyWorkLimiter,
   asyncRoute(async (req, res) => {
     const body = parseOrThrow(PlanBody, req.body ?? {});
     const result = await assessRoutes(body, req.user?.id ?? null);

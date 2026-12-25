@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { SUPPORTED_LOCALES } from '@saagardrishti/shared';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -34,6 +36,32 @@ const credentialLimiter = rateLimit({
   limit: 10,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
+  handler: (_req, _res, next) => {
+    next(
+      new HttpError(429, 'RATE_LIMITED', 'Too many attempts. Wait fifteen minutes and try again.'),
+    );
+  },
+});
+
+/**
+ * Wrong passwords for one account, from wherever they come: the limit above
+ * goes by address, and addresses are cheap to change. Only failures count, so
+ * the owner signing in normally is never held up by it, and while somebody
+ * else is guessing the emailed reset link and Google still work.
+ */
+const accountLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 30,
+  skipSuccessfulRequests: true,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const email = (req.body as { email?: unknown } | undefined)?.email;
+    // Hashed: a list of addresses has no business in the limiter's memory.
+    return createHash('sha256')
+      .update(typeof email === 'string' ? email.trim().toLowerCase().slice(0, 254) : '')
+      .digest('base64');
+  },
   handler: (_req, _res, next) => {
     next(
       new HttpError(429, 'RATE_LIMITED', 'Too many attempts. Wait fifteen minutes and try again.'),
@@ -145,6 +173,7 @@ authRouter.post(
 authRouter.post(
   '/login',
   credentialLimiter,
+  accountLimiter,
   asyncRoute(async (req, res) => {
     const body = parseOrThrow(LoginBody, req.body ?? {});
     const user = await authenticate(body.email, body.password);

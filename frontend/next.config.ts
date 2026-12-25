@@ -1,5 +1,46 @@
 import type { NextConfig } from 'next';
 
+/**
+ * What a page may load and whom it may talk to. If a script ever got in where
+ * it should not, it could still not come from another site, nor send what it
+ * read there. Next puts its own page data in inline scripts, so those stay
+ * allowed: a nonce would mean building every page anew for each visit, and a
+ * page that opens offline has nobody to build it. Production only, because the
+ * development server needs eval and a socket.
+ */
+function contentRules(): string {
+  const rules = ["frame-ancestors 'none'"];
+  if (process.env.NODE_ENV !== 'production') return rules.join('; ');
+  const google = 'https://accounts.google.com';
+  // Empty when the site passes API calls on itself. The default is the one in lib/api.ts.
+  const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+  const maps = [
+    'https://tile.openstreetmap.org',
+    'https://tiles.maps.eox.at',
+    'https://gibs.earthdata.nasa.gov',
+    // A map of the owner's own choosing (components/map/basemaps.ts).
+    ...(process.env.NEXT_PUBLIC_MAP_TILE_URL?.match(/^https?:\/\/[^/]+/) ?? []).map((site) =>
+      site.replace(/\{[^}]*\}/, '*'),
+    ),
+  ];
+  return [
+    ...rules,
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline' ${google}`,
+    `style-src 'self' 'unsafe-inline' ${google}`,
+    `connect-src 'self' ${api} ${google}`,
+    `img-src 'self' data: ${maps.join(' ')}`,
+    "font-src 'self' data:",
+    `frame-src ${google}`,
+    "worker-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ]
+    .join('; ')
+    .replace(/ +/g, ' ');
+}
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // A second copy of the app (the local geofencing demonstration) builds into its
@@ -19,7 +60,7 @@ const nextConfig: NextConfig = {
           // No other site may show these pages inside its own (clickjacking:
           // a hidden sign-in form under a fake button).
           { key: 'X-Frame-Options', value: 'DENY' },
-          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+          { key: 'Content-Security-Policy', value: contentRules() },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           // GPS and the microphone are used by this site only; the camera never.
