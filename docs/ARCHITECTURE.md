@@ -610,7 +610,6 @@ That button is the only microphone on the chat screen. The message box has no mi
 - **Voices differ by device.** On the Windows PC used for testing, Chrome had English and Hindi; Edge also
   had Hindi, Bengali, Tamil, Telugu, Malayalam, Kannada, Marathi and Gujarati; neither had Odia. With no voice
   of the language the answer is shown and that is said; another language's voice is never used.
-  Measured voices, listening and a trial of another voice: [VOICE_AUDIO_AUDIT.md](VOICE_AUDIO_AUDIT.md).
 
 ## Reading a call for help
 
@@ -664,4 +663,4 @@ filled in, because no response carries the data:
 
 Database suites run only against a database whose name contains "test"
 (`tests/helpers/testDatabase.ts`, `db/assertTestDatabase.ts`). CI requires them and fails
-on any skipped test. Record: [PHASE_8C1_VERIFICATION.md](PHASE_8C1_VERIFICATION.md).
+on any skipped test.

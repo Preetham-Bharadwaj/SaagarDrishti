@@ -45,6 +45,15 @@ coverage/
 /docs/REMEDIATION_REPORT.md
 /docs/private/
 
+# Working notes and test pictures: kept on the developer's own computer, not part of the app
+/DESIGN.md
+/docs/*_AUDIT.md
+/docs/PHASE_*.md
+/docs/screenshots/
+/docs/audio-audit/
+# Written again by `next dev` whenever it runs
+/frontend/AGENTS.md
+
 # Certificates and keys stay out of Git, except Supabase's public root certificate
 # (no secret in it), so that whoever has the code can check the database server.
 *.crt

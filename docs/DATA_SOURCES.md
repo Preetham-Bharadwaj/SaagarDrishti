@@ -553,8 +553,7 @@ None needs a key or a payment, and none is a nautical chart.
 If a view cannot be loaded the map changes to the other one and says so. Between wind
 points the moving streaks are filled in by interpolation; beyond the grid nothing is drawn.
 
-The treaty positions were compared with the printed UN texts on 2026-12-21; see
-[PHASE_8C1_VERIFICATION.md](PHASE_8C1_VERIFICATION.md).
+The treaty positions were compared with the printed UN texts on 2026-12-21.
 
 ### Map pictures without internet
 

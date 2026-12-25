@@ -1,7 +1,7 @@
 /**
  * Honest ordering of Potential Fishing Zones for one trip.
  *
- * Things this file must never do (see CLAUDE.md honesty principle):
+ * Things this file must never do (the honesty principle: no invented marine data):
  *  - invent a fishing-"potential" grade. INCOIS advisories are not ranked
  *    High/Moderate; we order only by what we can truthfully say about a zone
  *    for THIS user: whether it is current, whether its sea was read, whether a

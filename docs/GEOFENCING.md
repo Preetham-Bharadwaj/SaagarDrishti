@@ -214,9 +214,8 @@ own result.
 ## Limitations
 
 - No authoritative operational boundary or restricted-area data exists in the app.
-- Treaty coordinates match the printed UN texts (checked 2026-12-21, see
-  [PHASE_8C1_VERIFICATION.md](PHASE_8C1_VERIFICATION.md)); their datum is unstated and
-  their accuracy at sea unknown.
+- Treaty coordinates match the printed UN texts (checked 2026-12-21); their
+  datum is unstated and their accuracy at sea unknown.
 - Real routes keep no clearance margin from a closed area: no official margin is known.
   The simulation demonstrates one (100, 250 or 500 m), which is not an official limit.
 - A point check takes 120–150 ms (median) on a local database, most of it measuring to

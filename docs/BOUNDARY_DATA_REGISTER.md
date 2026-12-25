@@ -139,8 +139,8 @@ line, and Lakshadweep is in the Maldives gap. **No India-wide coverage is claime
 
 Imported only into local test databases: 8 lines, 69 positions. Migration 015 has
 **not** been applied to the live hosted database. All positions match the printed UNTS
-(vols. 1049, 1122, 1208, 1484) and RIAA vol. XXXII texts: see
-[PHASE_8C1_VERIFICATION.md](PHASE_8C1_VERIFICATION.md). That checks copying only.
+(vols. 1049, 1122, 1208, 1484) and RIAA vol. XXXII texts (checked 2026-12-21). That
+checks copying only.
 The `official-zone-files` dataset has every capability on and no data: a person must
 review any file before it is put there.
 

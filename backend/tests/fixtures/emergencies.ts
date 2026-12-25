@@ -2,7 +2,7 @@ import type { DangerReading } from '@saagardrishti/shared';
 
 /**
  * Calls for help, and what only looks like one. The Indian-language sentences were written
- * by us and not by native speakers: docs/VOICE_AUDIO_AUDIT.md says what is to be reviewed.
+ * by us and not by native speakers, who still have to review them.
  */
 
 /** The 17 calls that were spoken to the browsers in Phase 8V.2, as typed. */

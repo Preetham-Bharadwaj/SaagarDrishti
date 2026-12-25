@@ -8,7 +8,7 @@ import { relative } from 'node:path';
  * demonstration were started without the local test database in their
  * environment. `config/env.ts` filled the gap from `backend/.env`, so they
  * connected to the hosted database. (Each failed on its second statement
- * inside a transaction that was rolled back; see docs/PHASE_8C1_VERIFICATION.md.)
+ * inside a transaction that was rolled back.)
  * Three things made that possible, and each is closed here:
  *
  * - any script could read `backend/.env`: now only the entry points that run

@@ -78,7 +78,7 @@ const near = (a: string, b: string, gap: number): RegExp =>
 const has = (stems: string): RegExp => new RegExp(` ${stems}`, 'u');
 
 // --- The words: English is written out below; these are the nine other languages -------
-// Not checked by native speakers yet: docs/VOICE_AUDIO_AUDIT.md lists what is to be reviewed.
+// Not checked by native speakers yet.
 
 const BOAT = any(`boat|trawler
 नाव|नौका|बोट|होडी|होड़ी|होळीत|होळीला|जहाज|ट्रॉलर
