@@ -54,6 +54,25 @@ other providers (`NEXT_PUBLIC_MAP_TILE_URL`) before the app grows.
    `NEXT_PUBLIC_API_URL` empty. The browser then talks to one site only, so
    signed-out chats work in every browser.
 
+### What the free plans allow
+
+Read on 25 December 2026; check again before relying on it.
+
+- **Render free: 512 MB and a tenth of a processor.** Enough to show the app to a
+  few people at a time. A question needs about a quarter of a second of a laptop's
+  processor, so there it takes seconds, and a crowd waits in line.
+- **It sleeps after 15 minutes without a visitor** and takes about a minute to
+  wake. Open the site a few minutes before showing it.
+- **It cannot send email through Gmail.** Ports 25, 465 and 587 are blocked, so
+  sign-up by password and password reset need a mail service that listens on 2525.
+  Google sign-in and signed-out use work without any.
+- **The region is chosen once.** `render.yaml` names Frankfurt because the database
+  is in eu-central-1. For a database elsewhere, change it before the first deploy.
+- **Supabase's session pooler shares a small number of connections** between
+  everything that uses the database. Each running backend takes up to
+  `DATABASE_POOL_MAX` (10). A laptop left running with the live `.env` takes them
+  from the live site, so give it `DATABASE_POOL_MAX=3`, or a database of its own.
+
 ## Release checklist
 
 Do this on staging, then again after each release.
@@ -65,6 +84,9 @@ Do this on staging, then again after each release.
 - [ ] The backend's start-up log has no warnings about settings.
 - [ ] The dashboard shows the warning feed as read, with a recent time.
 - [ ] Two different browsers, both signed out, cannot see each other's chats.
+- [ ] The map, the satellite view and Google sign-in work in the browser, with no
+      "Content Security Policy" message in its console: a new outside address has to
+      be allowed in `frontend/next.config.ts`.
 - [ ] Twenty quick requests from one phone do not slow down another: if they do,
       `TRUST_PROXY` is wrong.
 - [ ] "Waves near Kochi tomorrow?" names Kochi, and "near Atlantis" asks.

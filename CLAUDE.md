@@ -258,6 +258,13 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
   sent once per version while which alerts are in force is asked every time (`readAlerts`),
   and old reference rows serve while newer ones are read. The question timing log (development
   only) gives the KB and the start of each stage: look there before assuming a cause.
+- **A line that breaks** — a connection to the database can fall at any moment. Each one has its own
+  `error` listener (`db/pool.ts`): one lent out without it once ended the whole API, at every start and
+  every 15 minutes. A lost read is asked once more, a write never; the user gets 503, not a dead server.
+- **What is sent is thin** — replies are compressed (`app.ts`; never `/auth`, never the answer stream). A
+  warning's outline is sent with fewer points but always _covers_ the official one, and "does it reach
+  this boat" is asked of the exact one in PostGIS (`alertService.ts`). A zone line keeps within 5 m of
+  INCOIS's (`pfzForMap.ts`), for drawing only. Of the warnings read again, only changed ones are written.
 - **Nothing waits for ever** — the server gives each statement 60 s (`answerWithin`, `db/pool.ts`; not
   imports or migrations), because a dead connection once hung the shared read of the boundary lines
   for everybody. The chat opens as soon as its session exists and never waits for the map's lists.
@@ -474,6 +481,10 @@ how much is said at each zoom is pure code in `lib/mapDetail.ts`. Rules to keep:
 - **Who owns a chat** — an account, or the browser's HttpOnly visitor cookie.
   An id alone never opens one. Same 404 for "not yours" and "not there".
 - **Hazard verdict** — written by code, never sent to or by a model.
+- **Limits and what a page may load** — `rateLimiter.ts`: a general limit by address, a tighter one for
+  questions and routes, and password guesses counted by account too, because addresses are cheap to
+  change. `contentRules` in `frontend/next.config.ts` lists every outside address (production only): a
+  new map or script is blocked until it is added there.
 - **Accounts** — `authService.ts`, `mailer.ts`, `/login`, `/verify-email`,
   `/reset-password`; design in `docs/ARCHITECTURE.md` ("Accounts"). Rules to
   keep: no account before its address is confirmed; a link token only after

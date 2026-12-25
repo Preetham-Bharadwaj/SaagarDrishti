@@ -1,3 +1,5 @@
+import { availableParallelism } from 'node:os';
+
 import { defineConfig } from 'vitest/config';
 
 /**
@@ -22,6 +24,9 @@ export default defineConfig({
       LOG_LEVEL: 'silent',
       DATABASE_URL: testUrl ?? 'postgresql://test:test@127.0.0.1:5432/not_configured_test',
     },
+    // Fifteen files at once shared out a laptop's processor so thinly that password
+    // hashing ran past the limit below. Six at once are also done sooner.
+    maxWorkers: Math.max(1, Math.min(6, availableParallelism() - 1)),
     testTimeout: 10_000,
     hookTimeout: 30_000,
   },
