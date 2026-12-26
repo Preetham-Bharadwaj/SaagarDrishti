@@ -121,6 +121,14 @@ const WEATHER_VARIABLES = [
   'weather_code',
 ].join(',');
 
+/**
+ * The forecast is asked for over the water. Left out, the service picks the land
+ * beside a harbour, where the wind is weaker: 6 km/h at Malpe with 13 on the sea,
+ * 12 at Jakhau with 21 (26 December 2026). Where there is no sea near a point it
+ * answers with the nearest cell it has. The wave model has only sea.
+ */
+const OVER_SEA = { cell_selection: 'sea' } as const;
+
 function cacheKey(prefix: string, location: GeoPoint, days: number): string {
   // Round to ~1 km so nearby requests share a cache entry.
   return `${prefix}:${location.latitude.toFixed(2)}:${location.longitude.toFixed(2)}:${days}`;
@@ -188,6 +196,7 @@ export async function fetchWeatherForecast(
     latitude: roundTo(location.latitude, 4),
     longitude: roundTo(location.longitude, 4),
     hourly: WEATHER_VARIABLES,
+    ...OVER_SEA,
     timezone: 'auto',
     forecast_days: forecastDays,
   });
@@ -195,7 +204,7 @@ export async function fetchWeatherForecast(
   return fetchJson<WeatherForecast>({
     sourceId: 'open-meteo-forecast',
     url,
-    cacheKey: cacheKey('om-weather-utc', location, forecastDays),
+    cacheKey: cacheKey('om-weather-sea', location, forecastDays),
     ttlSeconds: 1800,
     parse: toWeatherForecast,
   });
@@ -275,11 +284,14 @@ async function fetchMany<T>(
     sourceId: 'open-meteo-marine' | 'open-meteo-forecast';
     url: string;
     variables: string;
+    /** Anything else the request needs; it is part of what is stored. */
+    extra?: Readonly<Record<string, string>>;
     parse: (raw: unknown) => T;
   },
 ): Promise<Array<FetchOutcome<T>>> {
   const cells = points.map(forecastCell);
-  const keyOf = (cell: GeoPoint): string => cacheKey(`${feed.sourceId}-route`, cell, days);
+  const kind = ['route', ...Object.values(feed.extra ?? {})].join('-');
+  const keyOf = (cell: GeoPoint): string => cacheKey(`${feed.sourceId}-${kind}`, cell, days);
   const wanted = new Map(cells.map((cell) => [keyOf(cell), cell]));
   const read = new Map<string, FetchOutcome<T>>();
 
@@ -300,6 +312,7 @@ async function fetchMany<T>(
         latitude: missing.map(([, cell]) => cell.latitude).join(','),
         longitude: missing.map(([, cell]) => cell.longitude).join(','),
         hourly: feed.variables,
+        ...feed.extra,
         timezone: 'GMT',
         forecast_days: days,
       }),
@@ -360,5 +373,6 @@ export const fetchWeatherForecasts = (
     sourceId: 'open-meteo-forecast',
     url: env.sources.openMeteoForecastUrl,
     variables: WEATHER_VARIABLES,
+    extra: OVER_SEA,
     parse: toWeatherForecast,
   });
