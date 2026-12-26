@@ -115,7 +115,7 @@ const GO_NATIVE = [
 
 const WAVES =
   /\b(waves?|swell|alai|alaigal|lehar|lahar|alegalu|sea state)\b|\b(seas?|waters?)\b.*\b(rough|choppy|bumpy)\b|\b(rough|choppy|bumpy) (seas?|waters?)\b/;
-const WAVES_NATIVE = ['लहर', 'लाट', 'ঢেউ', 'મોજ', 'ଲହଡ଼ି', 'அலை', 'అల', 'ಅಲೆ', 'തിര'];
+const WAVES_NATIVE = ['लहर', 'लाट', 'ঢেউ', 'મોજ', 'ଲହଡ଼ି', 'ଢେଉ', 'அலை', 'అల', 'ಅಲೆ', 'തിര'];
 const TIDES =
   /\b(tides?|tidal|jwar|bhata|bharti|oat|(high|low) water|water (comes?|coming|goes|going) (in|out))\b/;
 const TIDES_NATIVE = [
@@ -126,7 +126,9 @@ const TIDES_NATIVE = [
   'ভাটা',
   'ભરતી',
   'ଜୁଆର',
-  'ஓதம்',
+  'ஓதம',
+  'ஏற்ற இறக்க',
+  'ஏற்றவற்ற',
   'ఆటుపోట',
   'ಉಬ್ಬರ',
   'വേലിയേറ്റ',
@@ -269,6 +271,29 @@ const LIGHTNING_NATIVE = [
 ];
 const WEATHER =
   /\b(weather|wether|weathr|wheather|wind|winds|windy|rain|rainy|storms?|forecast|gale|squalls?|visibility|conditions?|mausam|mosam|havaman|hawaman|havamana|vaanilai|vanilai|kaalavastha|kalavastha|vatavaranam|gaali|hawa)\b|\b(how|is|will) (is |be )?the (sea|water|ocean) (be )?(now|today|tomorrow|like|ok(ay)?|fine|good|bad|rough|calm)\b|\b(sea|samudra|kadal|kadalu) (state|kaisa|kaise|hege|eppadi|engane)\b/;
+/**
+ * Beside a word for the tide, "conditions" and "forecast" are the tide's own
+ * ("tide conditions today"). These are the weather or the sea whatever is beside them.
+ */
+const WEATHER_BY_NAME =
+  /\b(weather|wether|weathr|wheather|storms?|mausam|mosam|havaman|hawaman|havamana|vaanilai|vanilai|kaalavastha|kalavastha|vatavaranam)\b|\b(sea|ocean|marine) (and weather )?(conditions?|state)\b/;
+/** "The rise and fall of the waves" is the tide in Tamil, and no question about waves. */
+const TIDE_AS_WAVES = /அலை(?:களின்)? (?=ஏற்ற)/g;
+/**
+ * "Near my fishing place", said with the word for fishing: the place is their
+ * own, so nobody is asking for a fishing zone. English has the same rule below.
+ */
+const OWN_FISHING_PLACE = [
+  /(मेर[ेीा]|हमार[ेीा]|अपन[ेीा]) मछली (?:पकड़ने|पकड़ने|मारने) (?:की|के|का|वाली|वाले) (जगह|स्थान|इलाक|ठिकान)/g,
+  /(माझ्या|आमच्या|माझी|आमची|माझे|आमचे) मासेमारी(?:च्या|ची|चे)? (जाग|ठिकाण)/g,
+  /(আমার|আমাদের) মাছ ধরার (জায়গা|জায়গা|স্থান|এলাকা)/g,
+  /(என்|எனது|எங்கள்) மீன்பிடி(?:க்கும்|த்தல்)? (இட|பகுதி)/g,
+  /(నా|మా) (?:చేపల వేట|చేపలు పట్టే) (స్థల|ప్రదేశ|ప్రాంత|చోట)/g,
+  /(എന്റെ|ഞങ്ങളുടെ) (?:മീൻപിടിത്ത|മീൻ പിടിക്കുന്ന|മത്സ്യബന്ധന) ?(സ്ഥല|പ്രദേശ)/g,
+  /(ನನ್ನ|ನಮ್ಮ) ಮೀನು(?:ಗಾರಿಕೆಯ|ಗಾರಿಕೆ|ಗಾರಿಕಾ| ಹಿಡಿಯುವ) (ಸ್ಥಳ|ಜಾಗ|ಪ್ರದೇಶ)/g,
+  /(મારી|અમારી|મારા|અમારા) (?:માછીમારીની|માછીમારીના|માછીમારી|માછલી પકડવાની) (જગ્યા|સ્થળ|વિસ્તાર)/g,
+  /(ମୋର|ମୋ|ଆମର|ଆମ) ମାଛ ଧରିବା(?:ର)? (ସ୍ଥାନ|ଜାଗା)/g,
+];
 const WARNINGS = /\b(warnings?|alerts?|advisor(y|ies)|bulletins?|chetavani|echcharike)\b/;
 
 const PORT_WORDS = /\b(ports?|harbou?rs?|bandar(gah|u)?|thuraimugam|thuramukham|revu)\b/;
@@ -954,7 +979,7 @@ export function detectCapabilities(text: string): Capability[] {
 function topicsIn(text: string): Capability[] {
   // "Fishing harbour" is a harbour, and "fishing boats" are boats.
   const haystack = withoutRuledFishingAreas(
-    text
+    OWN_FISHING_PLACE.reduce((said, own) => said.replace(own, '$1 $2'), text)
       .toLowerCase()
       .replace(/\bfishing (harbou?rs?|ports?|boats?|vessels?)\b/g, '$1')
       // "Is anybody else fishing here?" asks about people.
@@ -1103,10 +1128,11 @@ function topicsIn(text: string): Capability[] {
     found.add('CHECK_BOUNDARY');
     for (const topic of rest) found.add(topic);
   }
-  const { aspects } = readQuestion(haystack);
+  const ofTheSea = haystack.replace(TIDE_AS_WAVES, '');
+  const { aspects } = readQuestion(ofTheSea);
   const warmth = any(haystack, SST, SST_NATIVE);
   if (
-    any(haystack, WAVES, WAVES_NATIVE) ||
+    any(ofTheSea, WAVES, WAVES_NATIVE) ||
     aspects.some((aspect) => aspect === 'current' || aspect === 'swell' || aspect === 'waves')
   ) {
     found.add('CHECK_WAVES');
@@ -1115,6 +1141,7 @@ function topicsIn(text: string): Capability[] {
   if (any(haystack, TIDES, TIDES_NATIVE)) found.add('CHECK_TIDES');
   if (
     (WEATHER.test(haystack) && !(found.has('CHECK_TIDES') || warmth)) ||
+    (found.has('CHECK_TIDES') && WEATHER_BY_NAME.test(haystack)) ||
     (hasNativeWord(haystack, NATIVE_TOPIC_WORDS.weather) &&
       !found.has('CHECK_WAVES') &&
       !found.has('CHECK_CYCLONE'))
