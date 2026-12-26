@@ -129,13 +129,43 @@ export function whyUnread(message: string): { reason: SourceReason; note: string
   return { reason: 'unreachable', note: 'This source could not be reached.' };
 }
 
+/** What a failed request leaves behind besides its message. For the server's log alone. */
+interface Failure {
+  status: number | null;
+  /** Why nothing came back (ECONNRESET, a certificate): "fetch failed" does not say. */
+  cause?: string;
+  /** The service's own words. With a 429 they name the limit that was hit. */
+  said?: string;
+  /** What it answered to "when may I ask again?". */
+  retryAfter?: string;
+}
+/** Enough of a reply to read the reason in it, and not a whole error page. */
+const SAID_MAX = 300;
+
+function failureOf(error: unknown): Failure {
+  if (!(error instanceof Error)) return { status: null };
+  const { status, said, retryAfter } = error as Error & Partial<Failure>;
+  const { code, message } = (error.cause ?? {}) as { code?: unknown; message?: unknown };
+  const cause = code || message;
+  return {
+    status: status ?? null,
+    ...(cause ? { cause: String(cause).slice(0, SAID_MAX) } : {}),
+    ...(said ? { said } : {}),
+    ...(retryAfter ? { retryAfter } : {}),
+  };
+}
+
+/** A limit counted by the minute or longer: it is still there half a second later. */
+const LONG_LIMIT = /minute|hour|\bda(?:y|ily)\b|tomorrow/i;
+
 /** True for conditions where another attempt could plausibly succeed. */
-function isRetryable(status: number | null): boolean {
+function isRetryable({ status, said = '', retryAfter }: Failure): boolean {
   if (status === null) {
     return true; // network error or timeout
   }
+  if (status === 429) return !LONG_LIMIT.test(said) && !(Number(retryAfter) > 1);
   // 401/403 will not change on a retry; retrying only wastes the user's time.
-  return status === 408 || status === 429 || status >= 500;
+  return status === 408 || status >= 500;
 }
 
 async function attempt(
@@ -154,9 +184,12 @@ async function attempt(
   });
 
   if (!response.ok) {
-    const error = new Error(`HTTP ${response.status} ${response.statusText}`);
-    Object.assign(error, { status: response.status });
-    throw error;
+    const said = await response.text().catch(() => '');
+    throw Object.assign(new Error(`HTTP ${response.status} ${response.statusText}`), {
+      status: response.status,
+      said: said.replace(/\s+/g, ' ').trim().slice(0, SAID_MAX),
+      retryAfter: response.headers.get('retry-after') ?? undefined,
+    });
   }
 
   // 204 No Content is a real answer (GDACS: "no events"), not a broken body.
@@ -309,6 +342,7 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
   const failure = locked ? LOCKED : cacheKey && !insist ? recentFailure(cacheKey) : null;
   const skip = failure !== null;
   let lastError = failure ?? 'Unknown error';
+  let lastFailure: Failure = { status: null };
 
   for (let attemptNumber = 0; !skip && attemptNumber <= retries; attemptNumber += 1) {
     try {
@@ -339,13 +373,11 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
         source: buildSourceRef({ id: sourceId, status: 'live', retrievedAt: new Date() }),
       };
     } catch (error) {
-      const status =
-        typeof error === 'object' && error !== null && 'status' in error
-          ? ((error as { status?: number }).status ?? null)
-          : null;
+      lastFailure = failureOf(error);
+      const { status } = lastFailure;
       lastError = error instanceof Error ? error.message : String(error);
 
-      const canRetry = attemptNumber < retries && isRetryable(status);
+      const canRetry = attemptNumber < retries && isRetryable(lastFailure);
       logger.debug(
         { sourceId, url, attempt: attemptNumber + 1, err: lastError, willRetry: canRetry },
         'External fetch attempt failed',
@@ -366,7 +398,11 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
   noteTiming('provider', sourceId, skip ? 'skipped' : 'failed', startedAt);
   if (!skip) {
     recordHealth(sourceId, false, lastError);
-    logger.warn({ sourceId, reason: lastError }, 'A source could not be read');
+    const { cause, said, retryAfter } = lastFailure;
+    logger.warn(
+      { sourceId, reason: lastError, cause, said, retryAfter },
+      'A source could not be read',
+    );
   }
 
   if (!cacheKey || !allowStale) return unread(sourceId, lastError);

@@ -15,6 +15,7 @@ import { fetchJson } from '../src/datasources/httpClient';
 import { env } from '../src/config/env';
 import { query } from '../src/db/pool';
 import { referenceQuery } from '../src/db/referenceQuery';
+import { logger } from '../src/utils/logger';
 import { packJson, unpackJson } from '../src/utils/packed';
 
 /** What the orchestrator gives one agent (see `orchestrator/graph.ts`). */
@@ -101,6 +102,86 @@ describe('a source this server has no account for', () => {
     expect(source.reason).toBe(reason);
     expect(source.note).not.toMatch(FOR_DEVELOPERS);
     expect(JSON.stringify(source)).not.toContain('secret');
+  });
+});
+
+describe('a source that refuses, or cannot be reached', () => {
+  /** What Open-Meteo sends with HTTP 429, for the limit of a day. */
+  const DAILY = {
+    error: true,
+    reason: 'Daily API request limit exceeded. Please try again tomorrow.',
+  };
+  const read = (retries = 2) =>
+    fetchJson({
+      sourceId: 'open-meteo-forecast',
+      url: 'https://example.test/secret',
+      parse: (raw) => raw,
+      retries,
+    });
+  const logged = () => vi.mocked(logger.warn).mock.calls.map(([fields]) => fields);
+
+  it('writes down which limit was hit, and does not ask again at once', async () => {
+    vi.spyOn(logger, 'warn');
+    const fetched = vi.fn(
+      async () =>
+        new Response(JSON.stringify(DAILY), { status: 429, statusText: 'Too Many Requests' }),
+    );
+    vi.stubGlobal('fetch', fetched);
+    const { ok, source } = await read();
+    expect(fetched).toHaveBeenCalledTimes(1);
+    expect(logged()).toEqual([
+      expect.objectContaining({
+        sourceId: 'open-meteo-forecast',
+        reason: 'HTTP 429 Too Many Requests',
+        said: JSON.stringify(DAILY),
+      }),
+    ]);
+    // That is for the server's log. The reader is told that it is busy, and no more.
+    expect(ok).toBe(false);
+    expect(source).toMatchObject({ status: 'unavailable', reason: 'busy' });
+    expect(source.note).not.toMatch(FOR_DEVELOPERS);
+    expect(JSON.stringify(source)).not.toMatch(/limit|tomorrow/i);
+  });
+
+  it('asks again after a 429 that names no long wait, and not before the time it gives', async () => {
+    const refuse = (headers: Record<string, string>) => {
+      const fetched = vi.fn(async () => new Response('slow down', { status: 429, headers }));
+      vi.stubGlobal('fetch', fetched);
+      return fetched;
+    };
+    const soon = refuse({});
+    await read(1);
+    expect(soon).toHaveBeenCalledTimes(2);
+
+    vi.spyOn(logger, 'warn');
+    const later = refuse({ 'retry-after': '60' });
+    await read(1);
+    expect(later).toHaveBeenCalledTimes(1);
+    expect(logged()).toEqual([expect.objectContaining({ said: 'slow down', retryAfter: '60' })]);
+  });
+
+  it.each([
+    [Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }), 'ECONNRESET'],
+    [new Error('other side closed'), 'other side closed'],
+  ])('writes down why nothing came back (%s)', async (cause, named) => {
+    vi.spyOn(logger, 'warn');
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed', { cause })));
+    const { source } = await read(0);
+    expect(logged()).toEqual([expect.objectContaining({ reason: 'fetch failed', cause: named })]);
+    expect(source).toMatchObject({ status: 'unavailable', reason: 'unreachable' });
+    expect(JSON.stringify(source)).not.toContain(named);
+  });
+
+  it('keeps a whole error page out of the log', async () => {
+    vi.spyOn(logger, 'warn');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(`<html>\n\n${'x'.repeat(50_000)}</html>`, { status: 502 })),
+    );
+    await read(0);
+    const [{ said }] = logged() as unknown as [{ said: string }];
+    expect(said).toMatch(/^<html> x+$/);
+    expect(said.length).toBeLessThanOrEqual(300);
   });
 });
 
