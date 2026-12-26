@@ -8,6 +8,7 @@ import type {
 import { decidesTrip, levelAsRead, pfzUsable } from '@saagardrishti/shared';
 
 import { windowFor } from '../agents/types';
+import { isForecastSource } from '../datasources/sourceRegistry';
 
 import type { QueryPlan } from '../llm/planner';
 
@@ -138,7 +139,7 @@ export function validateSafety(input: SafetyInput): SafetyReport {
     }
     const stale = sources.some(
       (source) =>
-        source.id.startsWith('open-meteo') && (source.ageSeconds ?? 0) > FORECAST_MAX_AGE_SECONDS,
+        isForecastSource(source.id) && (source.ageSeconds ?? 0) > FORECAST_MAX_AGE_SECONDS,
     );
     if (stale) {
       add(

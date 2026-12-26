@@ -44,6 +44,8 @@ export interface MarineForecast {
 }
 
 export interface WeatherForecast {
+  /** Who gave it. Absent: Open-Meteo, the first choice. */
+  sourceId?: string;
   location: GeoPoint;
   timezone: string;
   hours: WeatherHour[];

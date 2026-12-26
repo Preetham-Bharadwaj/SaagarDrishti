@@ -25,6 +25,8 @@ export interface FetchJsonOptions<T> {
   /** Omit to bypass caching entirely. */
   cacheKey?: string;
   ttlSeconds?: number;
+  /** Keeps a copy at least until the reply's own `Expires`, for a source whose terms ask it. */
+  untilExpires?: boolean;
   /** Accept a `text/*` body instead of JSON (CAP feeds are XML). */
   as?: 'json' | 'text';
   /** Validates and narrows the raw payload. Throw to reject a malformed body. */
@@ -173,7 +175,7 @@ async function attempt(
   headers: Record<string, string> | undefined,
   as: 'json' | 'text',
   timeoutMs: number,
-): Promise<{ body: unknown; status: number }> {
+): Promise<{ body: unknown; expires: string | null }> {
   const response = await fetch(url, {
     headers: {
       'User-Agent': 'SaagarDrishti/1.0 (marine advisory platform)',
@@ -192,19 +194,21 @@ async function attempt(
     });
   }
 
+  const expires = response.headers.get('expires');
+
   // 204 No Content is a real answer (GDACS: "no events"), not a broken body.
   // Parsers receive null and decide; every parser but GDACS's rejects it.
   if (response.status === 204) {
-    return { body: as === 'text' ? '' : null, status: response.status };
+    return { body: as === 'text' ? '' : null, expires };
   }
 
   const text = await response.text();
   if (as === 'text') {
-    return { body: text, status: response.status };
+    return { body: text, expires };
   }
 
   try {
-    return { body: JSON.parse(text) as unknown, status: response.status };
+    return { body: JSON.parse(text) as unknown, expires };
   } catch {
     throw new Error('Provider returned a body that is not valid JSON');
   }
@@ -302,6 +306,7 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
     url,
     cacheKey,
     ttlSeconds = env.fetching.cacheTtlSeconds,
+    untilExpires = false,
     as = 'json',
     parse,
     headers,
@@ -346,7 +351,7 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
 
   for (let attemptNumber = 0; !skip && attemptNumber <= retries; attemptNumber += 1) {
     try {
-      const { body } = await attempt(url, headers, as, timeoutMs);
+      const { body, expires } = await attempt(url, headers, as, timeoutMs);
       let value: T;
       try {
         value = parse(body);
@@ -362,7 +367,9 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
 
       if (cacheKey) {
         // Not waited for: it is in memory already, and the stored copy is for later.
-        void cacheSet(cacheKey, sourceId, value, ttlSeconds, { persist });
+        const stated = untilExpires ? (Date.parse(expires ?? '') - Date.now()) / 1000 : 0;
+        const keepFor = Math.ceil(Math.max(ttlSeconds, stated || 0));
+        void cacheSet(cacheKey, sourceId, value, keepFor, { persist });
       }
       recordHealth(sourceId, true);
       noteTiming('provider', sourceId, 'network', startedAt);
@@ -385,7 +392,9 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
 
       if (!canRetry) {
         if (cacheKey) {
-          const refused = status === 401 || status === 403;
+          // A limit of the minute or longer: asking again soon only adds to it.
+          const limited = status === 429 && !isRetryable(lastFailure);
+          const refused = status === 401 || status === 403 || limited;
           rememberFailure(cacheKey, lastError, refused ? REFUSED_MS : FAILED_MS);
         }
         break;

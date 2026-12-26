@@ -16,6 +16,11 @@ export const SOURCE_DEFINITIONS = {
     name: 'Open-Meteo Weather Forecast',
     url: 'https://open-meteo.com/en/docs',
   },
+  // Only while Open-Meteo cannot be read, and only with a contact set. See `metNorway.ts`.
+  'met-norway': {
+    name: 'Data from MET Norway (backup wind and rain forecast)',
+    url: 'https://api.met.no/doc/License',
+  },
   'imd-cyclone': {
     name: 'IMD Cyclone Warning',
     url: 'https://rsmcnewdelhi.imd.gov.in/',
@@ -92,6 +97,10 @@ export const SOURCE_DEFINITIONS = {
 } as const satisfies Record<string, { name: string; url: string }>;
 
 export type SourceId = keyof typeof SOURCE_DEFINITIONS;
+
+/** Forecast models: their facts are about the hours asked for, not about "now". */
+export const isForecastSource = (id: string): boolean =>
+  id.startsWith('open-meteo') || id === 'met-norway';
 
 export interface BuildSourceRefInput {
   id: SourceId;

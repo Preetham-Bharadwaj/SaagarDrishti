@@ -4,6 +4,7 @@ export * from './highSeas';
 export * from './httpClient';
 export * from './imd';
 export * from './incois';
+export * from './metNorway';
 export * from './openMeteo';
 export * from './providers';
 export * from './satelliteOcean';

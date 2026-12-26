@@ -97,7 +97,8 @@ Open <http://localhost:3000>. If something goes wrong, see the [setup guide](doc
 
 ## Credits
 
-Forecasts by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Place names from
+Forecasts by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0), with data from
+[MET Norway](https://api.met.no/) (CC BY 4.0) as the backup. Place names from
 [GeoNames](https://www.geonames.org/) (CC BY 4.0). Map ©
 [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Coastline from Natural Earth.
 Advisories and warnings belong to INCOIS, IMD and NDMA, and are quoted with their source.

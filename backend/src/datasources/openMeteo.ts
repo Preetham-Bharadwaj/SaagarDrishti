@@ -8,6 +8,7 @@ import type {
 
 import { cacheGetMany, cacheGetStale, cacheSet } from './cache';
 import { buildUrl, fetchJson, type FetchOutcome } from './httpClient';
+import { fetchMetNorway } from './metNorway';
 import { buildSourceRef } from './sourceRegistry';
 import { env } from '../config/env';
 import { roundTo } from '../utils/geo';
@@ -188,9 +189,28 @@ function toMarineForecast(raw: unknown): MarineForecast {
   };
 }
 
+/** Up to this age, Open-Meteo's own copy says more than the backup: it has the gusts. */
+const OWN_COPY_SECONDS = 6 * 3600;
+
+/**
+ * Open-Meteo, or while it cannot be read MET Norway (`metNorway.ts`). An older
+ * copy of Open-Meteo's is still used when the backup cannot be read either.
+ */
 export async function fetchWeatherForecast(
   location: GeoPoint,
   forecastDays = 3,
+): Promise<FetchOutcome<WeatherForecast>> {
+  const first = await fetchOpenMeteoWeather(location, forecastDays);
+  if (first.ok && (first.source.ageSeconds ?? 0) <= OWN_COPY_SECONDS) return first;
+  const backup = await fetchMetNorway(location);
+  if (!backup?.ok) return first;
+  const older = first.ok && (backup.source.ageSeconds ?? 0) >= (first.source.ageSeconds ?? 0);
+  return older ? first : backup;
+}
+
+async function fetchOpenMeteoWeather(
+  location: GeoPoint,
+  forecastDays: number,
 ): Promise<FetchOutcome<WeatherForecast>> {
   const url = buildUrl(env.sources.openMeteoForecastUrl, {
     latitude: roundTo(location.latitude, 4),

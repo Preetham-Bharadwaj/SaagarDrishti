@@ -257,6 +257,8 @@ export interface SafetyForecast {
   };
   swell: { maxM: number | null; periodS: number | null; maxAt: string | null };
   wind: { maxKmh: number | null; gustKmh: number | null; maxAt: string | null };
+  /** Who gave the wind. Absent: Open-Meteo, the first choice. */
+  windSourceId?: string;
   visibilityMinM: number | null;
   visibilityMinAt: string | null;
   thunderstormAt: string | null;

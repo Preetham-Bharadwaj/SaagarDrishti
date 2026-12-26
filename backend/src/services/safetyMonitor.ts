@@ -244,7 +244,11 @@ async function readForecast(
   ]);
   const sources = [
     fromRef('forecast', 'open-meteo-marine', marine?.source),
-    fromRef('forecast', 'open-meteo-forecast', weather?.source),
+    fromRef(
+      'forecast',
+      weather?.source.id === 'met-norway' ? 'met-norway' : 'open-meteo-forecast',
+      weather?.source,
+    ),
   ];
   const sea = valueOf(marine);
   const air = valueOf(weather);

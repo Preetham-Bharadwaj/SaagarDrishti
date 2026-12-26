@@ -147,6 +147,20 @@ const EnvSchema = z.object({
   // --- External marine data sources ----------------------------------------
   OPEN_METEO_MARINE_URL: z.string().url().default('https://marine-api.open-meteo.com/v1/marine'),
   OPEN_METEO_FORECAST_URL: z.string().url().default('https://api.open-meteo.com/v1/forecast'),
+  /*
+   * MET Norway, the backup for wind and rain. Its terms ask every program to name
+   * a website or e-mail address, which is sent with each request. Unset, it is off.
+   */
+  MET_NORWAY_URL: z
+    .string()
+    .url()
+    .default('https://api.met.no/weatherapi/locationforecast/2.0/complete'),
+  MET_NORWAY_CONTACT: z
+    .string()
+    .trim()
+    .regex(/^[\x21-\x7e]{4,200}$/, 'one website or e-mail address, without spaces')
+    .or(z.literal(''))
+    .optional(),
   IMD_API_BASE: z.string().url().default('https://api.imd.gov.in/api/v1'),
   /*
    * IMD's API now requires BOTH an `x-api-key` and an `Authorization: Bearer <JWT>`
@@ -360,6 +374,8 @@ export const env = {
   sources: {
     openMeteoMarineUrl: raw.OPEN_METEO_MARINE_URL,
     openMeteoForecastUrl: raw.OPEN_METEO_FORECAST_URL,
+    metNorwayUrl: raw.MET_NORWAY_URL,
+    metNorwayContact: raw.MET_NORWAY_CONTACT || null,
     imdApiBase: raw.IMD_API_BASE.replace(/\/+$/, ''),
     imdApiKey: raw.IMD_API_KEY ?? null,
     imdAuthToken: raw.IMD_AUTH_TOKEN ?? null,

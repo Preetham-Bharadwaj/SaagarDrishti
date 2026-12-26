@@ -21,6 +21,7 @@ Checked on 20 December 2026. The same facts, with the full terms, are declared i
 | ---------------------------------- | ---------------------------- | ------------------------------------------------- |
 | Waves, swell, sea temperature      | Open-Meteo Marine (model)    | Working automatically                             |
 | Wind, rain, thunderstorm forecast  | Open-Meteo Forecast (model)  | Working automatically                             |
+| Wind and rain, backup              | MET Norway (model)           | Off until `MET_NORWAY_CONTACT` is set             |
 | Estimated sea level                | Open-Meteo Marine (model)    | Working automatically                             |
 | Fishing-zone advisory              | INCOIS                       | Working automatically                             |
 | Official disaster alerts           | NDMA SACHET                  | Working automatically                             |
@@ -89,6 +90,28 @@ this repository was built. None requires an API key.
   at Malpe with 13 km/h on the sea, and 12 at Jakhau with 21.
 - Variables used: `temperature_2m`, `wind_speed_10m`, `wind_gusts_10m`,
   `wind_direction_10m`, `precipitation`, `visibility`, `weather_code`
+- The free service allows 10,000 calls a day for one internet address, counted
+  until 00:00 UTC (5:30 am IST). On shared hosting that address is shared, so
+  others can use it up. Seen on 26 December 2026 from a shared cloud address: HTTP
+  429, "Daily API request limit exceeded. Please try again tomorrow."
+
+### MET Norway — backup for wind and rain
+
+- Endpoint: `https://api.met.no/weatherapi/locationforecast/2.0/complete`
+- Terms: <https://api.met.no/doc/TermsOfService>. Credit: "Data from MET Norway",
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Wind is converted from
+  m/s to km/h.
+- Asked only when Open-Meteo cannot be read and has no copy under six hours old,
+  and only for one place at a time: routes and the wind picture stay unread.
+- Off unless `MET_NORWAY_CONTACT` holds a website or e-mail address. The terms ask
+  for one, and it is sent with each request.
+- A reply is kept for three hours, or until its `Expires` time when that is later.
+- For India it gives steady wind, rain and a symbol, hourly for about two and a half
+  days. **No gusts, no visibility and no chance of thunder.** Those stay "not read":
+  with this source alone the sea is never called calm, and "no thunderstorm" is
+  never said.
+- There is no choice of a sea cell. On 26 December 2026 its mean wind at Malpe was
+  12 km/h at the harbour and 14 out at sea; at Jakhau 21 and 22.
 
 ### IMD — the official Indian authority
 

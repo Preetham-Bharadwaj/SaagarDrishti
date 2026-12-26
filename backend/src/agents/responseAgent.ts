@@ -44,7 +44,7 @@ import {
   tideLines,
 } from './oceanDataAgent';
 import { boundaryFacts } from './boundaryTalk';
-import { buildTalk, sayIt, verdictFor } from './conversation';
+import { buildTalk, sayIt, thunderRead, verdictFor } from './conversation';
 import { THUNDERSTORM_CODE } from './weatherAgent';
 import { asksAboutPortWarnings } from '../llm/capabilities';
 import { env } from '../config/env';
@@ -487,7 +487,7 @@ function checkedLines(context: AgentContext, findings: AgentFindings, label: str
     lines.push(
       storm
         ? `Lightning: thunderstorms are in the forecast from about ${formatIst(storm.time)}.`
-        : findings.weather
+        : thunderRead(findings)
           ? `Lightning: no thunderstorm is in the forecast for ${label}.`
           : 'Lightning: the forecast could not be read.',
       'There is no live lightning feed here. If you hear thunder, take shelter.',
@@ -842,6 +842,11 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
     conditionLines.push(
       `Wind peaks near ${weather.summary.maxWindSpeedKmh.toFixed(0)} km/h${direction}${gust}.`,
     );
+    if (weather.sourceId === 'met-norway') {
+      conditionLines.push(
+        'This wind is from MET Norway, because Open-Meteo could not be read. It gives no gusts, so the real wind can be stronger.',
+      );
+    }
   }
   if (weather?.summary.totalPrecipitationMm != null && weather.summary.totalPrecipitationMm > 0.5) {
     conditionLines.push(

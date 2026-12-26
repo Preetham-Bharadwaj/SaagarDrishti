@@ -12,14 +12,17 @@ function marine(maxWaveHeightM: number | null): MarineForecast {
   };
 }
 
-function weather(maxWindSpeedKmh: number | null): WeatherForecast {
+function weather(
+  maxWindSpeedKmh: number | null,
+  maxWindGustKmh = maxWindSpeedKmh,
+): WeatherForecast {
   return {
     location: { latitude: 13, longitude: 80.5 },
     timezone: 'Asia/Kolkata',
     hours: [],
     summary: {
       maxWindSpeedKmh,
-      maxWindGustKmh: null,
+      maxWindGustKmh,
       totalPrecipitationMm: 0,
       minVisibilityM: 10_000,
     },
@@ -106,7 +109,12 @@ describe('assessRisk', () => {
   it('says nothing in its advice about the wind or the waves it did not read', () => {
     const both = assessRisk({ marine: marine(0.6), weather: weather(18) });
     expect(both.advice).toMatch(/no strong wind or high waves/);
-    for (const part of [{ marine: marine(0.6) }, { weather: weather(18) }]) {
+    for (const part of [
+      { marine: marine(0.6) },
+      { weather: weather(18) },
+      // The steady wind alone: the gusts were not read.
+      { marine: marine(0.6), weather: weather(18, null) },
+    ]) {
       const result = assessRisk(part);
       expect(result).toMatchObject({ level: 'low', incomplete: true });
       expect(result.advice).toMatch(/^Only part of the sea forecast could be read\./);

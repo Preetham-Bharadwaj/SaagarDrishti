@@ -27,7 +27,7 @@ import { levelFrom } from './riskService';
 import { hazardSource, worded, type Hazard, type HazardFamily } from './safetyHazard';
 import type { ZoneEvaluation } from './zoneProximity';
 import { THUNDERSTORM_CODE } from '../agents/weatherAgent';
-import { sliceHours } from '../datasources';
+import { sliceHours, type SourceId } from '../datasources';
 import { roundTo } from '../utils/geo';
 
 /**
@@ -338,6 +338,7 @@ export function summariseForecast(
       gustKmh: gust?.value ?? null,
       maxAt: strongest?.at ?? null,
     },
+    ...(weather?.sourceId ? { windSourceId: weather.sourceId } : {}),
     visibilityMinM: murk ? -murk.value : null,
     visibilityMinAt: murk?.at ?? null,
     thunderstormAt: air.find((hour) => (hour.weatherCode ?? 0) >= THUNDERSTORM_CODE)?.time ?? null,
@@ -375,7 +376,9 @@ function forecastHazards(
     const severity = SEVERITY_FOR[hazard.level];
     if (severity === null || hazard.at === null) return;
     const sea = hazard.kind === 'waves' || hazard.kind === 'swell';
-    const sourceId = sea ? 'open-meteo-marine' : 'open-meteo-forecast';
+    const sourceId = sea
+      ? 'open-meteo-marine'
+      : ((forecast.windSourceId ?? 'open-meteo-forecast') as SourceId);
     const family = sea ? 'waves' : 'weather';
     const facts: Array<[string, string]> = [
       ...hazard.facts,

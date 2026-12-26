@@ -37,7 +37,7 @@ import { officialPagesFor } from '../agents/conversation';
 import { claimsFor, collectEvidence, detailsFor } from '../agents/responseAgent';
 import { windowFor } from '../agents/types';
 import { env } from '../config/env';
-import { mergeSourceRefs, outlookCoversUntil } from '../datasources';
+import { isForecastSource, mergeSourceRefs, outlookCoversUntil } from '../datasources';
 import { asksAboutMissingZones, namedNeighbour, ordinalSaid } from '../llm/capabilities';
 import { detectLanguage, requestedLanguage } from '../llm/language';
 import { localText } from '../llm/localText';
@@ -266,9 +266,6 @@ export function buildDirectives(
   };
 }
 
-/** Sources whose facts hold for the window asked about, not for "now". */
-const isForecast = (sourceId: string): boolean => sourceId.startsWith('open-meteo');
-
 /** Adds when, where and from whom to each fact, from the source that gave it. */
 export function attachProvenance(
   evidence: Evidence[],
@@ -280,7 +277,7 @@ export function attachProvenance(
   const round = (value: number): number => Math.round(value * 100) / 100;
   return evidence.map((item) => {
     const source = byId.get(item.sourceId);
-    const forecast = isForecast(item.sourceId);
+    const forecast = isForecastSource(item.sourceId);
     return {
       ...item,
       provenance: {

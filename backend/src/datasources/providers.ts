@@ -80,6 +80,20 @@ const READ: Readonly<Record<SourceId, Declared>> = {
     grants: [grant('wind_forecast', 168), grant('thunderstorm_forecast', 168)],
     limits: 'A model. A thunderstorm in it is a forecast, never an observed strike.',
   },
+  'met-norway': {
+    ...OPEN_METEO,
+    authority: 'Norwegian Meteorological Institute (MET Norway), from the ECMWF model',
+    dataType: 'Steady wind, rain and a weather symbol',
+    coverage: 'Any point',
+    forecastPeriod: 'About two and a half days, hour by hour',
+    attribution: 'Data from MET Norway',
+    licence:
+      'CC BY 4.0. Its terms ask for a contact with each request, so it is off unless MET_NORWAY_CONTACT is set',
+    grants: [grant('wind_forecast', 54)],
+    standsInFor: ['wind_forecast'],
+    limits:
+      'A backup, used only while Open-Meteo cannot be read. No gusts, visibility or chance of thunder: those count as not read, so it never makes a sea calm.',
+  },
   tide: {
     ...OPEN_METEO,
     dataType: 'Sea level from a model, with the high and low points found in it',

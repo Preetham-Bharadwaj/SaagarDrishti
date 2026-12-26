@@ -71,3 +71,6 @@ services:
         sync: false
       - key: INCOIS_PFZ_WFS_URL
         sync: false
+      # The backup wind forecast: off until it has a website or e-mail to name.
+      - key: MET_NORWAY_CONTACT
+        sync: false

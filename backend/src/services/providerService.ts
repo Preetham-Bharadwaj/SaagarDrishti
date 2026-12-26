@@ -70,6 +70,7 @@ function statusOf(
 ): ProviderStatus {
   const { integration, grants } = provider;
   if (provider.id === 'jtwc-warning' && !env.sources.jtwcEnabled) return 'turned_off';
+  if (provider.id === 'met-norway' && !env.sources.metNorwayContact) return 'turned_off';
   if (integration === 'link_only') return 'link_only';
   if (integration === 'permission' || integration === 'unavailable') {
     return LINKED_PAGES.has(provider.url) ? 'link_only' : 'not_implemented';

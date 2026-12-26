@@ -65,7 +65,7 @@ const ADVICE: Readonly<Record<RiskLevel, string>> = {
     'There is not enough data for this place. Do not go on this alone: check the IMD bulletin and ask your harbour.',
 };
 
-/** For a low reading made without the waves or without the wind. */
+/** For a low reading made without the waves, the wind or its gusts. */
 const PARTLY_READ =
   'Only part of the sea forecast could be read. That is not an all-clear: check the IMD bulletin and ask your harbour before you go.';
 
@@ -98,11 +98,14 @@ export function assessRisk(input: RiskInput): RiskAssessment {
   }
 
   // --- Wind ----------------------------------------------------------------
+  const windSource = input.weather?.sourceId ?? 'open-meteo-forecast';
   const maxWind = input.weather?.summary.maxWindSpeedKmh ?? null;
   const maxGust = input.weather?.summary.maxWindGustKmh ?? null;
   const windValue =
     maxGust !== null && maxWind !== null ? Math.max(maxWind, maxGust) : (maxWind ?? maxGust);
 
+  // Gusts are stronger than the steady wind. Without them it is only partly read.
+  if (windValue === null || maxGust === null) missingInputs += 1;
   if (windValue !== null) {
     factors.push({
       id: 'wind_speed',
@@ -114,10 +117,8 @@ export function assessRisk(input: RiskInput): RiskAssessment {
       ]),
       observed: `${windValue.toFixed(0)} km/h peak${maxGust !== null ? ' (including gusts)' : ''}`,
       threshold: `moderate ≥ ${WIND_THRESHOLDS_KMH.fresh}, high ≥ ${WIND_THRESHOLDS_KMH.strong}, severe ≥ ${WIND_THRESHOLDS_KMH.gale} km/h`,
-      sourceId: 'open-meteo-forecast',
+      sourceId: windSource,
     });
-  } else {
-    missingInputs += 1;
   }
 
   // --- Visibility ----------------------------------------------------------
@@ -129,7 +130,7 @@ export function assessRisk(input: RiskInput): RiskAssessment {
       level: visibility < 1000 ? 'high' : visibility < 4000 ? 'moderate' : 'low',
       observed: `${(visibility / 1000).toFixed(1)} km minimum`,
       threshold: 'moderate < 4 km, high < 1 km',
-      sourceId: 'open-meteo-forecast',
+      sourceId: windSource,
     });
   }
 

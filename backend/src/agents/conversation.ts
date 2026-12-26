@@ -120,6 +120,10 @@ const WIND =
 const stormHour = (findings: AgentFindings) =>
   findings.weather?.hours.find((hour) => (hour.weatherCode ?? 0) >= THUNDERSTORM_CODE);
 
+/** Whether the forecast says anything about thunder: MET Norway's does not. */
+export const thunderRead = (findings: AgentFindings): boolean =>
+  (findings.weather?.hours ?? []).some((hour) => hour.weatherCode !== null);
+
 /**
  * Whether everything a calm reading needs was really read: both forecasts,
  * the warnings feed and a cyclone feed, with nothing in force.
@@ -243,7 +247,11 @@ const direction = (locale: string, bearing: number | null): string =>
 
 // --- The sea ----------------------------------------------------------------------
 
-function seaLevels(findings: AgentFindings): { waves: RiskLevel | null; wind: RiskLevel | null } {
+function seaLevels(findings: AgentFindings): {
+  waves: RiskLevel | null;
+  wind: RiskLevel | null;
+  gustsRead: boolean;
+} {
   const wave = findings.marine?.summary.maxWaveHeightM;
   const { maxWindSpeedKmh: wind, maxWindGustKmh: gust } = findings.weather?.summary ?? {};
   const strongest = Math.max(wind ?? -1, gust ?? -1);
@@ -264,16 +272,19 @@ function seaLevels(findings: AgentFindings): { waves: RiskLevel | null; wind: Ri
             WIND_THRESHOLDS_KMH.strong,
             WIND_THRESHOLDS_KMH.gale,
           ]),
+    gustsRead: gust != null,
   };
 }
 
-/** Says "calm" only when both waves and wind were read and both are low. */
-function seaKey({ waves, wind }: ReturnType<typeof seaLevels>): TalkKey {
+/** Says "calm" only when waves, wind and gusts were all read and all are low. */
+function seaKey({ waves, wind, gustsRead }: ReturnType<typeof seaLevels>): TalkKey {
   if (waves === null && wind === null) return 'seaUnread';
   if (waves && isRough(waves)) return 'rough';
   if (wind && isRough(wind)) return 'strongWind';
   if (waves === null || wind === null) return 'seaPartly';
-  return waves === 'moderate' ? 'choppy' : wind === 'moderate' ? 'windy' : 'calm';
+  if (waves === 'moderate') return 'choppy';
+  if (wind === 'moderate') return 'windy';
+  return gustsRead ? 'calm' : 'seaPartly';
 }
 
 const isCalm = (findings: AgentFindings): boolean => seaKey(seaLevels(findings)) === 'calm';
@@ -956,7 +967,9 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
   if (storm && (trip || wantsWeather || asksAny([...BEFORE_LEAVING, 'CHECK_LIGHTNING']))) {
     keep.push(say('storm', { t: clock(storm.time, locale) }));
   } else if (asked.has('CHECK_LIGHTNING')) {
-    answer.push(say(findings.weather ? 'noStorm' : 'seaUnread'));
+    answer.push(
+      say(thunderRead(findings) ? 'noStorm' : findings.weather ? 'seaPartly' : 'seaUnread'),
+    );
   }
   // A forecast of storms is not a sighting of lightning, and is never worded as one.
   if (asked.has('CHECK_LIGHTNING')) keep.push(say('lightningNotLive'));

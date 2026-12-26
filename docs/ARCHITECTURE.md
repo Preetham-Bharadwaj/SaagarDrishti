@@ -670,7 +670,7 @@ on any skipped test.
 | Agent          | What it does                                                             | Sources                             |
 | -------------- | ------------------------------------------------------------------------ | ----------------------------------- |
 | **PFZ**        | INCOIS Potential Fishing Zone advisory lines, with distance and bearing  | INCOIS WFS                          |
-| **Weather**    | Waves, swell, wind, rain, visibility, cyclone tracks, official bulletins | Open-Meteo Marine + Forecast, IMD   |
+| **Weather**    | Waves, swell, wind, rain, visibility, cyclone tracks, official bulletins | Open-Meteo, MET Norway, IMD         |
 | **Ocean Data** | Sea surface temperature, satellite chlorophyll, tide estimate            | Open-Meteo Marine, NOAA CoastWatch  |
 | **GIS & Risk** | Geofencing against maritime zones, conservative hazard scoring           | PostGIS, NDMA SACHET                |
 | **Route**      | Compares checked sea paths and harbours by forecast along the way        | PostGIS + Natural Earth, Open-Meteo |
