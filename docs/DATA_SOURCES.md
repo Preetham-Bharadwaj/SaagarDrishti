@@ -84,6 +84,9 @@ this repository was built. None requires an API key.
 ### Open-Meteo Forecast — wind, rain, visibility
 
 - Endpoint: `https://api.open-meteo.com/v1/forecast`
+- Asked for with `cell_selection=sea`. By default the service answers for the land
+  beside a harbour, where the wind is weaker: on 26 December 2026 it gave 6 km/h
+  at Malpe with 13 km/h on the sea, and 12 at Jakhau with 21.
 - Variables used: `temperature_2m`, `wind_speed_10m`, `wind_gusts_10m`,
   `wind_direction_10m`, `precipitation`, `visibility`, `weather_code`
 
@@ -312,6 +315,11 @@ issuer did not publish.
   for the comparison with earlier years; forecasts stay with Open-Meteo.
 - Checked on 19 December 2026: the newest chlorophyll image was of 16 December,
   and ten images together covered 343 of 361 grid points off Karnataka.
+
+The server is slow on some days (25 seconds for a page on 26 December 2026). An
+answer waits 12 seconds for the latest images and then says that they could not
+be reached, which is not the same as cloud. What arrives later is kept for the
+next question.
 
 Cloud hides the sea from the chlorophyll sensor on many days, so
 `datasources/satelliteOcean.ts` takes the middle value of the last ten images
