@@ -9,7 +9,7 @@ import {
 } from '@saagardrishti/shared';
 import { XMLParser } from 'fast-xml-parser';
 
-import { fetchJson, type FetchOutcome } from './httpClient';
+import { fetchJson, isUnreadableError, type FetchOutcome } from './httpClient';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
 
@@ -431,7 +431,7 @@ async function fetchCapDetail(item: RssItem, link: string, id: string): Promise<
 
   if (!outcome.ok) {
     return {
-      problem: outcome.error === 'Not a CAP document' ? 'details_malformed' : 'details_unreachable',
+      problem: isUnreadableError(outcome.error) ? 'details_malformed' : 'details_unreachable',
     };
   }
 

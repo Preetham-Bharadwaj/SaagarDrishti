@@ -83,7 +83,11 @@ describe('entries that cannot be read', () => {
     expect(feed.entries.find(({ alert }) => alert.id === 'good')?.alert.severity).toBe('severe');
     // One kept by its headline, one with nothing left to show.
     expect(feed).toMatchObject({ retrieved: 3, unresolved: 1, rejected: 1 });
-    expect(feed.problems.map((problem) => problem.entry)).toEqual([1, 2]);
+    // They did arrive: that is not the same trouble as a server that is down.
+    expect(feed.problems).toEqual([
+      { entry: 1, reason: 'details_malformed' },
+      { entry: 2, reason: 'details_malformed' },
+    ]);
   });
 
   it('counts list entries without a headline or link', async () => {
