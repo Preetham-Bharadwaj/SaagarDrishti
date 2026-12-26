@@ -332,6 +332,8 @@ export interface OceanField {
   unread?: GeoPoint[];
   /** The satellite images the chlorophyll figures come from. */
   chlorophyllFrom?: SatellitePeriod;
+  /** The satellite server did not answer, as in `OceanSnapshot`. */
+  chlorophyllUnread?: boolean;
 }
 
 /** One forecast point of a `WindField`. */
@@ -408,6 +410,8 @@ export interface OceanSnapshot {
   chlorophyllMgM3: number | null;
   /** The images that value comes from, when the source says. */
   chlorophyllFrom?: SatellitePeriod | null;
+  /** The satellite server did not answer. Absent, a missing value is cloud, land or not asked. */
+  chlorophyllUnread?: boolean;
   /** Change in SST over the recent window, a crude front indicator. */
   sstGradientCPerDeg: number | null;
   /** Plain-language reading of productivity, never stated more precisely than the data allows. */

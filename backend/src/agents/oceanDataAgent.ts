@@ -28,6 +28,7 @@ import {
   fetchChlorophyllField,
   fetchMarineForecast,
   fetchTide,
+  readingWithin,
   valueNear,
 } from '../datasources';
 import { sampleOceanField } from '../services/oceanFieldService';
@@ -239,12 +240,35 @@ export const oceanDataAgent: Agent = {
       !asked.includes('CHECK_TIDES') ||
       context.plan.surveyRegion ||
       asked.some((name) => name.startsWith('ANALYZE_'));
-    const [chlorophyll, tide, history] = await Promise.all([
+    // Asked for beside the nearby reading, not after it: one after the other, a
+    // slow satellite server used up the agent's time and the temperature was lost.
+    const { location } = context;
+    const surveying = context.plan.surveyRegion
+      ? Promise.all([
+          sampleOceanField(
+            location,
+            DEFAULT_SEARCH_RADIUS_KM,
+            new Date(tripHour(window) ?? Date.now()),
+          ),
+          fetchChlorophyllField(location, DEFAULT_SEARCH_RADIUS_KM),
+        ]).catch(() => null)
+      : null;
+    const [nearby, tide, history, surveyed] = await Promise.all([
       wantsPlankton ? fetchChlorophyll(context.location) : null,
       fetchTide(context.location, forecastDaysFor(window)),
       explaining ? earlierYears(context.location) : [],
+      surveying,
     ]);
-    if (chlorophyll) output.sources.push(chlorophyll.source);
+    const images = surveyed?.[1].ok ? surveyed[1].value : null;
+    // One place has one figure: the close reading, or the wide one where only that came.
+    const chlorophyll =
+      nearby && images && nearby.source.status === 'unavailable'
+        ? {
+            ...readingWithin(images, location, haversineKm),
+            source: surveyed?.[1].source ?? nearby.source,
+          }
+        : nearby;
+    if (nearby) output.sources.push(nearby.source);
     output.sources.push(...history.map((entry) => entry.source));
 
     const comparisons = history.flatMap(({ comparison }) => (comparison ? [comparison] : []));
@@ -320,6 +344,9 @@ export const oceanDataAgent: Agent = {
       seaSurfaceTemperatureC: sst,
       chlorophyllMgM3: chlorophyll?.value ?? null,
       chlorophyllFrom: chlorophyll?.from ?? null,
+      ...(chlorophyll?.value === null && chlorophyll.source.status === 'unavailable'
+        ? { chlorophyllUnread: true }
+        : {}),
       sstGradientCPerDeg: sstGradient,
       interpretation:
         parts.length === 0
@@ -330,28 +357,24 @@ export const oceanDataAgent: Agent = {
     output.findings.ocean = snapshot;
 
     // --- "Which regions/areas..." — survey a spread of real sampled points --
-    if (context.plan.surveyRegion) {
-      try {
-        const [sampled, satellite] = await Promise.all([
-          sampleOceanField(
-            context.location,
-            DEFAULT_SEARCH_RADIUS_KM,
-            new Date(tripHour(window) ?? Date.now()),
-          ),
-          fetchChlorophyllField(context.location, DEFAULT_SEARCH_RADIUS_KM),
-        ]);
-        const images = satellite.ok ? satellite.value : null;
+    if (surveying) {
+      if (surveyed) {
+        const [sampled, satellite] = surveyed;
         output.sources.push(satellite.source);
         const field: OceanField = {
           ...sampled,
           ...(images && images.cells.length > 0
             ? { chlorophyllFrom: { from: images.from, to: images.to, images: images.images } }
             : {}),
+          ...(satellite.ok ? {} : { chlorophyllUnread: true }),
           points: sampled.points.map((entry) => ({
             ...entry,
-            chlorophyllMgM3: images
-              ? valueNear(images, entry.point, SURVEY_MATCH_KM, haversineKm)
-              : null,
+            chlorophyllMgM3:
+              haversineKm(location, entry.point) < 1
+                ? (chlorophyll?.value ?? null)
+                : images
+                  ? valueNear(images, entry.point, SURVEY_MATCH_KM, haversineKm)
+                  : null,
           })),
         };
         output.findings.oceanSurvey = field;
@@ -400,11 +423,13 @@ export const oceanDataAgent: Agent = {
             'Regional chlorophyll',
             field.chlorophyllFrom
               ? `Read from ${satelliteDates(field.chlorophyllFrom)}.`
-              : 'The satellite images could not be read, or cloud covered this area.',
+              : field.chlorophyllUnread
+                ? 'The satellite images could not be reached.'
+                : 'Cloud covered this area in the latest satellite images.',
             'noaa-chlorophyll',
           ),
         );
-      } catch (error) {
+      } else {
         output.evidence.push(
           makeEvidence(
             'Regional survey',
@@ -412,7 +437,6 @@ export const oceanDataAgent: Agent = {
             'open-meteo-marine',
           ),
         );
-        void error;
       }
     }
 

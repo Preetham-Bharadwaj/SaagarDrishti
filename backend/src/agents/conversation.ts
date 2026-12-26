@@ -1441,13 +1441,19 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
                 .replace(/^satellite images?,?( of)? /, '')
                 .replace(' to ', ' – '),
             })
-          : say('planktonNone'),
+          : say(ocean?.chlorophyllUnread ? 'planktonUnread' : 'planktonNone'),
       );
     } else if (water == null) answer.push(say('noData'));
     if (asked.has('ANALYZE_FISH_PRODUCTIVITY')) {
       // The signs come first: they are what was asked about.
       signs.push(...answer.splice(firstSign), say('notCause'));
-    } else if ((findings.oceanSurvey?.points.length ?? 0) > 0) {
+    } else if (
+      (findings.oceanSurvey?.points.length ?? 0) > 0 &&
+      !(findings.oceanSurvey?.chlorophyllUnread && asked.has('ANALYZE_CHLOROPHYLL'))
+    ) {
+      // A model may say where to look. What the sea is here, and of which days the
+      // satellite pictures are, is not left to it: it dropped both.
+      keep.push(...answer.splice(firstSign));
       rest.push(asked.has('ANALYZE_SST') ? 'ANALYZE_SST' : 'ANALYZE_CHLOROPHYLL');
     }
   }

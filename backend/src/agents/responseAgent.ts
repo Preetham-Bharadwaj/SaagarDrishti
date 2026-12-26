@@ -1117,7 +1117,9 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
       );
     } else if (context.plan.capabilities.includes('ANALYZE_CHLOROPHYLL')) {
       oceanLines.push(
-        'Chlorophyll could not be read here: cloud, land or a source that did not answer.',
+        findings.ocean.chlorophyllUnread
+          ? 'Chlorophyll could not be read: the satellite pictures could not be reached just now.'
+          : 'Chlorophyll could not be read here: cloud or land covered it in the latest satellite pictures.',
       );
     }
   }
@@ -1153,7 +1155,9 @@ export function buildBrief(context: AgentContext, findings: AgentFindings): Resp
         point.waveHeightM === null ? 'wave unknown' : `${point.waveHeightM.toFixed(1)} m waves`;
       const green =
         point.chlorophyllMgM3 == null
-          ? 'chlorophyll not seen (cloud or no image)'
+          ? survey.chlorophyllUnread
+            ? 'chlorophyll not read'
+            : 'chlorophyll not seen (cloud or no image)'
           : `chlorophyll ${point.chlorophyllMgM3.toFixed(2)} mg/m³${point.chlorophyllMgM3 >= MUDDY_MG_M3 ? ' (so high that it is probably mud)' : ''}`;
       return `${where}: ${green}, ${sst}, ${wave}.`;
     });
@@ -1611,10 +1615,12 @@ export async function composeAnswer(
 
   // What the fixed sentences do not cover is said from the brief, in English.
   // Nothing more is known about a question that was not understood.
-  const wanted = new Set(
+  const wanted = new Set<SectionKey>(
     said.rest
       .filter((entry) => entry !== 'GENERAL_MARINE_QUERY')
-      .flatMap((entry) => SECTIONS_BY_CAPABILITY[entry]),
+      .flatMap((entry) => SECTIONS_BY_CAPABILITY[entry])
+      // Beside a survey, the reading at the place itself has its own sentences.
+      .filter((key) => key !== 'ocean'),
   );
   const uncovered = brief.sections
     .filter((section) => wanted.has(section.key))
@@ -1650,7 +1656,9 @@ export async function composeAnswer(
     plan.planner === 'model' &&
     plan.capabilities.length > 1 &&
     !plan.fishingTrip &&
-    !plan.capabilities.includes('ANALYZE_FISH_PRODUCTIVITY');
+    !plan.capabilities.includes('ANALYZE_FISH_PRODUCTIVITY') &&
+    // The temperature and the plankton have a sentence each, dates and all.
+    !plan.capabilities.every((entry) => /^ANALYZE_(SST|CHLOROPHYLL)$/.test(entry));
   if (!isLlmEnabled() || (said.rest.length === 0 && !complex)) {
     return fixed();
   }

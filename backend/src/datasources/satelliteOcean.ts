@@ -61,6 +61,8 @@ const DATASETS: Readonly<Record<Measure, Dataset>> = {
   },
 };
 
+/** How long an answer waits for today's images. */
+const LATEST_PATIENCE_MS = 12_000;
 const IMAGES = 10;
 /** A value needs this many separate clear cells behind it. */
 const MIN_CELLS = 3;
@@ -167,9 +169,12 @@ async function fetchField(
     cacheKey: `noaa:${set.id}:${lat}:${lon}:${halfDeg}:${stride}:${days ? `${days.from}:${days.to}` : 'latest'}`,
     // New images come once a day; images of earlier years do not change.
     ttlSeconds: days ? 30 * 86_400 : 21_600,
-    // Earlier years are read slowly, and an answer can do without them.
-    timeoutMs: days ? 20_000 : 10_000,
-    retries: days ? 0 : 1,
+    // Earlier years are read slowly, and an answer can do without them. On its
+    // slow days this server takes 25 s for a page: the answer stops waiting long
+    // before, and what still arrives is kept for the next question.
+    ...(days
+      ? { timeoutMs: 20_000, retries: 0 }
+      : { timeoutMs: 40_000, retries: 1, patienceMs: LATEST_PATIENCE_MS }),
     parse: (raw) => parseSatelliteField(raw, set.variable, set, days),
   });
 }
@@ -217,6 +222,19 @@ export function fetchChlorophyllField(
   radiusKm: number,
 ): Promise<FetchOutcome<SatelliteField>> {
   return fetchField('chlorophyll', centre, roundTo(radiusKm / 111, 1), { stride: 4 });
+}
+
+/** The reading for one place out of images already read for the waters around it. */
+export function readingWithin(
+  field: SatelliteField,
+  point: GeoPoint,
+  distanceKm: (a: GeoPoint, b: GeoPoint) => number,
+): Pick<ChlorophyllReading, 'value' | 'from'> {
+  const cells = field.cells.filter((cell) => distanceKm(cell.point, point) <= CHLOROPHYLL_NEAR_KM);
+  const value = middleOf({ ...field, cells });
+  return value === null
+    ? { value, from: null }
+    : { value: roundTo(value, 2), from: periodOf(field) };
 }
 
 /** The middle of the clear cells within `withinKm` of a point. */
