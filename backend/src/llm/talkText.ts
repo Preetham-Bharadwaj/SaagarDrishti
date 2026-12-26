@@ -2538,9 +2538,15 @@ const VERDICT: Readonly<Record<RiskLevel, TalkKey>> = {
 };
 
 /**
- * The verdict in plain words. `checked` is false when warnings, cyclones or
- * part of the forecast were not read: a calm forecast is then not called good.
+ * The verdict in plain words. A low reading is called good only when everything was
+ * `checked`, and `calm` only when the waves and the wind were both read. Made from
+ * less than that, it is neither: the low waves say nothing about an unread wind.
  */
-export function plainVerdict(locale: string, level: RiskLevel, checked: boolean): string {
-  return talk(locale, level === 'low' && !checked ? 'unchecked' : VERDICT[level]);
+export function plainVerdict(
+  locale: string,
+  level: RiskLevel,
+  { checked, calm }: { checked: boolean; calm: boolean },
+): string {
+  if (level !== 'low' || checked) return talk(locale, VERDICT[level]);
+  return calm ? talk(locale, 'unchecked') : `${talk(locale, 'notYet')} ${talk(locale, 'askFirst')}`;
 }

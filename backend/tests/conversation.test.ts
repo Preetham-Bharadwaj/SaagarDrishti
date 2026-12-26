@@ -9,12 +9,14 @@ vi.mock('../src/llm/client', async (importOriginal) => ({
   isLlmEnabled: () => false,
 }));
 
-const { composeAnswer, detailsFor } = await import('../src/agents/responseAgent');
+const { composeAnswer, describeRisk, detailsFor } = await import('../src/agents/responseAgent');
 const { officialPagesFor } = await import('../src/agents/conversation');
 const { asksAboutFishingTrip, asksAboutPortWarnings } = await import('../src/llm/capabilities');
 const { planWithRules } = await import('../src/llm/planner');
 const { tripFrom } = await import('../src/services/tripAssessment');
-const { plainVerdict, talk } = await import('../src/llm/talkText');
+const { checkGrounding } = await import('../src/llm/grounding');
+const { talk } = await import('../src/llm/talkText');
+const { assessRisk } = await import('../src/services/riskService');
 
 const today = new Date().toISOString().slice(0, 10);
 const here = { latitude: 12.87, longitude: 74.83 };
@@ -245,7 +247,7 @@ describe('"can I go fishing today?"', () => {
     const findings = calm();
     findings.risk!.level = level;
     const text = await ask(CAN_I_GO, findings);
-    expect(text.startsWith(plainVerdict('en', level, true))).toBe(true);
+    expect(text.startsWith(talk('en', level === 'high' ? 'bad' : 'danger'))).toBe(true);
     expect(text).not.toMatch(/zone|route|by sea/i);
   });
 
@@ -288,6 +290,70 @@ describe('"can I go fishing today?"', () => {
     const text = await ask(CAN_I_GO, findings);
     expect(text).toContain('(Gujarat, Maharashtra)');
     expect(text.split('High wave alert')).toHaveLength(2);
+  });
+});
+
+describe('a sea that was only partly read', () => {
+  const IS_IT_SAFE = 'Is it safe tomorrow morning?';
+  /** The low waves (or wind) that were read, rated by the real rule: "low", and incomplete. */
+  const unread = (...parts: Array<'waves' | 'wind'>): AgentFindings => {
+    const findings = calm();
+    if (parts.includes('waves')) delete findings.marine;
+    if (parts.length === 2) {
+      // Only how far one can see was read, which is enough for a "low" of its own.
+      Object.assign(findings.weather!.summary, { maxWindSpeedKmh: null, maxWindGustKmh: null });
+    } else if (parts.includes('wind')) delete findings.weather;
+    findings.risk = assessRisk(findings);
+    expect(findings.risk).toMatchObject({ level: 'low', incomplete: true });
+    return findings;
+  };
+  const CASES: Array<[string, AgentFindings]> = [
+    ['the wind', unread('wind')],
+    ['the waves', unread('waves')],
+    ['the waves and the wind', unread('waves', 'wind')],
+  ];
+  const ANSWERS = CASES.flatMap(([what, findings]) =>
+    LOCALES.map((locale) => ({ what, findings, locale })),
+  );
+
+  it.each(ANSWERS)(
+    'is never called calm, good or safe without $what ($locale)',
+    async ({ findings, locale }) => {
+      const text = said(await ask(IS_IT_SAFE, findings, locale));
+      // The decision and what to do come first.
+      expect(text.startsWith(`${talk(locale, 'notYet')} ${talk(locale, 'askFirst')}`)).toBe(true);
+      for (const key of ['good', 'yes', 'goCarefully', 'unchecked', 'whyCalm'] as const) {
+        expect(text).not.toContain(talk(locale, key));
+      }
+      // Nor in any other words: the check a model's reply has to pass.
+      const claims = checkGrounding(text, '').problems.filter((one) => /calm|safe/.test(one));
+      expect(claims).toEqual([]);
+    },
+  );
+
+  it.each(CASES)('says what was missing, after the decision (%s)', async (what, findings) => {
+    const text = await ask(IS_IT_SAFE, findings);
+    const reason = what.includes('and')
+      ? "I couldn't read the sea forecast near Mangalore"
+      : 'I could read only part of the sea forecast near Mangalore';
+    expect(text.indexOf(reason)).toBeGreaterThan(text.indexOf(talk('en', 'askFirst')));
+  });
+
+  it.each(LOCALES)('is called calm when only the warnings were not read (%s)', async (locale) => {
+    const findings = calm();
+    findings.alertFeed = { status: 'stale', checkedAt: null } as never;
+    findings.risk = assessRisk(findings);
+    const text = await ask(IS_IT_SAFE, findings, locale);
+    expect(text.startsWith(talk(locale, 'unchecked'))).toBe(true);
+    expect(text).not.toContain(talk(locale, 'good'));
+  });
+
+  it('is not called calm in Details either', async () => {
+    for (const [, findings] of CASES) {
+      expect(describeRisk(findings)).toMatch(/^I can't recommend going out yet\./);
+    }
+    const warnings = { ...calm(), alertFeed: { status: 'stale', checkedAt: null } };
+    expect(describeRisk(warnings as unknown as AgentFindings)).toMatch(/^The forecast looks calm/);
   });
 });
 

@@ -33,6 +33,17 @@ export interface RiskAssessment {
   incomplete: boolean;
 }
 
+/**
+ * The level the sea may be described by. A low one made without the waves or
+ * without the wind is low only as far as it was read, so it is not known.
+ */
+export function levelAsRead(
+  risk: Pick<RiskAssessment, 'level' | 'incomplete'> | null | undefined,
+): RiskLevel | null {
+  if (!risk) return null;
+  return risk.level === 'low' && risk.incomplete ? 'unknown' : risk.level;
+}
+
 // --- Maritime zones / geofencing -------------------------------------------
 
 export type ZoneKind =

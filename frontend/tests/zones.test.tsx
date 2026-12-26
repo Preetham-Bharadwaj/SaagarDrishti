@@ -1,9 +1,11 @@
 import {
   assessTrip,
+  levelAsRead,
   rankPfz,
   tripZoneOf,
   type ChatMessage,
   type PfzAdvisory,
+  type RiskLevel,
   type TripFacts,
 } from '@saagardrishti/shared';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -56,7 +58,11 @@ const advisory = (id: string, daysOld: number): PfzAdvisory => ({
   },
 });
 
-const cards = (zone: PfzAdvisory, facts: Partial<TripFacts> = {}) =>
+const cards = (
+  zone: PfzAdvisory,
+  facts: Partial<TripFacts> = {},
+  seaState: RiskLevel | null = 'low',
+) =>
   render(
     <TripCards
       zones={rankPfz([zone], boat, [])}
@@ -71,7 +77,7 @@ const cards = (zone: PfzAdvisory, facts: Partial<TripFacts> = {}) =>
         route: 'candidate_for_comparison',
         ...facts,
       })}
-      seaState="low"
+      seaState={seaState}
       canRoute
       selectedPfzId={null}
       onShowOnMap={vi.fn()}
@@ -97,6 +103,24 @@ describe('fishing-zone cards', () => {
       expect(text).toContain('11 km');
       cleanup();
     }
+  });
+
+  it('calls the sea calm only when the waves and the wind were both read', () => {
+    const details = (level: RiskLevel, incomplete: boolean): string => {
+      cleanup();
+      const { textContent } = (() => {
+        const container = cards(advisory('today', 0), {}, levelAsRead({ level, incomplete }));
+        fireEvent.click(screen.getByRole('button', { name: t('tripDetails') }));
+        return container;
+      })();
+      return textContent ?? '';
+    };
+    expect(details('low', false)).toContain(`${t('tripSeaState')}:${t('seasCalm')}`);
+    expect(details('low', true)).not.toContain(t('seasCalm'));
+    expect(details('low', true)).not.toContain(t('tripSeaState'));
+    // One of them alone is enough to call it rough.
+    expect(details('high', true)).toContain(t('seasRough'));
+    expect(levelAsRead(null)).toBeNull();
   });
 
   it('marks an old zone, does not recommend it and offers no way to it', () => {

@@ -103,6 +103,19 @@ describe('assessRisk', () => {
     }
   });
 
+  it('says nothing in its advice about the wind or the waves it did not read', () => {
+    const both = assessRisk({ marine: marine(0.6), weather: weather(18) });
+    expect(both.advice).toMatch(/no strong wind or high waves/);
+    for (const part of [{ marine: marine(0.6) }, { weather: weather(18) }]) {
+      const result = assessRisk(part);
+      expect(result).toMatchObject({ level: 'low', incomplete: true });
+      expect(result.advice).toMatch(/^Only part of the sea forecast could be read\./);
+      expect(result.advice).not.toMatch(/no strong wind|high waves/);
+    }
+    // A bad reading made from one of them is still a bad one.
+    expect(assessRisk({ marine: marine(3) }).advice).toMatch(/^Better not to go/);
+  });
+
   it('shows the threshold behind every factor so the reasoning is auditable', () => {
     const result = assessRisk({ marine: marine(2.8), weather: weather(48) });
     for (const factor of result.factors) {

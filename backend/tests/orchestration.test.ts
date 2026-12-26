@@ -905,6 +905,26 @@ describe('safety', () => {
     });
     expect(report.issues.map((issue) => issue.code)).toContain('advisory_expired');
   });
+
+  it('calls the forecast calm beside a warning only when waves and wind were both read', () => {
+    const issues = (incomplete: boolean) =>
+      validateSafety({
+        plan: planWithRules('is it safe tomorrow morning?'),
+        findings: {
+          risk: { level: 'low', score: 0, factors: [], advice: '', incomplete },
+          bulletins: [{ warning: 'Squally weather likely' } as never],
+        },
+        sources: [],
+        ran: new Set(['weather_agent', 'gis_risk_agent']),
+        locationNote: null,
+        routeCrossings: null,
+      }).issues.map((issue) => issue.code);
+    expect(issues(false)).toEqual(
+      expect.arrayContaining(['official_warning_in_force', 'conflicting_evidence']),
+    );
+    expect(issues(true)).toContain('official_warning_in_force');
+    expect(issues(true)).not.toContain('conflicting_evidence');
+  });
 });
 
 describe('the language model', () => {

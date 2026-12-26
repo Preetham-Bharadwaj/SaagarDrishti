@@ -65,6 +65,10 @@ const ADVICE: Readonly<Record<RiskLevel, string>> = {
     'There is not enough data for this place. Do not go on this alone: check the IMD bulletin and ask your harbour.',
 };
 
+/** For a low reading made without the waves or without the wind. */
+const PARTLY_READ =
+  'Only part of the sea forecast could be read. That is not an all-clear: check the IMD bulletin and ask your harbour before you go.';
+
 export interface RiskInput extends AgentFindings {
   /** Alerts already filtered to those near the user. */
   nearbyAlerts?: AgentFindings['alerts'];
@@ -280,12 +284,13 @@ export function assessRisk(input: RiskInput): RiskAssessment {
           ),
         );
 
+  const incomplete = missingInputs > 0 || factors.length === 0;
   return {
     level,
     score,
     factors,
-    advice: ADVICE[level],
-    incomplete: missingInputs > 0 || factors.length === 0,
+    advice: level === 'low' && incomplete ? PARTLY_READ : ADVICE[level],
+    incomplete,
   };
 }
 

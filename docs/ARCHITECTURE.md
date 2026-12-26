@@ -705,7 +705,8 @@ enforced in code and covered by tests:
 1. **Nothing is invented.** Unreachable source → the answer says so.
 2. **The worst factor wins.** Hazard level is never an average; a calm sea
    cannot hide a cyclone.
-3. **Missing data never improves a rating.** It marks the reading incomplete.
+3. **Missing data never improves a rating.** It marks the reading incomplete, and
+   the sea is called calm only when both the waves and the wind were read.
 4. **Nothing tells anyone it is safe to sail.** Every answer defers to IMD and
    the harbour authority, and carries the safety disclaimer.
 

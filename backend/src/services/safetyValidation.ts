@@ -5,7 +5,7 @@ import type {
   SafetyReport,
   SourceRef,
 } from '@saagardrishti/shared';
-import { decidesTrip, pfzUsable } from '@saagardrishti/shared';
+import { decidesTrip, levelAsRead, pfzUsable } from '@saagardrishti/shared';
 
 import { windowFor } from '../agents/types';
 
@@ -110,7 +110,7 @@ export function validateSafety(input: SafetyInput): SafetyReport {
       'critical',
       'An official warning is in force. It comes before everything else in this answer.',
     );
-    if (findings.risk?.level === 'low') {
+    if (levelAsRead(findings.risk) === 'low') {
       add(
         'conflicting_evidence',
         'caution',

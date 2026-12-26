@@ -44,7 +44,7 @@ import {
   tideLines,
 } from './oceanDataAgent';
 import { boundaryFacts } from './boundaryTalk';
-import { buildTalk, everythingChecked, sayIt, spokenLevel } from './conversation';
+import { buildTalk, sayIt, verdictFor } from './conversation';
 import { THUNDERSTORM_CODE } from './weatherAgent';
 import { asksAboutPortWarnings } from '../llm/capabilities';
 import { env } from '../config/env';
@@ -52,7 +52,7 @@ import { TIDE_NOTE } from '../datasources';
 import { generateText, isLlmEnabled } from '../llm/client';
 import { checkGrounding, foreignWords, quoteExternal, respellMixedWords } from '../llm/grounding';
 import { localText } from '../llm/localText';
-import { plainVerdict, talk } from '../llm/talkText';
+import { talk } from '../llm/talkText';
 import type { LlmProviderName } from '../llm/providers';
 import { localeLabel } from '../llm/language';
 import type { QueryIntent } from '../llm/planner';
@@ -780,7 +780,7 @@ export function describeRisk(findings: AgentFindings): string | null {
       : risk.incomplete
         ? ' Some of the data was missing.'
         : '';
-  return `${plainVerdict('en', spokenLevel(findings), everythingChecked(findings))}${missing}`;
+  return `${verdictFor('en', findings)}${missing}`;
 }
 
 /**

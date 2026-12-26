@@ -124,7 +124,7 @@ const stormHour = (findings: AgentFindings) =>
  * Whether everything a calm reading needs was really read: both forecasts,
  * the warnings feed and a cyclone feed, with nothing in force.
  */
-export function everythingChecked(findings: AgentFindings): boolean {
+function everythingChecked(findings: AgentFindings): boolean {
   return (
     findings.marine?.summary.maxWaveHeightM != null &&
     findings.weather?.summary.maxWindSpeedKmh != null &&
@@ -139,7 +139,7 @@ export function everythingChecked(findings: AgentFindings): boolean {
  * The level the verdict is worded from. A calm forecast with a warning in
  * force, or a thunderstorm in it, is not worded as a good one.
  */
-export function spokenLevel(findings: AgentFindings): RiskLevel {
+function spokenLevel(findings: AgentFindings): RiskLevel {
   const level = findings.risk?.level ?? 'unknown';
   const spoiled = (findings.alerts ?? []).some(bearsOnTrip) || stormHour(findings) !== undefined;
   return level === 'low' && spoiled ? 'moderate' : level;
@@ -274,6 +274,16 @@ function seaKey({ waves, wind }: ReturnType<typeof seaLevels>): TalkKey {
   if (wind && isRough(wind)) return 'strongWind';
   if (waves === null || wind === null) return 'seaPartly';
   return waves === 'moderate' ? 'choppy' : wind === 'moderate' ? 'windy' : 'calm';
+}
+
+const isCalm = (findings: AgentFindings): boolean => seaKey(seaLevels(findings)) === 'calm';
+
+/** The verdict in plain words, for the chat and for Details, from what was really read. */
+export function verdictFor(locale: string, findings: AgentFindings): string {
+  return plainVerdict(locale, spokenLevel(findings), {
+    checked: everythingChecked(findings),
+    calm: isCalm(findings),
+  });
 }
 
 // --- Building the answer --------------------------------------------------------------
@@ -655,7 +665,7 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     // and no word in between that sounds like a go-ahead.
     else if (fishing && !atSea && level === 'low' && gaps.length > 0) bulletinSaid = true;
     else if (!atSea) {
-      lead.push(plainVerdict(locale, level, checked));
+      lead.push(verdictFor(locale, findings));
       // "I couldn't read the forecast" is said once.
       if (level === 'unknown' && !findings.marine && !findings.weather) seaSaid = true;
     }
@@ -687,7 +697,7 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
         .slice(0, MAX_QUOTED)
         .map((line) => `\n${line}`),
     );
-    if (seaKey(seaLevels(findings)) === 'calm') notes.push(say('calmButWarned'));
+    if (isCalm(findings)) notes.push(say('calmButWarned'));
   }
   lead.push(...cycloneLines(findings, say));
 

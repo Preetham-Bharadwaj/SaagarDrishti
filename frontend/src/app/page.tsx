@@ -26,6 +26,7 @@ import {
   dangerGuide,
   dangerOver,
   emergencySpoken,
+  levelAsRead,
   readDanger,
   replyToDanger,
   soundsLikeEmergency,
@@ -1550,7 +1551,7 @@ export default function HomePage() {
             trip.route !== latestMetadata?.trip?.route &&
             (trip.route === 'insufficient_evidence' || trip.route === 'excluded'),
           day: time.hour,
-          seaState: latestMetadata?.risk?.level ?? null,
+          seaState: levelAsRead(latestMetadata?.risk),
           canRoute: effectiveOrigin !== null,
           selectedPfzId,
           speedKmh,

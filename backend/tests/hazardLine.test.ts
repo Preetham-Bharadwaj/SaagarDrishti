@@ -19,7 +19,7 @@ vi.mock('../src/llm/client', async (importOriginal) => ({
 
 const { composeAnswer } = await import('../src/agents/responseAgent');
 const { checkGrounding, quoteExternal } = await import('../src/llm/grounding');
-const { plainVerdict, talk } = await import('../src/llm/talkText');
+const { talk } = await import('../src/llm/talkText');
 const { planWithRules } = await import('../src/llm/planner');
 const { assessRisk } = await import('../src/services/riskService');
 const { warningFor } = await import('../src/services/zoneService');
@@ -61,7 +61,7 @@ describe('the hazard line is not the model’s to write', () => {
       model.reply = '• 3.2 m';
       const { text, usedModel } = await composeAnswer(context(locale), findings('high'));
       expect(usedModel).toBe(true);
-      expect(text.startsWith(plainVerdict(locale, 'high', false))).toBe(true);
+      expect(text.startsWith(talk(locale, 'bad'))).toBe(true);
     },
   );
 
@@ -175,8 +175,23 @@ describe('outside text that gives orders to a model', () => {
 
 describe('what the hazard level rests on', () => {
   it('says that the IMD bulletin was not read', async () => {
-    model.reply = '• 3.2 m';
-    const unread = findings('low', { bulletinsRead: false });
+    model.reply = '• 0.6 m';
+    const { marine } = findings('low');
+    const unread = findings('low', {
+      marine: { ...marine!, summary: { ...marine!.summary, maxWaveHeightM: 0.6 } },
+      weather: {
+        location: marine!.location,
+        timezone: marine!.timezone,
+        hours: [],
+        summary: {
+          maxWindSpeedKmh: 14,
+          maxWindGustKmh: 22,
+          totalPrecipitationMm: 0,
+          minVisibilityM: 20_000,
+        },
+      },
+      bulletinsRead: false,
+    });
     const english = await composeAnswer(context('en'), unread);
     expect(english.text.split('\n')[0]).toMatch(/looks calm, but I couldn't check everything/);
     expect(english.text).toContain(talk('en', 'bulletin'));
