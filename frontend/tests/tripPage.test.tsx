@@ -271,7 +271,7 @@ describe('"Can I go today?" from Mangaluru, then Chennai, then "What about tomor
     expect(page).not.toContain('warnings checked');
     expect(page).toContain('Not recommended yet');
     expect(page).toContain('102 km');
-    expect(page).toContain('The official sea bulletin could not be read.');
+    expect(page).toContain('Not all official warnings could be confirmed.');
     expect(page).not.toMatch(/6\.8 h/);
   });
 

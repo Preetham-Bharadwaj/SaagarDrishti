@@ -134,6 +134,8 @@ function everythingChecked(findings: AgentFindings): boolean {
     findings.weather?.summary.maxWindSpeedKmh != null &&
     findings.risk?.incomplete === false &&
     findings.alertFeed?.status === 'checked' &&
+    // The coast's own bulletin, unread: "looks good" would be an all-clear nobody gave.
+    findings.bulletinsRead !== false &&
     !(findings.alerts ?? []).some(bearsOnTrip) &&
     findings.cyclones?.length === 0
   );

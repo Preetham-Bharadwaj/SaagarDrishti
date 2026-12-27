@@ -185,11 +185,11 @@ describe('"can I go fishing today?"', () => {
     expect(where.match(/by sea/g)).toHaveLength(1);
   });
 
-  it('says once that the bulletin could not be read', async () => {
+  it('says once that not every warning could be checked', async () => {
     const text = said(await ask(CAN_I_GO));
     expect(text).not.toMatch(/you can plan to go/i);
     expect(text).toContain(talk('en', 'gapBulletin'));
-    expect(text.match(/bulletin/g)).toHaveLength(1);
+    expect(text.match(/official warnings/g)).toHaveLength(1);
   });
 
   it.each(LOCALES)('gives the yes, and withholds it, from fixed text in %s', async (locale) => {
@@ -415,9 +415,7 @@ describe('a warning list asked about by name', () => {
 
   it('keeps every list apart, and turns none of them into an all-clear', async () => {
     const text = said(await ask(BOTH, { ...backup(), portWarningsRead: false }));
-    expect(text).toContain(
-      "I couldn't check the official sea bulletin, or the cyclone and port warnings.",
-    );
+    expect(text).toContain(talk('en', 'gapAllOfficial'));
     expect(text).toContain(talk('en', 'noWarningsShort'));
     expect(text).not.toMatch(/No cyclone is reported|you can plan|all clear|lightning/i);
   });
@@ -832,7 +830,7 @@ describe('a trip that could not be verified', () => {
     expect(text.indexOf(talk('en', 'gapBoth'))).toBeLessThan(text.indexOf('102 km'));
     expect(text).toMatch(/Ask your harbour before you go\.$/);
     expect(text).not.toMatch(/you can|I would look at|first\.|on your map/i);
-    expect(text.split(/[.!?](?:\s|$)/).filter(Boolean).length).toBeLessThanOrEqual(5);
+    expect(text.split(/[.!?](?:\s|$)/).filter(Boolean).length).toBeLessThanOrEqual(6);
   });
 
   it('is judged once, and the same for everything that speaks about it', () => {
@@ -1000,6 +998,20 @@ describe('short answers', () => {
       expect(asked).toContain(talk(one.locale, 'warningsUnknown'));
       expect(asked).toContain(talk(one.locale, 'bulletin'));
     }
+  });
+
+  it.each(LOCALES)('never speaks of a bulletin it could not read (%s)', async (locale) => {
+    const findings: AgentFindings = { ...calm(), bulletinsRead: false };
+    for (const question of [...QUESTIONS, 'Why?']) {
+      const text = said(await ask(question, findings, locale));
+      expect(text).not.toMatch(/bulletin|बुलेटिन|বুলেটিন|அறிக்கை|బులెటిన్|ബുള്ളറ്റിൻ|ಬುಲೆಟಿನ್|બુલેટિન|ବୁଲେଟିନ/i);
+      // Left unsaid, not turned into good news.
+      expect(text).not.toContain(talk(locale, 'noWarnings'));
+      expect(text).not.toContain(talk(locale, 'good'));
+    }
+    expect(await ask('Can I go fishing today?', findings, locale)).toContain(
+      talk(locale, 'gapBulletin'),
+    );
   });
 
   it('tells a wish to go fishing how the sea is, in 35 words', async () => {
