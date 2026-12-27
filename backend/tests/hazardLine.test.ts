@@ -193,12 +193,12 @@ describe('what the hazard level rests on', () => {
       bulletinsRead: false,
     });
     const english = await composeAnswer(context('en'), unread);
-    expect(english.text.split('\n')[0]).toMatch(/looks calm, but I couldn't check everything/);
-    // "Ask your harbour first" is said with it, and not a second time.
-    expect(english.text).toContain('Please ask your harbour first.');
+    expect(english.text.split('\n')[0]).toBe(talk('en', 'unchecked'));
+    // "Ask your harbour" is said once.
+    expect(english.text).toContain(talk('en', 'askWarnings'));
     expect(english.text).not.toContain(talk('en', 'bulletin'));
     const hindi = await composeAnswer(context('hi'), unread);
-    expect(hindi.text.startsWith(talk('hi', 'unchecked'))).toBe(true);
+    expect(hindi.text).toContain(talk('hi', 'askWarnings'));
   });
 
   it('keeps the verdict of a warning, and still says the bulletin was not read', async () => {

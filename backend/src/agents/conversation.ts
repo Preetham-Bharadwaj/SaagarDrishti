@@ -125,21 +125,23 @@ export const thunderRead = (findings: AgentFindings): boolean =>
   (findings.weather?.hours ?? []).some((hour) => hour.weatherCode !== null);
 
 /**
- * Whether everything a calm reading needs was really read: both forecasts,
+ * Everything a calm reading needs but the coast's own bulletin: both forecasts,
  * the warnings feed and a cyclone feed, with nothing in force.
  */
-function everythingChecked(findings: AgentFindings): boolean {
+function allButBulletinChecked(findings: AgentFindings): boolean {
   return (
     findings.marine?.summary.maxWaveHeightM != null &&
     findings.weather?.summary.maxWindSpeedKmh != null &&
     findings.risk?.incomplete === false &&
     findings.alertFeed?.status === 'checked' &&
-    // The coast's own bulletin, unread: "looks good" would be an all-clear nobody gave.
-    findings.bulletinsRead !== false &&
     !(findings.alerts ?? []).some(bearsOnTrip) &&
     findings.cyclones?.length === 0
   );
 }
+
+/** The bulletin as well: unread, "looks good" would be an all-clear nobody gave. */
+const everythingChecked = (findings: AgentFindings): boolean =>
+  findings.bulletinsRead !== false && allButBulletinChecked(findings);
 
 /**
  * The level the verdict is worded from. A calm forecast with a warning in
@@ -673,17 +675,34 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     gaps.length === 0 &&
     isCalm(findings) &&
     stormHour(findings) === undefined;
+  // A calm sea, nothing known against it, and only the coast's bulletin unread:
+  // the sea is said, and the harbour is to be asked about warnings. Never a yes.
+  const calmAskHarbour =
+    unreadBulletin &&
+    trip &&
+    !atSea &&
+    !stayAshore &&
+    level === 'low' &&
+    allButBulletinChecked(findings) &&
+    gaps.every((gap) => gap === 'bulletin') &&
+    isCalm(findings) &&
+    stormHour(findings) === undefined &&
+    aside.length === 0 &&
+    !asksAny(['CHECK_CYCLONE', 'CHECK_OFFICIAL_WARNINGS']);
   // What keeps a trip from being recommended. The decision is said first and the
   // reason right after the sea: never at the bottom of the answer.
   const blocked =
     fishing &&
+    !calmAskHarbour &&
     !atSea &&
     !stayAshore &&
     (level === 'low' || level === 'moderate') &&
     gaps.some((gap) => gap === 'route' || gap === 'bulletin');
   let bulletinSaid = !unreadBulletin;
   let warningsUnread = false;
-  const askedAlready = (['askFirst', 'unchecked', 'unknown'] as const).map((key) => say(key));
+  const askedAlready = (['askFirst', 'askWarnings', 'unchecked', 'unknown'] as const).map((key) =>
+    say(key),
+  );
   // Set when the verdict has already said the harbour forecast was not read.
   let seaSaid = false;
   // The harbour's own forecast unread, but the water out at the zones read:
@@ -694,7 +713,7 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
       (zone) => zone.conditions?.maxWaveHeightM != null && zone.conditions.maxWindKmh != null,
     );
   // Nothing read at all is still a decision to give: "I can't say".
-  if (explaining) {
+  if (explaining && !calmAskHarbour) {
     lead.push(
       say(
         stayAshore ||
@@ -705,8 +724,10 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
             : 'whyOk',
       ),
     );
-  } else if ((findings.risk || fishing) && (trip || stayAshore)) {
+  } else if (!explaining && (findings.risk || fishing) && (trip || stayAshore)) {
     if (prohibited) lead.push(say('prohibited'));
+    // The sea is the first line, and what to do about it the last.
+    else if (calmAskHarbour) bulletinSaid = true;
     else if (mayGo && level === 'low' && aside.length === 0) lead.push(say('yes'));
     else if (mayGo && (level === 'moderate' || level === 'low')) lead.push(say('goCarefully'));
     // The forecast is there, the check of the dangers is not: no go-ahead, and no
@@ -805,6 +826,16 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     const visibility = summary?.minVisibilityM;
     if (visibility != null && visibility < 5_000) {
       reasons.push(say('visibility', { n: (visibility / 1000).toFixed(1) }));
+    }
+    if (calmAskHarbour && wave != null && wind != null) {
+      return {
+        lead: [],
+        // Calm needs both to have been read, so both figures are there.
+        answer: [say('wavesUpTo', { n: wave.toFixed(1) }), say('windUpTo', { n: wind.toFixed(0) })],
+        keep: [say('noBigAlert')],
+        notes: [say('askWarnings')],
+        rest: [],
+      };
     }
     const unread = new Set(gaps.flatMap((gap) => GAP_SENTENCE[gap] ?? []));
     if (levels.waves === null && levels.wind === null) {
@@ -1032,7 +1063,11 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
   const route = gaps.includes('route');
   const bulletin = gaps.includes('bulletin');
   const closing: string[] = [];
-  if (fishing && !stayAshore && (route || bulletin || warningsUnread)) {
+  if (calmAskHarbour) {
+    // Both lists were read: the storms, and NDMA's, which carries tsunami alerts.
+    answer.push(say('noBigAlert'));
+    closing.push(say('askWarnings'));
+  } else if (fishing && !stayAshore && (route || bulletin || warningsUnread)) {
     // "I can't confirm official warnings" covers the bulletin as well.
     if (route) {
       answer.push(say(bulletin && !warningsUnread ? 'gapBoth' : 'gapRoute'));
@@ -1819,6 +1854,9 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     answer[gapAt] = say('gapAllOfficial');
     keep.splice(lists, 1);
   }
+  // "Ask about official warnings" is said below, so that one list was not read is not.
+  const official = keep.indexOf(say('cycloneNotOfficial'));
+  if (calmAskHarbour && official >= 0) keep.splice(official, 1);
   // A trip: the checks before the zones, the zones before what to do.
   const spots = spotsFrom >= 0 ? answer.splice(spotsFrom) : [];
   // "Can I go, and are there any warnings?": the sea there, what could not be

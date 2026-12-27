@@ -202,20 +202,19 @@ describe('the thing asked is the first thing said', () => {
 });
 
 describe('a trip decision comes first, and why straight after', () => {
-  it('says "not yet", the sea, the missing bulletin, the zone, then what to do', async () => {
+  it('says the sea, the alerts, the zone, then to ask the harbour', async () => {
     const { text } = await answer(
       'Can I go fishing today from Mangaluru? Show me the closest fishing zone.',
       calm(),
     );
     const body = said(text);
-    expect(body).toMatch(/^I can't recommend going out yet\.\n\n/);
     const at = (part: string) => body.indexOf(part);
-    expect(at('fairly calm')).toBeGreaterThan(0);
-    expect(at(talk('en', 'gapBulletin'))).toBeGreaterThan(at('fairly calm'));
+    expect(at('The sea is forecast to be fairly calm')).toBe(0);
+    expect(at(talk('en', 'noBigAlert'))).toBeGreaterThan(at('fairly calm'));
     // The way there was checked, so its length by sea is said, not the straight line.
-    expect(at('19 km by sea')).toBeGreaterThan(at(talk('en', 'gapBulletin')));
+    expect(at('19 km by sea')).toBeGreaterThan(at(talk('en', 'noBigAlert')));
     expect(body).not.toContain('18 km');
-    expect(body.endsWith(talk('en', 'askFirst'))).toBe(true);
+    expect(body.endsWith(talk('en', 'askWarnings'))).toBe(true);
     expect(words(text)).toBeGreaterThanOrEqual(25);
     expect(words(text)).toBeLessThanOrEqual(60);
     expect(text.match(/⚠/g)).toHaveLength(1);
@@ -230,10 +229,10 @@ describe('a trip decision comes first, and why straight after', () => {
     expect(body).not.toMatch(/by sea|each way|hour/);
   });
 
-  it.each(LOCALES)('opens with the decision in %s', async (locale) => {
+  it.each(LOCALES)('ends with the harbour to ask in %s', async (locale) => {
     const { text } = await answer('Can I go fishing today?', calm(), { locale });
-    expect(said(text).startsWith(talk(locale, 'notYet'))).toBe(true);
-    expect(text).toContain(talk(locale, 'gapBulletin'));
+    expect(said(text).endsWith(talk(locale, 'askWarnings'))).toBe(true);
+    expect(text).toContain(talk(locale, 'noBigAlert'));
     expect(text).not.toContain(talk(locale, 'yes'));
   });
 
@@ -511,7 +510,7 @@ describe('the words fishermen type', () => {
 
   it('answers a trip question typed in Kannada with the decision', async () => {
     const { text } = await answer('ಇವತ್ತು ಮೀನುಗಾರಿಕೆಗೆ ಹೋಗಬಹುದೇ?', calm(), { locale: 'kn' });
-    expect(said(text).startsWith(talk('kn', 'notYet'))).toBe(true);
+    expect(said(text).endsWith(talk('kn', 'askWarnings'))).toBe(true);
   });
 });
 
@@ -546,6 +545,6 @@ describe('a model may word an answer, never decide it', () => {
     model.reply = { ok: true, text: 'Yes, go now.' };
     const result = await answer('Can I go fishing today?', calm(), { planner: 'model' });
     expect(result.usedModel).toBe(false);
-    expect(said(result.text).startsWith(talk('en', 'notYet'))).toBe(true);
+    expect(said(result.text).endsWith(talk('en', 'askWarnings'))).toBe(true);
   });
 });
