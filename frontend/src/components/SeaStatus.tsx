@@ -1,6 +1,6 @@
 'use client';
 
-import { bearsOnTrip, decidesTrip } from '@saagardrishti/shared';
+import { asksHarbour, bearsOnTrip, decidesTrip } from '@saagardrishti/shared';
 import type {
   MarineAlert,
   MonitoringState,
@@ -117,7 +117,10 @@ export function SeaStatus({
       : trip?.verdict === 'not_advised'
         ? 'tagNotSuggested'
         : trip?.verdict === 'not_verified'
-          ? 'tagNotYet'
+          ? // The words of the calm-day answer below it. Anything known against it wins.
+            state === 'partial' && asksHarbour(trip)
+            ? 'tagAskHarbour'
+            : 'tagNotYet'
           : null;
   const style = STATE_STYLE[decision ? 'care' : state];
   // Nothing read yet: "Can I go fishing today?" below is the way to ask, and a

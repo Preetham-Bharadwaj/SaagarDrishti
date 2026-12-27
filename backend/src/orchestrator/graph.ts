@@ -20,6 +20,7 @@ import { END, START, StateGraph } from '@langchain/langgraph';
 import { blockedBy, buildExecutionPlan, type TaskResult } from './executionPlan';
 import { GraphState, type GraphStateType } from './state';
 import { communityAgent, comparablePfz } from '../agents/communityAgent';
+import { calmButForBulletin } from '../agents/conversation';
 import { gisRiskAgent } from '../agents/gisRiskAgent';
 import { oceanDataAgent } from '../agents/oceanDataAgent';
 import { pfzAgent } from '../agents/pfzAgent';
@@ -1603,6 +1604,10 @@ async function validateSafetyNode(state: GraphStateType): Promise<Partial<GraphS
       : null,
     routeWithheld: safety.routeWithheld,
   });
+  // A boat at sea is not told to ask its harbour first.
+  if (trip && state.client.mode !== 'sea' && calmButForBulletin(state.findings)) {
+    trip.calmAskHarbour = true;
+  }
 
   return {
     safety,

@@ -10,7 +10,7 @@ vi.mock('../src/llm/client', async (importOriginal) => ({
 }));
 
 const { composeAnswer, describeRisk, detailsFor } = await import('../src/agents/responseAgent');
-const { officialPagesFor } = await import('../src/agents/conversation');
+const { calmButForBulletin, officialPagesFor } = await import('../src/agents/conversation');
 const { asksAboutFishingTrip, asksAboutPortWarnings } = await import('../src/llm/capabilities');
 const { planWithRules } = await import('../src/llm/planner');
 const { tripFrom } = await import('../src/services/tripAssessment');
@@ -236,6 +236,32 @@ describe('"can I go fishing today?"', () => {
       expect(await ask(CAN_I_GO, findings, l)).not.toContain(talk(l, 'noBigAlert'));
     },
   );
+
+  it('words the label as the answer is worded: calm but for the bulletin', () => {
+    expect(calmButForBulletin(calm())).toBe(true);
+    const noGusts = calm();
+    noGusts.weather!.summary.maxWindGustKmh = null;
+    noGusts.risk!.incomplete = true;
+    expect(calmButForBulletin(noGusts)).toBe(true);
+    const spoiled: Array<(findings: AgentFindings) => void> = [
+      (f) => (f.bulletinsRead = true),
+      (f) => (f.alertFeed = { status: 'stale' } as never),
+      (f) => delete f.cyclones,
+      (f) => delete f.marine,
+      (f) => delete f.weather,
+      (f) => (f.risk!.level = 'moderate'),
+      (f) => (f.weather!.hours = [{ time: new Date().toISOString(), weatherCode: 95 }] as never),
+      (f) =>
+        (f.alerts = [
+          { headline: 'Squall', issuedBy: 'X', severity: 'minor', areas: ['Y'] },
+        ] as never),
+    ];
+    for (const spoil of spoiled) {
+      const findings = calm();
+      spoil(findings);
+      expect(calmButForBulletin(findings), spoil.toString()).toBe(false);
+    }
+  });
 
   it.each(LOCALES)('says when the gusts were read, if that was a while ago (%s)', async (l) => {
     const findings = calm();

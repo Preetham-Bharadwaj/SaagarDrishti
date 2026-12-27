@@ -91,4 +91,26 @@ describe('one decision', () => {
     expect(chip('care')).toContain('Not recommended yet');
     expect(chip('danger')).not.toContain('Not recommended yet');
   });
+
+  it.each(LOCALES)(
+    'sends a calm day to the harbour, unless something is known against it (%s)',
+    (locale) => {
+      const trip = { verdict: 'not_verified', gaps: ['bulletin'], calmAskHarbour: true };
+      const chip = (state: 'partial' | 'care' | 'danger', gaps = trip.gaps) =>
+        render(
+          <SeaStatus
+            state={state}
+            trip={{ ...trip, gaps } as never}
+            locale={locale}
+            watch="stopped"
+            onOpenSafety={vi.fn()}
+          />,
+        ).container.textContent;
+      const harbour = uiText(locale)('tagAskHarbour');
+      expect(chip('partial')).toContain(harbour);
+      expect(chip('partial', ['warnings', 'bulletin'])).toContain(uiText(locale)('tagNotYet'));
+      expect(chip('care')).toContain(uiText(locale)('tagNotYet'));
+      expect(chip('danger')).not.toContain(harbour);
+    },
+  );
 });

@@ -320,6 +320,18 @@ const lowButGustsUnread = (findings: AgentFindings): boolean => {
 
 const isCalm = (findings: AgentFindings): boolean => seaKey(seaLevels(findings)) === 'calm';
 
+/**
+ * A calm sea, nothing known against it, and only the coast's bulletin unread, or the
+ * gusts with it. The chat and the label above it are both worded from this.
+ */
+export const calmButForBulletin = (findings: AgentFindings): boolean =>
+  findings.bulletinsRead === false &&
+  !warnedAshore(findings) &&
+  spokenLevel(findings) === 'low' &&
+  ((allButBulletinChecked(findings) && isCalm(findings)) || lowButGustsUnread(findings)) &&
+  stormHour(findings) === undefined &&
+  otherWarnings(findings, (key) => key).length === 0;
+
 /** The verdict in plain words, for the chat and for Details, from what was really read. */
 export function verdictFor(locale: string, findings: AgentFindings): string {
   return plainVerdict(locale, spokenLevel(findings), {
@@ -701,18 +713,14 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
   // A calm sea, nothing known against it, and only the coast's bulletin unread:
   // the sea is said, and the harbour is to be asked about warnings. Never a yes.
   const calmAskHarbour =
-    unreadBulletin &&
+    calmButForBulletin(findings) &&
     trip &&
     !atSea &&
     !stayAshore &&
-    level === 'low' &&
-    ((allButBulletinChecked(findings) && isCalm(findings)) || lowButGustsUnread(findings)) &&
     // The gusts are the only thing unread in a forecast that has waves and wind.
     gaps.every(
       (gap) => gap === 'bulletin' || (gap === 'forecast' && lowButGustsUnread(findings)),
     ) &&
-    stormHour(findings) === undefined &&
-    aside.length === 0 &&
     !asksAny(['CHECK_CYCLONE', 'CHECK_OFFICIAL_WARNINGS']);
   // What keeps a trip from being recommended. The decision is said first and the
   // reason right after the sea: never at the bottom of the answer.

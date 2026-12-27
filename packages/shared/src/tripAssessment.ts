@@ -50,6 +50,11 @@ export interface TripFacts {
   bulletinRead: boolean;
   /** An issuer tells fishermen not to go to sea. */
   stayAshore: boolean;
+  /**
+   * The answer called the sea calm (or its waves and wind low) with only the coast's
+   * bulletin, and perhaps the gusts, unread. It is no go-ahead: it only words the label.
+   */
+  calmAskHarbour?: boolean;
   route: TripRoute;
   /** The phone has no connection: what was checked once cannot be checked now. */
   offline?: boolean;
@@ -125,6 +130,15 @@ export function assessTrip(
               : 'possible';
   return { ...facts, verdict, gaps, window };
 }
+
+/** Gaps that a calm-day answer leaves open and says itself. */
+const SAID_ON_A_CALM_DAY: readonly TripGap[] = ['bulletin', 'forecast', 'route_unchecked'];
+
+/** Whether "ask your harbour first" is still the word for this trip as it stands now. */
+export const asksHarbour = (trip: TripAssessment): boolean =>
+  trip.calmAskHarbour === true &&
+  trip.verdict === 'not_verified' &&
+  trip.gaps.every((gap) => SAID_ON_A_CALM_DAY.includes(gap));
 
 /** The same trip once its route has been looked at, or looked at again. */
 export const withRoute = (trip: TripAssessment, route: TripRoute): TripAssessment =>

@@ -1,4 +1,5 @@
 import {
+  asksHarbour,
   assessTrip,
   durationText,
   tripDeparture,
@@ -66,6 +67,24 @@ describe('the one judgement of a trip', () => {
       expect(zoneStanding(trip, 'z1')).toBe('route_not_verified');
     }
     expect(assessTrip(facts({ route: 'not_checked' })).gaps).toEqual(['route_unchecked']);
+  });
+
+  it('asks the harbour first on a calm day only while nothing else is missing', () => {
+    const calm = facts({ bulletinRead: false, calmAskHarbour: true });
+    expect(asksHarbour(assessTrip(calm))).toBe(true);
+    expect(asksHarbour(withRoute(assessTrip(calm), 'checking'))).toBe(true);
+    expect(asksHarbour(assessTrip(facts({ bulletinRead: false })))).toBe(false);
+    for (const worse of [
+      { feedRead: false },
+      { stayAshore: true },
+      { sea: 'high' },
+      { route: 'insufficient_evidence' },
+      { route: 'excluded' },
+      { route: 'saved' },
+    ] as const) {
+      expect(asksHarbour(assessTrip({ ...calm, ...worse })), JSON.stringify(worse)).toBe(false);
+    }
+    expect(asksHarbour(withoutConnection(assessTrip(calm)))).toBe(false);
   });
 
   it('lets no go-ahead stand without a connection, and every "no"', () => {
