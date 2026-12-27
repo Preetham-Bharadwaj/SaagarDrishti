@@ -39,6 +39,22 @@ const parser = new XMLParser({
  */
 const CAP_CONCURRENCY = 5;
 
+/**
+ * The same document through our own website (frontend/src/app/relay/ndma), which
+ * is on another network. NDMA's server does not answer every hosting company:
+ * from Render, connections to it time out. Null when the website has no public
+ * address, as in development, or when the document is not NDMA's.
+ */
+export function throughWebsite(url: string, site = env.auth.appUrl): string | null {
+  const { origin, pathname, search } = new URL(url);
+  const folder = '/cap_public_website/';
+  return site.startsWith('https://') &&
+    origin === 'https://sachet.ndma.gov.in' &&
+    pathname.startsWith(folder)
+    ? `${site}/relay/ndma/${pathname.slice(folder.length)}${search}`
+    : null;
+}
+
 /** One bad entry, described without repeating what the feed sent. */
 export interface FeedProblem {
   /** Position in the feed, counted from 1. Null when it cannot be told. */
@@ -410,10 +426,17 @@ export function parseCapDocument(
 
 type CapRead = { document: CapDocument } | { problem: 'details_unreachable' | 'details_malformed' };
 
-async function fetchCapDetail(item: RssItem, link: string, id: string): Promise<CapRead> {
+async function fetchCapDetail(
+  item: RssItem,
+  link: string,
+  id: string,
+  heldOnly: boolean,
+): Promise<CapRead> {
   const outcome = await fetchJson<string>({
     sourceId: 'ndma-sachet',
     url: link,
+    otherWay: throughWebsite(link),
+    heldOnly,
     // An amended warning keeps its link and gets a new date. Without the date
     // in the key, the version from six hours ago would be served as current.
     cacheKey: `sachet:cap:${link}:${item.pubDate ?? ''}`,
@@ -442,7 +465,7 @@ async function fetchCapDetail(item: RssItem, link: string, id: string): Promise<
       link,
     });
     return document
-      ? { document: { ...document, alert: await withOutline(document) } }
+      ? { document: { ...document, alert: await withOutline(document, heldOnly) } }
       : { problem: 'details_malformed' };
   } catch (error) {
     logger.debug({ err: error, url: link }, 'Could not parse CAP document');
@@ -457,7 +480,10 @@ async function fetchCapDetail(item: RssItem, link: string, id: string): Promise<
  * drawn over districts on land, and a boat outside the drawing is still warned.
  * Without it the warning stands for the whole area it names, as before.
  */
-async function withOutline({ alert, outlineUrl }: CapDocument): Promise<MarineAlert> {
+async function withOutline(
+  { alert, outlineUrl }: CapDocument,
+  heldOnly: boolean,
+): Promise<MarineAlert> {
   if (!outlineUrl || alert.polygon) return alert;
   const { relevance } = readWarning({ ...alert, effectiveFrom: null, expiresAt: null });
   if (relevance === 'marine' || relevance === 'coastal') return alert;
@@ -470,6 +496,8 @@ async function withOutline({ alert, outlineUrl }: CapDocument): Promise<MarineAl
   const outcome = await fetchJson<Position[][] | null>({
     sourceId: 'ndma-sachet',
     url: outlineUrl,
+    otherWay: throughWebsite(outlineUrl),
+    heldOnly,
     cacheKey: `sachet:outline:${outlineUrl}`,
     ttlSeconds: 86_400,
     as: 'text',
@@ -530,6 +558,7 @@ export async function fetchSachetAlerts(): Promise<FetchOutcome<SachetFeed>> {
   const feed = await fetchJson<RssFeed>({
     sourceId: 'ndma-sachet',
     url: env.sources.sachetFeedUrl,
+    otherWay: throughWebsite(env.sources.sachetFeedUrl),
     cacheKey: 'sachet:feed:v2',
     ttlSeconds: 600,
     as: 'text',
@@ -549,6 +578,9 @@ export async function fetchSachetAlerts(): Promise<FetchOutcome<SachetFeed>> {
     return feed;
   }
 
+  // The list itself is an old copy, so its server is out of reach. Asking it for a
+  // hundred documents, one timeout each, took a quarter of an hour every time.
+  const heldOnly = feed.source.status === 'cached';
   const { items, unreadable } = feed.value;
   const problems: FeedProblem[] = Array.from({ length: unreadable }, () => ({
     entry: null,
@@ -573,7 +605,7 @@ export async function fetchSachetAlerts(): Promise<FetchOutcome<SachetFeed>> {
     index,
     read:
       item.link && isCapLink(item.link)
-        ? await fetchCapDetail(item, item.link, item.link)
+        ? await fetchCapDetail(item, item.link, item.link, heldOnly)
         : ({ problem: 'details_unreachable' } as const),
   }));
 

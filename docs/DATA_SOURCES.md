@@ -325,6 +325,12 @@ from CAP; where it cannot be read it stays `unknown` rather than being guessed
 from a headline, because guessing low on a real warning is the failure that
 costs lives.
 
+NDMA's server does not answer every hosting company: connections from Render time
+out. The backend then asks for the same documents through the website
+(`/relay/ndma`, `frontend/src/app/relay/ndma`), which passes on these public files
+of NDMA and nothing else, unchanged. It finds the website by `APP_URL`, or the
+first address in `CORS_ORIGINS`, and only when that is an `https` address.
+
 **Many SACHET alerts name districts and carry no polygon.** The safety watch
 then matches them by state and shows them as text. It never draws an area the
 issuer did not publish.

@@ -8,7 +8,9 @@ vi.mock('../src/db/pool', async (importOriginal) => ({
 }));
 
 const { clearMemoryCache } = await import('../src/datasources/cache');
-const { fetchSachetAlerts, parseCapPolygon } = await import('../src/datasources/sachet');
+const { env } = await import('../src/config/env');
+const { fetchSachetAlerts, parseCapPolygon, throughWebsite } =
+  await import('../src/datasources/sachet');
 
 const read = async () => {
   const outcome = await fetchSachetAlerts();
@@ -143,5 +145,77 @@ describe('what a message means', () => {
     const [two, broken] = (await read()).entries;
     expect(two?.alert.polygons).toHaveLength(2);
     expect(broken?.alert.polygon).toBeNull();
+  });
+});
+
+describe('when NDMA’s server does not answer this one', () => {
+  const site = env.auth.appUrl;
+  const later = (ms: number) => vi.useFakeTimers({ now: Date.now() + ms, toFake: ['Date'] });
+  /** Every request, with NDMA's own server silent and the website as told. */
+  const silent = (website: 'reads' | 'silent'): string[] => {
+    const inner = globalThis.fetch;
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      if (website === 'silent' || !url.startsWith('https://site.example/relay/ndma/')) {
+        throw Object.assign(new TypeError('fetch failed'), {
+          cause: { code: 'UND_ERR_CONNECT_TIMEOUT' },
+        });
+      }
+      const own = 'https://sachet.ndma.gov.in/cap_public_website/';
+      const reply = await inner(url.replace('https://site.example/relay/ndma/', own));
+      return new Response((await reply.text()).replaceAll('https://sachet.test/', own));
+    });
+    return asked;
+  };
+  afterEach(() => {
+    env.auth.appUrl = site;
+    vi.useRealTimers();
+  });
+
+  it('reads every warning through the website, asking NDMA itself only once', async () => {
+    env.auth.appUrl = 'https://site.example';
+    serveFeed([severe('a'), ...filler(20)]);
+    const asked = silent('reads');
+    const feed = await read();
+    expect(feed).toMatchObject({ retrieved: 21, unresolved: 0, rejected: 0 });
+    expect(asked.filter((url) => url.includes('//sachet.ndma.gov.in'))).toHaveLength(1);
+  });
+
+  it('does not ask for the documents of an old list one by one', async () => {
+    env.auth.appUrl = 'https://site.example';
+    serveFeed([severe('a'), ...filler(20)]);
+    await read();
+    later(700_000);
+    const asked = silent('silent');
+    const outcome = await fetchSachetAlerts();
+    expect(outcome.source.status).toBe('cached');
+    expect(asked.length).toBeLessThanOrEqual(5);
+    expect(asked.some((url) => url.includes('FetchXMLFile'))).toBe(false);
+    // What was read before still stands, with its severity.
+    expect(
+      outcome.ok && outcome.value.entries.find((e) => e.alert.id === 'a')?.alert.severity,
+    ).toBe('severe');
+  });
+
+  it('is still unread, never empty, when neither way answers', async () => {
+    env.auth.appUrl = 'https://site.example';
+    serveFeed([severe('a')]);
+    silent('silent');
+    expect(await fetchSachetAlerts()).toMatchObject({
+      ok: false,
+      source: { status: 'unavailable', reason: 'unreachable' },
+    });
+  });
+
+  it('sends only NDMA’s own documents that way, and only to a public website', () => {
+    const list = 'https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml';
+    expect(throughWebsite(list, 'https://site.example')).toBe(
+      'https://site.example/relay/ndma/rss/rss_india.xml',
+    );
+    expect(throughWebsite(list, 'http://localhost:3000')).toBeNull();
+    expect(
+      throughWebsite('https://example.org/cap_public_website/x', 'https://a.example'),
+    ).toBeNull();
   });
 });

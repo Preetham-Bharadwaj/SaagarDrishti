@@ -55,6 +55,13 @@ export interface FetchJsonOptions<T> {
   locked?: boolean;
   /** For a background refresh: asks even a provider that has just failed. */
   insist?: boolean;
+  /**
+   * The same document by another way, asked when the source's own server does not
+   * answer at all. A source that answers, even with a refusal, is not asked there.
+   */
+  otherWay?: string | null;
+  /** Uses only a copy already held: the source has just been found out of reach. */
+  heldOnly?: boolean;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -217,6 +224,8 @@ async function attempt(
 /** How long a failure is believed (`rememberFailure`). A missing key does not heal itself. */
 const REFUSED_MS = 10 * 60_000;
 const FAILED_MS = 45_000;
+/** How long a server that did not answer is left alone, when there is another way. */
+const DIRECT_MS = 10 * 60_000;
 const LOCKED = 'no credentials are configured';
 /** A source that cannot be asked: its account is not set up. */
 export const isLockedError = (message: string): boolean => message === LOCKED;
@@ -317,6 +326,8 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
     insist = false,
     refresh = false,
     locked = false,
+    otherWay = null,
+    heldOnly = false,
   } = options;
   const startedAt = Date.now();
 
@@ -344,14 +355,22 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
     logger.warn({ sourceId }, 'Not asking this source: its credentials are not configured');
     recordHealth(sourceId, false, LOCKED);
   }
-  const failure = locked ? LOCKED : cacheKey && !insist ? recentFailure(cacheKey) : null;
+  const failure = locked
+    ? LOCKED
+    : heldOnly
+      ? 'not asked: the source is out of reach'
+      : cacheKey && !insist
+        ? recentFailure(cacheKey)
+        : null;
   const skip = failure !== null;
   let lastError = failure ?? 'Unknown error';
   let lastFailure: Failure = { status: null };
+  const noAnswer = `${new URL(url).host}:no-answer`;
+  let address = otherWay && recentFailure(noAnswer) ? otherWay : url;
 
   for (let attemptNumber = 0; !skip && attemptNumber <= retries; attemptNumber += 1) {
     try {
-      const { body, expires } = await attempt(url, headers, as, timeoutMs);
+      const { body, expires } = await attempt(address, headers, as, timeoutMs);
       let value: T;
       try {
         value = parse(body);
@@ -384,9 +403,22 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
       const { status } = lastFailure;
       lastError = error instanceof Error ? error.message : String(error);
 
+      if (otherWay && address === url && status === null) {
+        // Not a word from the server: the other way is asked at once, with its
+        // own attempts, and first for the next documents.
+        logger.info(
+          { sourceId, reason: lastError, cause: lastFailure.cause },
+          'A source did not answer; asking for it by the other way',
+        );
+        rememberFailure(noAnswer, lastError, DIRECT_MS);
+        address = otherWay;
+        attemptNumber = -1;
+        continue;
+      }
+
       const canRetry = attemptNumber < retries && isRetryable(lastFailure);
       logger.debug(
-        { sourceId, url, attempt: attemptNumber + 1, err: lastError, willRetry: canRetry },
+        { sourceId, url: address, attempt: attemptNumber + 1, err: lastError, willRetry: canRetry },
         'External fetch attempt failed',
       );
 
@@ -409,7 +441,7 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
     recordHealth(sourceId, false, lastError);
     const { cause, said, retryAfter } = lastFailure;
     logger.warn(
-      { sourceId, reason: lastError, cause, said, retryAfter },
+      { sourceId, reason: lastError, cause, said, retryAfter, ...(address !== url && { address }) },
       'A source could not be read',
     );
   }
