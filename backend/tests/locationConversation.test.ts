@@ -37,6 +37,11 @@ vi.mock('../src/services/zoneService', async (importOriginal) => ({
   listZoneGeometries: vi.fn(async () => []),
   restrictedAreasCrossed: vi.fn(async () => []),
 }));
+// The sea at each zone would be asked of Open-Meteo itself: slow on a bad day, and no fixture.
+vi.mock('../src/services/zoneComparison', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/services/zoneComparison')>()),
+  attachZoneConditions: async <T>(advisories: T[]) => ({ advisories, sources: [], checked: 0 }),
+}));
 
 const agents = {
   weather: (await import('../src/agents/weatherAgent')).weatherAgent,

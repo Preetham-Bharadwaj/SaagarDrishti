@@ -453,6 +453,81 @@ describe('someone asking from home, away from the sea', () => {
     expect(ran).toEqual([]);
   });
 
+  const harbour = (name: string, distanceKm: number, kind = 'fishing_harbour') => ({
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [70 + distanceKm / 100, 9.97] },
+    properties: { id: name, name, state: 'X', kind, distanceKm },
+  });
+  // Names the registry reads back, as every harbour offered has to be.
+  const NEAR = [harbour('Digha', 137), harbour('Puri', 180), harbour('Kochi', 1900)];
+
+  it('gives the harbours closest to an inland town that was typed, with no position', async () => {
+    nearbyHarbours.mockResolvedValue(NEAR);
+    const asked = await ask('Can I go fishing today?', { location: null });
+    expect(asked.metadata.clarification?.missing).toBe('location');
+    const reply = await ask('kolkata', { location: null, conversation: asked.context! });
+    expect(reply.content).toContain('Digha (137 km), Puri (180 km)');
+    expect(reply.content).toContain('Which harbour are you planning to leave from?');
+    // One on another coast is not offered beside them.
+    expect(reply.metadata.clarification?.options).toEqual(['Digha', 'Puri']);
+    // Measured from Kolkata.
+    const [{ origin }] = nearbyHarbours.mock.calls.at(-1) as unknown as [{ origin: GeoPoint }];
+    expect(origin.latitude).toBeCloseTo(22.56, 1);
+    const chosen = await ask('Digha', { location: null, conversation: reply.context! });
+    expect(chosen.metadata.understanding?.place?.label).toMatch(/^Digha/);
+    expect(chosen.metadata.understanding?.primary).toBe('CHECK_FISHING_CONDITIONS');
+  });
+
+  it.each(['en', 'hi', 'mr', 'bn', 'ta', 'te', 'ml', 'kn', 'gu', 'or'])(
+    'answers "nearest harbour to Kolkata" without asking where the boat is (%s)',
+    async (locale) => {
+      nearbyHarbours.mockResolvedValue(NEAR);
+      for (const location of [null, { latitude: 12.92, longitude: 74.8 }]) {
+        const reply = await ask('check nearest harbour to kolkata', { location, locale });
+        expect(reply.content).toContain('Digha (137 km)');
+        expect(reply.content).not.toContain(talk(locale, 'returnNoGps'));
+        expect(reply.metadata.clarification?.options).toEqual([
+          'Leave from Digha',
+          'Leave from Puri',
+        ]);
+      }
+    },
+  );
+
+  it('leaves out no closer port, and always offers a fishing harbour', async () => {
+    nearbyHarbours.mockResolvedValue([
+      harbour('Karwar', 100, 'major_port'),
+      harbour('Kumta', 110, 'major_port'),
+      harbour('Udupi', 145, 'major_port'),
+      harbour('Kochi', 150),
+      harbour('Digha', 160),
+    ]);
+    const reply = await ask('nearest harbour to Madurai', { location: null });
+    expect(reply.metadata.clarification?.options).toEqual([
+      'Leave from Karwar',
+      'Leave from Kumta',
+      'Leave from Kochi',
+    ]);
+  });
+
+  it('answers for the one harbour close by, and names it', async () => {
+    nearbyHarbours.mockResolvedValue([harbour('Kochi', 40)]);
+    const reply = await ask('Can I go fishing today near Madurai?');
+    expect(reply.metadata.understanding?.place).toEqual({
+      source: 'nearest_port',
+      label: 'Kochi, X',
+    });
+    expect(reply.content).toMatch(/Kochi.*nearest harbour, 40 km/);
+  });
+
+  it('asks which town is meant when two have the name', async () => {
+    const reply = await ask('nearest harbour to kota', { location: null });
+    expect(reply.metadata.clarification?.options).toEqual([
+      'Kota, Rajasthan',
+      'Kota, Udupi, Karnataka',
+    ]);
+  });
+
   it('keeps the harbour they picked by hand when they name their inland city', async () => {
     const reply = await ask('I am in Bengaluru. Can I go fishing today?', {
       location: { latitude: 12.92, longitude: 74.8 },

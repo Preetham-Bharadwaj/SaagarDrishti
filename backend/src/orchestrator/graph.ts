@@ -76,7 +76,12 @@ import {
 import { findFeaturesNearby, findNearestFeature } from '../services/geoService';
 import { validateSafety } from '../services/safetyValidation';
 import { tripFrom } from '../services/tripAssessment';
-import { placeById, readPlaceInText, type PlaceReading } from '../services/placeService';
+import {
+  placeById,
+  readInlandTown,
+  readPlaceInText,
+  type PlaceReading,
+} from '../services/placeService';
 import { attachZoneActivity, attachZoneConditions, numberZones } from '../services/zoneComparison';
 import { placeFacts } from '../services/routeNetwork';
 import { restrictedAreasCrossed } from '../services/zoneService';
@@ -842,13 +847,10 @@ async function stillAbout(
 /** The question back, in fixed text, with places that really exist to choose from. */
 function askAboutPlace(read: Exclude<PlaceReading, { kind: 'place' }>, locale: string): string {
   const name = quoteExternal(read.name).slice(0, 60);
-  const list = read.options.join(', ');
+  // "Kota, Rajasthan; Kota, Udupi, Karnataka": the names have commas of their own.
+  const list = read.options.join(read.options.some((option) => option.includes(',')) ? '; ' : ', ');
   if (read.kind === 'inland') {
-    return [
-      localText(locale, 'inlandPlace', { name }),
-      talk(locale, 'askHarbour'),
-      ...(list ? [talk(locale, 'askHarbourNear', { list })] : []),
-    ].join(' ');
+    return `${localText(locale, 'inlandPlace', { name })} ${talk(locale, 'askHarbour')}`;
   }
   if (read.kind === 'unknown' && read.options.length > 0) {
     // "Malpe or Malpi": read out as well as shown, so in the words of the language.
@@ -901,7 +903,7 @@ async function placeFor(state: GraphStateType): Promise<Partial<GraphStateType>>
     if (read?.kind === 'place') {
       return { location: read.point, assumedPlace: read.label, placeSource: 'named' };
     }
-    if (read?.kind === 'inland') return inlandPlace(state, read);
+    if (read?.kind === 'inland') return harboursOf(state, read);
     return {
       location: null,
       placeSource: 'none',
@@ -931,6 +933,7 @@ async function placeFor(state: GraphStateType): Promise<Partial<GraphStateType>>
         ? { placeSource: client.locationSource === 'manual' ? 'manual' : 'gps' }
         : { location: read.point, assumedPlace: read.label, placeSource: 'named' };
     }
+    if (read?.kind === 'inland') return harboursOf(state, read);
     if (read) {
       return {
         location: null,
@@ -942,6 +945,13 @@ async function placeFor(state: GraphStateType): Promise<Partial<GraphStateType>>
         },
       };
     }
+  }
+
+  // "The nearest harbour to Kolkata": measured from the town, not from the boat.
+  if (asksForHarbour(state)) {
+    const named = await readPlaceInText(state.question, plan?.placeHint ?? null).catch(() => null);
+    const read = named?.kind === 'region' ? readInlandTown(state.question) : named;
+    if (read?.kind === 'inland') return harboursOf(state, read, true);
   }
 
   // "Show me a route from Kochi" starts at Kochi. Any other place in a question
@@ -1049,33 +1059,76 @@ async function placeFor(state: GraphStateType): Promise<Partial<GraphStateType>>
   };
 }
 
+/** Where they live or are, as opposed to a place they ask about. */
+const AT_HOME = /\b(i am|i'm|im|i live|we are|we live|staying|living) (now )?(in|at|from|near)\b/i;
+const NEAREST_HARBOUR =
+  /\b(near(est|by)?|closest)\b.{0,20}\b(harbou?rs?|ports?)\b|\b(harbou?rs?|ports?)\b.{0,12}\b(near|closest|nearest)\b/i;
+
 /**
  * "I am in Bengaluru." A harbour they picked, or named earlier, answers where
- * they leave from; otherwise they are asked, with real ones to tap.
+ * they leave from. Any other question about an inland town is answered with the
+ * harbours closest to it, to choose from.
  */
 async function inlandPlace(
   state: GraphStateType,
   read: Extract<PlaceReading, { kind: 'inland' }>,
 ): Promise<Partial<GraphStateType>> {
-  if (state.location && state.client.locationSource === 'manual') {
-    return { placeSource: 'manual' };
+  if (AT_HOME.test(state.question)) {
+    if (state.location && state.client.locationSource === 'manual') {
+      return { placeSource: 'manual' };
+    }
+    const chosen = state.conversation.location;
+    if (chosen && chosen.source !== 'gps' && chosen.label) {
+      return {
+        location: chosen.point,
+        assumedPlace: chosen.label,
+        placeSource: 'previous',
+        inherited: ['place'],
+      };
+    }
   }
-  const chosen = state.conversation.location;
-  if (chosen && chosen.source !== 'gps' && chosen.label) {
+  return harboursOf(state, read);
+}
+
+const asksForHarbour = ({ plan, question }: GraphStateType): boolean =>
+  plan?.capabilities.includes('RETURN_TO_SHORE') === true || NEAREST_HARBOUR.test(question);
+
+/** The harbours closest to an inland town: one close by is taken, several are offered. */
+async function harboursOf(
+  state: GraphStateType,
+  read: Extract<PlaceReading, { kind: 'inland' }>,
+  /** They asked for the harbour itself, not about the sea there. */
+  harbourAsked = asksForHarbour(state),
+): Promise<Partial<GraphStateType>> {
+  const near = await harboursToOffer(read.point).catch(() => []);
+  const [only] = near;
+  if (only && near.length === 1 && only.km <= OWN_PORT_KM && !harbourAsked) {
     return {
-      location: chosen.point,
-      assumedPlace: chosen.label,
-      placeSource: 'previous',
-      inherited: ['place'],
+      location: only.point,
+      assumedPlace: only.label,
+      placeSource: 'nearest_port',
+      nearestPort: { label: only.label, km: only.km },
+      locationNote: null,
     };
   }
-  const options = state.location ? await harboursToOffer(state.location).catch(() => []) : [];
+  const { locale } = state;
+  const names = near.map(({ name }) => name);
+  const list = near
+    .map(({ name, km }) => (Number.isFinite(km) ? `${name} (${km.toFixed(0)} km)` : name))
+    .join(', ');
+  // "Leave from Digha Mohana": tapped, it becomes the harbour they start from.
+  const options = harbourAsked ? names.map((name) => `Leave from ${name}`) : names;
   return {
     location: null,
     placeSource: 'none',
+    locationNote: null,
     clarification: {
       missing: 'location',
-      question: askAboutPlace({ ...read, options }, state.locale),
+      question: [
+        localText(locale, 'inlandPlace', { name: quoteExternal(read.name).slice(0, 60) }),
+        ...(list ? [talk(locale, 'harboursNearTown', { list })] : []),
+        talk(locale, 'askHarbour'),
+      ].join(' '),
       ...(options.length > 0 ? { options } : {}),
     },
   };
@@ -1104,6 +1157,7 @@ async function leaveFromNow(
       ...(options.length > 0 ? { options } : {}),
     },
   });
+  if (read.kind === 'inland') return harboursOf(state, read, true);
   if (read.kind !== 'place') {
     const options = read.options.map((option) => `Leave from ${option}`);
     return ask(askAboutPlace(read, state.locale), options);
@@ -1167,6 +1221,8 @@ const OWN_HARBOUR = /\b(my|our) (own |home )?(harbou?r|port)\b/i;
 /** Harbours offered to choose from, and how far away they may be. */
 const HARBOURS_OFFERED = 3;
 const HARBOUR_SEARCH_KM = 1_500;
+/** This much further than the closest one is still worth offering. */
+const OTHER_HARBOURS_KM = 100;
 
 /**
  * Someone asking from home has no sea where they stand. A port close by stands
@@ -1228,7 +1284,7 @@ async function nearestPortFor(
       locationNote: null,
     };
   }
-  const options = await harboursToOffer(point);
+  const options = (await harboursToOffer(point)).map(({ name }) => name);
   return {
     location: null,
     placeSource: 'none',
@@ -1282,23 +1338,58 @@ const needsNoPlace = (plan: QueryPlan | null): boolean =>
   plan.capabilities.length > 0 &&
   plan.capabilities.every((capability) => PLACELESS.has(capability));
 
-/** Real harbours nearby, by names that are understood when sent back. */
-async function harboursToOffer(point: GeoPoint): Promise<string[]> {
+interface HarbourOffered {
+  name: string;
+  label: string;
+  point: GeoPoint;
+  km: number;
+}
+
+/** Real harbours nearby, closest first, by names that are understood when sent back. */
+async function harboursToOffer(point: GeoPoint): Promise<HarbourOffered[]> {
   const found = await findFeaturesNearby({
     origin: point,
     radiusKm: HARBOUR_SEARCH_KM,
     limit: HARBOURS_OFFERED * 3,
   });
-  // Fishing harbours first: whether a boat may use a commercial port is not known.
-  const ofFishing = ({ properties }: CoastalFeature): number =>
-    properties.kind === 'major_port' ? 1 : 0;
-  const names: string[] = [];
-  for (const { properties } of [...found].sort((a, b) => ofFishing(a) - ofFishing(b))) {
-    const read = await readPlaceInText(properties.name, properties.name).catch(() => null);
-    if (read?.kind === 'place' && !names.includes(properties.name)) names.push(properties.name);
-    if (names.length === HARBOURS_OFFERED) break;
+  const kmOf = ({ properties }: CoastalFeature): number => properties.distanceKm ?? Infinity;
+  // One on another coast is no choice beside one close by.
+  const nearest = Math.min(...found.map(kmOf));
+  const inReach = found.filter(
+    (feature) => kmOf(feature) <= Math.max(nearest * 2, nearest + OTHER_HARBOURS_KM),
+  );
+  const offered: HarbourOffered[] = [];
+  const add = async (feature: CoastalFeature): Promise<void> => {
+    const { name, state } = feature.properties;
+    if (offered.some((other) => other.name === name)) return;
+    const read = await readPlaceInText(name, name).catch(() => null);
+    if (read?.kind !== 'place') return;
+    offered.push({ name, label: `${name}, ${state}`, point: read.point, km: kmOf(feature) });
+  };
+  // A fishing harbour is always among them: whether a boat may use a commercial
+  // port is not known.
+  const closest = [...inReach].sort((a, b) => kmOf(a) - kmOf(b));
+  const forFishing = closest.find(({ properties }) => properties.kind !== 'major_port');
+  if (forFishing) await add(forFishing);
+  // Chennai Port and Kasimedu are 2 km apart: one choice, and the fishing harbour is it.
+  const samePlace = (a: CoastalFeature, b: CoastalFeature): boolean => {
+    const [aLon = 0, aLat = 0] = a.geometry?.coordinates ?? [];
+    const [bLon = 0, bLat = 0] = b.geometry?.coordinates ?? [];
+    return (
+      haversineKm({ latitude: aLat, longitude: aLon }, { latitude: bLat, longitude: bLon }) <=
+      SAME_PLACE_KM
+    );
+  };
+  for (const feature of closest) {
+    if (offered.length === HARBOURS_OFFERED) break;
+    const commercial = feature.properties.kind === 'major_port';
+    const beside = closest.some(
+      (other) => other.properties.kind !== 'major_port' && samePlace(feature, other),
+    );
+    if (commercial && beside) continue;
+    await add(feature);
   }
-  return names;
+  return offered.sort((a, b) => a.km - b.km);
 }
 
 async function resolveLocationNode(state: GraphStateType): Promise<Partial<GraphStateType>> {

@@ -544,6 +544,14 @@ entering a harbour.
 
 ---
 
+### Inland towns
+
+`backend/seeds/data/inland_towns.json` holds 3,021 Indian towns of 5,000 people or
+more that are not in the coastal registry, each with its state, position and
+population. It is used only to measure which harbours are closest to a town that
+has no coast. Source: GeoNames (geonames.org), CC BY 4.0, by way of the npm
+package `all-the-cities` 3.1.0. The distances shown are straight lines, not roads.
+
 ## What is still missing
 
 Checked in December 2026. "Cost" means what the project would pay.

@@ -462,8 +462,8 @@ describe('what was answered wrongly before', () => {
   it('a harbour chosen from the list is never asked for again', async () => {
     const say = conversation('inland');
     const asked = await say('Compare routes to the fishing zones today');
-    expect(asked.metadata.clarification?.options).toContain('Malpe Fishing Harbour');
-    const reply = await say('Malpe Fishing Harbour');
+    expect(asked.metadata.clarification?.options).toContain('New Mangalore Port');
+    const reply = await say('New Mangalore Port');
     expect(reply.metadata.clarification).toBeFalsy();
     expect(reply.ran).toContain('route');
   });

@@ -15,6 +15,7 @@ import {
   type Region,
   type RegistryPlace as GazetteerPlace,
 } from './locationRegistry';
+import { findInlandTown, inlandLabel, type InlandHit } from './inlandTowns';
 import { foldName, isLatin, normaliseName } from './placeNames';
 import { withoutSeaNames } from '../llm/capabilities';
 import { haversineKm } from '../utils/geo';
@@ -40,7 +41,7 @@ export type PlaceReading =
   /** Named, and not in either list. `options` are close spellings, if any. */
   | { kind: 'unknown'; name: string; options: string[] }
   /** A city far from any sea: where they live, never where they sail from. */
-  | { kind: 'inland'; name: string; options: string[] };
+  | { kind: 'inland'; name: string; point: GeoPoint; options: string[] };
 
 const MAX_OPTIONS = 5;
 /** Towns this size are recognised anywhere in a sentence. */
@@ -67,7 +68,9 @@ interface Gazetteer {
 const ORDINARY_WORDS = new Set(
   (
     'bed bare ran anand islands north south bad more man fort at pet band pale cola bet dari mus moti adi main road ' +
-    'camp colony island beach harbour port center centre market bazar bazaar village town new old one two three'
+    'camp colony island beach harbour port center centre market bazar bazaar village town new old one two three ' +
+    // "Harbour", which is also the name of the village of Bunder.
+    'ಬಂದರು ಬಂದರ್ बंदर बन्दर बंदरगाह બંદર বন্দর ବନ୍ଦର బందరు'
   ).split(' '),
 );
 
@@ -463,26 +466,6 @@ const NATIVE_NEAR = [
   /(\S+?)(?:ର)?\s+(?:ପାଖରେ|ନିକଟରେ)/,
 ];
 
-/**
- * Large cities with no coast. Someone writing from one is asked for a harbour;
- * offering a coastal hamlet with a similar spelling would be no help. Only
- * consulted for a name the coastal list does not hold.
- */
-const INLAND_CITIES = new Set(
-  (
-    'bengaluru bangalore banglore mysuru mysore hubballi hubli dharwad belagavi belgaum ballari bellary tumakuru shivamogga ' +
-    'shimoga hassan mandya kalaburagi gulbarga davangere hyderabad secunderabad warangal vijayawada tirupati kurnool ' +
-    'coimbatore madurai salem erode vellore tiruchirappalli trichy hosur pune nashik nagpur aurangabad solapur kolhapur ' +
-    'satara delhi gurugram gurgaon noida faridabad chandigarh jaipur jodhpur udaipur kota ajmer lucknow kanpur agra ' +
-    'varanasi allahabad prayagraj patna gaya ranchi jamshedpur dhanbad bhopal indore gwalior jabalpur raipur bilaspur ' +
-    'ahmedabad gandhinagar rajkot vadodara cuttack rourkela sambalpur asansol durgapur siliguri guwahati dehradun ' +
-    'amritsar ludhiana srinagar jammu shimla kolkata calcutta howrah'
-  ).split(' '),
-);
-
-const isInlandCity = (name: string): boolean =>
-  INLAND_CITIES.has(normaliseName(name).replace(/^new /, ''));
-
 const LATIN_NEAR_AFTER =
   /(?:^|\s)(\p{Lu}[\p{L}'-]+)\s+(?:ke (?:paas|pass|pas|aaspaas|kareeb)|hatra|hattira|pakkathula|pakkathil|pakkam|daggara|javal|jawal|chya javal|kache|ni pase)(?=\s|[?.!,]|$)/u;
 /** "Samudra ke paas", "Mere paas": near the sea, near me. */
@@ -689,6 +672,68 @@ const isTown = (town: Extract<PlaceReading, { kind: 'place' }>, harbour: GeoPoin
 
 // --- Reading a question -------------------------------------------------------
 
+/** A town with no coast, or a question when several of the name are far apart. */
+function readInland({ spoken, towns }: InlandHit): PlaceReading {
+  const [town] = towns as [InlandHit['towns'][number]];
+  return towns.length === 1
+    ? { kind: 'inland', name: spoken, point: town.point, options: [] }
+    : { kind: 'ambiguous', name: spoken, options: towns.slice(0, MAX_OPTIONS).map(inlandLabel) };
+}
+
+/**
+ * Whether the inland town of the text is meant rather than what the coastal list
+ * found: a state said after the town ("Aurangabad, Maharashtra") only says where it
+ * is, and "Rampur" is asked about when a city and a hamlet on the shore share it.
+ */
+function inlandOver(text: string, hit: Hit | null): PlaceReading | null {
+  const inland = findInlandTown(text);
+  if (!inland) return null;
+  if (!hit) return readInland(inland);
+  const coastal = hit.entries.flatMap((entry) => ('place' in entry ? [entry.place] : []));
+  if (hit.key !== inland.key) {
+    // "Sawai Madhopur" is not the village of Madhopur.
+    const longer = ` ${inland.key} `.includes(` ${hit.key} `);
+    return longer || coastal.length === 0 ? readInland(inland) : null;
+  }
+  if (coastal.length === 0) {
+    // Ahmedabad is a district as well, with next to no coast to choose from, and
+    // Mysore the old name of a state. Of Nellore the district's coast is offered.
+    const regions = hit.entries.flatMap((entry) => ('region' in entry ? [entry.region] : []));
+    const coastMeant = regions.some(
+      (region) =>
+        regionOptions(region).length > 1 &&
+        (region.kind !== 'state' || normaliseName(region.name) === hit.key),
+    );
+    return coastMeant ? null : readInland(inland);
+  }
+  const said = ` ${normaliseName(text)} `;
+  const saysState = (state: string): boolean => said.includes(` ${normaliseName(state)} `);
+  if (coastal.some(({ state }) => saysState(state))) return null;
+  if (inland.towns.some(({ state }) => saysState(state))) return readInland(inland);
+  const heaviest = Math.max(...coastal.map(weight));
+  // "Waves near Betul" is about the beach in Goa. Only a great city, Patna say, is
+  // still asked about there; a name alone, or the way to a harbour, may be either.
+  const aboutTheSea = /\b(near|off)\b/i.test(text) && !SAYS_PORT.test(text);
+  const times = aboutTheSea ? 1_000 : 10;
+  const larger = inland.towns.filter(({ population }) => population > heaviest * times);
+  return larger.length === 0
+    ? null
+    : {
+        kind: 'ambiguous',
+        name: hit.spoken,
+        options: [...larger.map(inlandLabel), ...optionsFor(hit.spoken, coastal)].slice(
+          0,
+          MAX_OPTIONS,
+        ),
+      };
+}
+
+/** The town of a text, for "the nearest harbour to Nellore": the town, not its coast. */
+export function readInlandTown(text: string): PlaceReading | null {
+  const inland = findInlandTown(text);
+  return inland && readInland(inland);
+}
+
 /** Pure, so the whole behaviour can be tested without a database. */
 export function readPlace(
   text: string,
@@ -737,6 +782,8 @@ export function readPlace(
       };
     }
   }
+  const inland = inlandOver(text, hit);
+  if (inland) return inland;
   if (hit) return readHit(hit);
   if (harbour) {
     // Known by its state alone, in a spelling only the harbour list has.
@@ -755,7 +802,6 @@ export function readPlace(
   if (hint && !NOT_A_TOWN.has(normaliseName(hint).split(' ')[0] ?? '')) {
     const read = readPlace(hint, features);
     if (read) return read;
-    if (isInlandCity(hint)) return { kind: 'inland', name: hint, options: [] };
     return {
       kind: 'unknown',
       name: hint,
@@ -772,7 +818,6 @@ export function readPlace(
     }
     return null;
   }
-  if (isInlandCity(name)) return { kind: 'inland', name, options: [] };
   // "Vera wall", "Kasi medu": one name heard as two words.
   const next = /^\s+([\p{L}\p{M}]+)/u.exec(text.slice(text.indexOf(name) + name.length))?.[1];
   const joined = next && !NOT_A_TOWN.has(next.toLowerCase()) ? `${name} ${next}` : null;
