@@ -610,8 +610,11 @@ export function parseTimeExpression(
   /** The day meant when only an hour or a part of the day is named. */
   defaultDay = 0,
 ): TimeExpression {
-  // "Good evening" is a greeting.
-  const haystack = spokenNumbers(text).replace(/\bgood (morning|afternoon|evening|night)\b/g, ' ');
+  // "Good evening" is a greeting; "is morning good or evening" and "good morning or evening" are not.
+  const haystack = spokenNumbers(text).replace(
+    /\bgood (morning|afternoon|evening|night)\b(?! or\b)/g,
+    ' ',
+  );
 
   const later = HOURS_LATER.exec(haystack);
   if (later) {

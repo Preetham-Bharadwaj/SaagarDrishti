@@ -849,3 +849,89 @@ describe('a trip that could not be verified', () => {
     expect(trip?.verdict).toBe('not_verified');
   });
 });
+
+describe('answers a boat may rely on', () => {
+  const forecast = (gust: number | null): AgentFindings => {
+    const findings = calm();
+    const start = Math.ceil(Date.now() / 3_600_000) * 3_600_000;
+    const times = Array.from({ length: 48 }, (_, i) =>
+      new Date(start + i * 3_600_000).toISOString(),
+    );
+    findings.marine!.hours = times.map((time) => ({ time, waveHeightM: 0.6 })) as never;
+    findings.weather!.hours = times.map((time) => ({
+      time,
+      windSpeedKmh: 14,
+      windGustKmh: gust,
+    })) as never;
+    return findings;
+  };
+  const BEST = 'What is the best time to go fishing tomorrow?';
+
+  it.each(LOCALES)('gives no gust figure when no gust was read (%s)', async (locale) => {
+    const gustWord = talk(locale, 'periodWind', { p: '', w: '1', g: '987' });
+    const gusts = gustWord.slice(gustWord.indexOf('1') + 1, gustWord.indexOf('987')).trim();
+    const text = await ask(BEST, forecast(null), locale);
+    expect(text).toContain('14 km/h');
+    expect(text).not.toContain(gusts);
+  });
+
+  it('explains "looks good" with reasons for it, never with "I can\'t recommend"', async () => {
+    const findings = { ...calm(), bulletinsRead: true };
+    findings.trip = undefined;
+    expect(await ask('Can I go fishing today?', findings)).not.toContain(talk('en', 'notYet'));
+    const why = said(await ask("Why can't I go fishing?", findings));
+    expect(why).toContain(talk('en', 'whyOk'));
+    expect(why).not.toContain(talk('en', 'whyNot'));
+  });
+
+  it('still says why not when the warnings were not read', async () => {
+    const findings = { ...calm(), bulletinsRead: true };
+    findings.alertFeed = { status: 'stale', checkedAt: null } as never;
+    findings.risk = assessRisk(findings);
+    const why = said(await ask("Why can't I go fishing?", findings));
+    expect(why).toContain(talk('en', 'whyNot'));
+    expect(why).not.toContain(talk('en', 'whyOk'));
+  });
+
+  const warned = { ...zone('z', 1).conditions, officialWarning: 'High waves', level: 'high' };
+  it.each(LOCALES)('warns of every zone a warning covers (%s)', async (locale) => {
+    const findings = calm();
+    findings.pfz = [
+      zone('z1', 13, { conditions: warned }),
+      zone('z2', 21, { conditions: warned }),
+    ] as never;
+    const text = await ask('Where is the nearest fishing zone?', findings, locale);
+    expect(text).toContain(talk(locale, 'avoidWarningAll', { n: 2 }));
+  });
+
+  it('names the warned zone when it is not the nearest', async () => {
+    const findings = calm();
+    findings.pfz = [zone('z1', 13), zone('z2', 21, { conditions: warned })] as never;
+    const text = await ask('Where is the nearest fishing zone?', findings);
+    expect(text).toContain(talk('en', 'avoidWarning', { n: 2 }));
+    expect(text).not.toContain(talk('en', 'avoidWarning', { n: 1 }));
+  });
+
+  it('does not pass off a backup list\'s "no cyclone" as the official one', async () => {
+    const findings = { ...calm(), cycloneSource: 'gdacs-cyclone' } as AgentFindings;
+    const none = talk('en', 'noCyclone', { where: '' }).split('  ')[0]!.trim();
+    const text = await ask('Is it safe tomorrow morning?', findings);
+    expect(text).not.toContain(none);
+    expect(text).toContain(talk('en', 'cycloneNotOfficial'));
+  });
+
+  it.each([
+    'which time is good morning or evening',
+    'मछली पकड़ने का सबसे अच्छा समय क्या है?',
+    'मछली पकड़ने जाने का सही समय क्या है?',
+    'मासेमारीसाठी कोणती वेळ चांगली?',
+    'मासेमारीसाठी सर्वात चांगली वेळ कोणती?',
+  ])('reads "%s" as a question about when', (question) => {
+    expect(planWithRules(question).capabilities).toEqual(['COMPARE_TIMES']);
+  });
+
+  it('compares the morning too when "good" stands before it', () => {
+    const at = new Date('2026-12-27T01:00:00Z');
+    expect(planWithRules('is it good morning or evening', at).options).toHaveLength(2);
+  });
+});

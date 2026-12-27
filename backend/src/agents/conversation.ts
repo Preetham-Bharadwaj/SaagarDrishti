@@ -628,6 +628,14 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
       (factor) => factor.level === 'low' || WIND_OR_WAVES.has(factor.id),
     );
   const stayAshore = prohibited || isRough(level);
+  // "The forecast looks good" was said on this much, the way there not yet looked at.
+  const looksGood =
+    !stayAshore &&
+    level === 'low' &&
+    checked &&
+    gaps.length === 0 &&
+    isCalm(findings) &&
+    stormHour(findings) === undefined;
   // What keeps a trip from being recommended. The decision is said first and the
   // reason right after the sea: never at the bottom of the answer.
   const blocked =
@@ -650,7 +658,8 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
   if (explaining) {
     lead.push(
       say(
-        stayAshore || !(mayGo || (level === 'moderate' && gaps.length === 0))
+        stayAshore ||
+          !(mayGo || looksGood || (level === 'moderate' && checked && gaps.length === 0))
           ? 'whyNot'
           : level === 'moderate'
             ? 'whyCare'
@@ -756,8 +765,11 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     }
     if (findings.cyclones === undefined) unread.add('cycloneUnreadShort');
     reasons.push(...[...unread].map((key) => say(key)));
-    if (mayGo && reasons.length === 0) reasons.push(say('whyCalm'));
-    const last = [...otherWarnings(findings, say), ...(mayGo ? [] : [say('askFirst')])];
+    if ((mayGo || looksGood) && reasons.length === 0) reasons.push(say('whyCalm'));
+    const last = [
+      ...otherWarnings(findings, say),
+      ...(mayGo || looksGood ? [] : [say('askFirst')]),
+    ];
     if (context.locationNote) last.push(context.locationNote);
     return { lead: [...new Set(lead)], answer: [], keep: reasons, notes: last, rest: [] };
   }
@@ -993,7 +1005,10 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
   } else if (trip || asked.has('CHECK_CYCLONE')) {
     if (findings.cyclones?.length === 0) {
       // No news is not worth a sentence in "can I go"; not being able to look is.
-      if (!fishing || asked.has('CHECK_CYCLONE')) {
+      // A backup list's "none" is not the official one's.
+      if (backupCyclones) {
+        if (!fishing) keep.push(say('cycloneNotOfficial'));
+      } else if (!fishing || asked.has('CHECK_CYCLONE')) {
         // The sentence about the sea has just named the place.
         answer.push(trip ? withoutPlace(say('noCyclone', { where: '' })) : say('noCyclone'));
       }
@@ -1068,6 +1083,20 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
           : isRough(zone.conditions?.level)
             ? say('avoidRough', { n: rank })
             : null;
+  /** What speaks against the zones in this answer: each one, not only the nearest. */
+  const againstThese = (): string[] => {
+    const warnedZones = zones.filter(({ zone }) => zone.conditions?.officialWarning);
+    return zones.length > 1 && warnedZones.length === zones.length
+      ? [
+          ...zones.flatMap((entry) =>
+            entry.zone.restriction || entry.zone.geofenceWarning !== null
+              ? (against(entry) ?? [])
+              : [],
+          ),
+          say('avoidWarningAll', { n: zones.length }),
+        ]
+      : zones.flatMap((entry) => against(entry) ?? []);
+  };
   // `none`: waves or wind not read. `partial`: both read, warnings not. Only
   // `full` can be a pick, but `partial` still has real figures to say.
   const readAt = ({ zone }: Zone): 'full' | 'partial' | 'none' =>
@@ -1236,7 +1265,11 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
         const aboutSea = plan.aspect === 'waves' || plan.aspect === 'swell';
         if (lessBusy && !aboutSea)
           answer.push(say('fewest', { n: lessBusy.rank }), say('onlyUsers'));
-        lead.push(...compared.flatMap((entry) => against(entry) ?? []));
+        lead.push(
+          ...(compared.length === zones.length
+            ? againstThese()
+            : compared.flatMap((entry) => against(entry) ?? [])),
+        );
         if (best && !stayAshore) {
           answer.push(say('zoneFirst', zoneValues(best)), ...tripLength(best));
         }
@@ -1308,14 +1341,13 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
               d: (nearest.zone.distanceKm ?? 0).toFixed(0),
             }),
           );
-          const bad = against(nearest);
-          if (bad) keep.push(bad);
+          keep.push(...againstThese());
         }
       } else {
         answer.push(zones.length === 1 ? say('zoneFound') : say('zonesFound', { n: zones.length }));
         const bad = against(nearest);
-        if (bad) keep.push(bad);
-        else answer.push(say('zoneNearest', zoneValues(nearest)));
+        keep.push(...againstThese());
+        if (!bad) answer.push(say('zoneNearest', zoneValues(nearest)));
         if (!stayAshore) {
           if (best && best !== nearest) {
             // Why the closest one is not the one to look at first.
@@ -1347,7 +1379,7 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     if (zones.length === 0) answer.push(noZones());
     else {
       zonesShown = true;
-      const avoid = zones.flatMap((entry) => against(entry) ?? []);
+      const avoid = againstThese();
       const unknown = zones.filter((entry) => against(entry) === null && unchecked(entry));
       keep.push(
         ...avoid,

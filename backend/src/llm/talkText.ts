@@ -2,6 +2,7 @@ import type { RiskLevel } from '@saagardrishti/shared';
 
 import { ACTIVITY_EN, ACTIVITY_TEXT } from './activityText';
 import { QUESTION_EN, QUESTION_TEXT } from './questionText';
+import { SHORT_EN, SHORT_TEXT } from './shortText';
 
 /**
  * Everything SaagarDrishti says in its own words, the way a friend at the
@@ -292,6 +293,7 @@ const EN = {
   gapAllOfficial: "I couldn't check the official sea bulletin, or the cyclone and port warnings.",
   ...QUESTION_EN,
   ...ACTIVITY_EN,
+  ...SHORT_EN,
 } as const;
 
 export type TalkKey = keyof typeof EN;
@@ -302,6 +304,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
   hi: {
     ...QUESTION_TEXT.hi!,
     ...ACTIVITY_TEXT.hi!,
+    ...SHORT_TEXT.hi!,
     near: '{place} के पास',
     nearYou: 'आपके पास',
     whenNow: 'अगले 12 घंटों में',
@@ -547,6 +550,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
   mr: {
     ...QUESTION_TEXT.mr!,
     ...ACTIVITY_TEXT.mr!,
+    ...SHORT_TEXT.mr!,
     near: '{place} जवळ',
     nearYou: 'तुमच्या जवळ',
     whenNow: 'पुढच्या 12 तासांत',
@@ -793,6 +797,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
   bn: {
     ...QUESTION_TEXT.bn!,
     ...ACTIVITY_TEXT.bn!,
+    ...SHORT_TEXT.bn!,
     near: '{place}-এর কাছে',
     nearYou: 'আপনার কাছে',
     whenNow: 'আগামী 12 ঘণ্টায়',
@@ -1040,6 +1045,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
   ta: {
     ...QUESTION_TEXT.ta!,
     ...ACTIVITY_TEXT.ta!,
+    ...SHORT_TEXT.ta!,
     near: '{place} அருகே',
     nearYou: 'உங்கள் அருகே',
     whenNow: 'அடுத்த 12 மணி நேரத்தில்',
@@ -1305,6 +1311,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
   te: {
     ...QUESTION_TEXT.te!,
     ...ACTIVITY_TEXT.te!,
+    ...SHORT_TEXT.te!,
     near: '{place} దగ్గర',
     nearYou: 'మీ దగ్గర',
     whenNow: 'వచ్చే 12 గంటల్లో',
@@ -1541,6 +1548,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
   ml: {
     ...QUESTION_TEXT.ml!,
     ...ACTIVITY_TEXT.ml!,
+    ...SHORT_TEXT.ml!,
     near: '{place} സമീപം',
     nearYou: 'നിങ്ങളുടെ അടുത്ത്',
     whenNow: 'അടുത്ത 12 മണിക്കൂറിൽ',
@@ -1795,6 +1803,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
   kn: {
     ...QUESTION_TEXT.kn!,
     ...ACTIVITY_TEXT.kn!,
+    ...SHORT_TEXT.kn!,
     near: '{place} ಬಳಿ',
     nearYou: 'ನಿಮ್ಮ ಹತ್ತಿರ',
     whenNow: 'ಮುಂದಿನ 12 ಗಂಟೆಗಳಲ್ಲಿ',
@@ -2036,6 +2045,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
   gu: {
     ...QUESTION_TEXT.gu!,
     ...ACTIVITY_TEXT.gu!,
+    ...SHORT_TEXT.gu!,
     near: '{place} પાસે',
     nearYou: 'તમારી પાસે',
     whenNow: 'આવતા 12 કલાકમાં',
@@ -2280,6 +2290,7 @@ const TEXT: Readonly<Record<string, Sentences>> = {
   or: {
     ...QUESTION_TEXT.or!,
     ...ACTIVITY_TEXT.or!,
+    ...SHORT_TEXT.or!,
     near: '{place} ପାଖରେ',
     nearYou: 'ଆପଣଙ୍କ ପାଖରେ',
     whenNow: 'ଆଗାମୀ 12 ଘଣ୍ଟାରେ',

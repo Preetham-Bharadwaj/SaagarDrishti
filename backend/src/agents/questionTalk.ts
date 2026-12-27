@@ -267,7 +267,7 @@ export function compareTimes(
       const inside = hours.filter(({ at }) => at >= from && at < Math.max(end, from + HOUR));
       const wave = top(inside.map((hour) => hour.wave));
       const wind = top(inside.map((hour) => hour.wind));
-      const gust = top(inside.map((hour) => hour.gust)) ?? wind;
+      const gust = top(inside.map((hour) => hour.gust));
       const storm = inside.some(({ code }) => (code ?? 0) >= THUNDERSTORM_CODE);
       const rain = inside.some((hour) => (hour.rain ?? 0) >= 0.2);
       return { name, wave, wind, gust, rain, storm, read: inside.length > 0, from, end };
@@ -296,10 +296,11 @@ export function compareTimes(
       g: row.gust?.toFixed(0) ?? '',
     };
     if (row.wave !== null && row.wind !== null && !onlyWind && !onlyWaves) {
-      return say('periodSea', values);
+      return say(row.gust === null ? 'periodSeaNoGust' : 'periodSea', values);
     }
     if (row.wave !== null && !onlyWind) return say('periodWaves', values);
-    if (row.wind !== null && !onlyWaves) return say('periodWind', values);
+    if (row.wind !== null && !onlyWaves)
+      return say(row.gust === null ? 'periodWindNoGust' : 'periodWind', values);
     return say('hourUnread', { t: row.name });
   });
 

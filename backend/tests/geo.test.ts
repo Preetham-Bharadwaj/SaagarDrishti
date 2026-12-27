@@ -156,6 +156,13 @@ describe('matchPlaceInText', () => {
     expect(match?.matchedOn).toBe('मंगलोर');
   });
 
+  it.each(['न्यू मैंगलोर पोर्ट', 'न्यू मंगलौर बंदरगाह', 'न्यू मंगळूर बंदरात'])(
+    'knows the other spellings of Mangalore: %s',
+    (text) => {
+      expect(resolved(text)?.name).toBe('New Mangalore Port');
+    },
+  );
+
   it('tolerates the case endings Indian languages attach to a place name', () => {
     // Kannada "in Mangaluru": the final ು of ಮಂಗಳೂರು is replaced, so only the
     // stem survives.
