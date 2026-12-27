@@ -66,6 +66,7 @@ export function BottomNav({
   return (
     <nav
       aria-label="SaagarDrishti"
+      data-bottom-nav
       className="pb-safe relative z-[1600] flex shrink-0 border-t border-line bg-surface lg:hidden"
     >
       {NAV.map((item) => {
@@ -76,13 +77,13 @@ export function BottomNav({
             type="button"
             onClick={() => onSelect(item.id)}
             aria-current={on ? 'page' : undefined}
-            className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold ${
+            className={`relative flex min-h-12 flex-1 flex-col items-center justify-center text-[11px] leading-tight font-semibold ${
               on ? 'text-ocean' : 'text-muted'
             }`}
           >
             <svg
               viewBox="0 0 24 24"
-              className="h-6 w-6"
+              className="h-5.5 w-5.5"
               fill={on ? 'currentColor' : 'none'}
               fillOpacity={on ? 0.15 : 0}
               stroke="currentColor"
@@ -112,7 +113,7 @@ export function BottomNav({
  */
 export const SHEET_HEIGHT: Record<SheetState, string> = {
   collapsed: 'max-lg:shrink-0',
-  half: 'max-lg:h-(--sheet-half,50dvh) max-lg:shrink-0',
+  half: 'max-lg:h-(--sheet-half,46dvh) max-lg:shrink-0',
   full: 'max-lg:h-[calc(100%-0.75rem)]',
 };
 
@@ -160,9 +161,9 @@ export function SheetHandle({
         if (event.key === 'ArrowUp') step(1);
         if (event.key === 'ArrowDown') step(-1);
       }}
-      className="flex h-6 w-full shrink-0 touch-none items-center justify-center lg:hidden"
+      className="flex h-5 w-full shrink-0 touch-none items-center justify-center lg:hidden"
     >
-      <span className="h-1.5 w-11 rounded-full bg-line" aria-hidden />
+      <span className="h-1 w-9 rounded-full bg-abyss-600" aria-hidden />
     </button>
   );
 }

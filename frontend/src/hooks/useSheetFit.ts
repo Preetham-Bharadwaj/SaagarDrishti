@@ -1,16 +1,18 @@
 import { useLayoutEffect, type RefObject } from 'react';
 
-/** Half the screen, as the sheet is without an answer to make room for. */
-const SHORTEST = 0.5;
+/** Under half the screen, as the sheet is without an answer to make room for. */
+const SHORTEST = 0.4;
 /** The most it takes for an answer by itself: the map stays in view, and usable. */
-const TALLEST = 0.64;
+const TALLEST = 0.56;
 /** On a small phone this much of the answer matters more than the map. */
-const LEAST_SEEN_PX = 120;
+const LEAST_SEEN_PX = 130;
+/** A question up to three lines long is shown with its answer. A longer one scrolls away. */
+export const QUESTION_MOST_PX = 92;
 /** A little of what comes after the answer, so that it is seen to go on. */
 const PEEK_PX = 24;
 
 /**
- * How high the half-open sheet stands for an answer. Half the screen was the same
+ * How high the half-open sheet stands for an answer. One height was the same
  * for every language, and what stands around the thread is not: in Tamil the place,
  * the buttons and the safety note took all of it and the answer was not seen at all.
  * Nothing is made smaller or left out; the sheet takes the room, and the rest scrolls.
@@ -56,10 +58,13 @@ export function useSheetFit(
       // The places or buttons an answer asks to choose from belong to it.
       const choices = answer.parentElement?.querySelector<HTMLElement>('[data-choices]');
       const end = choices?.childElementCount ? choices : words;
+      // What was asked stands above its answer, so there is room for both.
+      const asked = [...box.querySelectorAll<HTMLElement>('[data-role="user"]')].at(-1);
+      const top = asked && asked.offsetHeight <= QUESTION_MOST_PX ? asked : answer;
       const height = sheetHeight({
         sheet: box.clientHeight,
         thread: thread.clientHeight,
-        answer: end.getBoundingClientRect().bottom - answer.getBoundingClientRect().top,
+        answer: end.getBoundingClientRect().bottom - top.getBoundingClientRect().top,
         screen: window.innerHeight,
         room,
       });

@@ -67,33 +67,54 @@ export function ZoneCard({
     <section
       aria-label={name}
       data-map-cover
-      className="absolute bottom-7 left-3 z-[1001] w-[21rem] max-w-[calc(100%-1.5rem)] rounded-3xl bg-surface p-4 shadow-float max-lg:right-3 max-lg:bottom-11 max-lg:w-auto max-lg:p-3"
+      className="absolute bottom-7 left-3 z-[1001] w-[21rem] max-w-[calc(100%-1.5rem)] rounded-3xl bg-surface p-4 shadow-float max-lg:right-2 max-lg:left-2 max-lg:bottom-10 max-lg:w-auto max-lg:max-w-none max-lg:rounded-2xl max-lg:p-2.5"
     >
-      <div className="flex items-start gap-3">
+      <div
+        className={`flex items-start gap-3 max-lg:gap-2.5 ${compact ? 'max-lg:items-center' : ''}`}
+      >
         <span
           aria-hidden
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#005f56] text-base font-bold text-white"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#005f56] text-base font-bold text-white max-lg:h-8 max-lg:w-8"
         >
           {zone.rank}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-lg leading-tight font-semibold text-ink">{name}</p>
+          <p className="text-lg leading-tight font-semibold text-ink max-lg:text-base">{name}</p>
           {/* By sea once a way is drawn, and only then how long it takes. */}
-          <p className="text-sm text-muted">
-            {way?.plan?.estimatedHours
-              ? t('zoneBySea', {
-                  d: way.plan.totalDistanceKm.toFixed(0),
-                  h: durationText(way.plan.estimatedHours, locale),
-                })
-              : distanceText(zone, t)}
+          <p className="text-sm text-muted max-lg:text-[13px] max-lg:leading-snug">
+            {way?.plan?.estimatedHours && compact ? (
+              // Beside a button on a narrow phone the whole sentence stood four lines high.
+              <span className="lg:hidden">
+                {way.plan.totalDistanceKm.toFixed(0)} km ·{' '}
+                {durationText(way.plan.estimatedHours, locale)}
+              </span>
+            ) : null}
+            <span className={way?.plan?.estimatedHours ? extra : ''}>
+              {way?.plan?.estimatedHours
+                ? t('zoneBySea', {
+                    d: way.plan.totalDistanceKm.toFixed(0),
+                    h: durationText(way.plan.estimatedHours, locale),
+                  })
+                : distanceText(zone, t)}
+            </span>
             {later ? ` · ${t('answerFor', { d: dayText(later, locale) })}` : ''}
           </p>
         </div>
+        {/* One row over a low map. All of the card is there once the sheet is folded. */}
+        {compact ? (
+          <button
+            type="button"
+            onClick={onPlan}
+            className="min-h-11 shrink-0 rounded-full bg-ocean px-3 font-semibold text-white lg:hidden"
+          >
+            {t('viewDetails')}
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={onClose}
           aria-label={t('closeLabel')}
-          className="-mt-2 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-xl text-muted hover:text-ink"
+          className="-mt-2 -mr-2 flex h-11 w-11 max-lg:-my-1.5 max-lg:-mr-1 max-lg:w-9 max-lg:text-base shrink-0 items-center justify-center rounded-full text-xl text-muted hover:text-ink"
         >
           ✕
         </button>
@@ -160,7 +181,9 @@ export function ZoneCard({
         </div>
       )}
 
-      <div className="mt-2 flex flex-wrap items-start gap-2 lg:mt-3 lg:flex-col lg:items-stretch">
+      <div
+        className={`mt-2 flex flex-wrap items-start gap-2 lg:mt-3 lg:flex-col lg:items-stretch ${extra}`}
+      >
         <button
           type="button"
           onClick={onPlan}

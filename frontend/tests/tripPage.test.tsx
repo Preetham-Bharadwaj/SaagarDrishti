@@ -457,7 +457,27 @@ describe('the sheet on a phone', () => {
     fireEvent.focus(document.querySelector('textarea')!);
     expect(sheet()).toContain('100%');
     await ask('How strong are the waves today?');
-    expect(sheet()).toContain('50dvh');
+    expect(sheet()).toContain('--sheet-half');
+  });
+
+  it('puts the keyboard away once the question is sent', async () => {
+    const box = document.querySelector('textarea')!;
+    box.focus();
+    expect(document.activeElement).toBe(box);
+    await ask('How strong are the waves today?');
+    expect(document.activeElement).not.toBe(box);
+  });
+
+  it('keeps the last question and answer in sight when folded, one tap from the rest', async () => {
+    await ask('How strong are the waves today?');
+    expect(document.querySelector('[data-last-words]')).toBeNull();
+    fireEvent.click(document.querySelectorAll('[data-bottom-nav] button')[1]!);
+    const words = document.querySelector<HTMLElement>('[data-last-words]')!;
+    const said = [...document.querySelectorAll('[data-role]')].slice(-2);
+    expect(words.textContent).toContain(said[0]!.textContent!);
+    fireEvent.click(words);
+    expect(sheet()).toContain('--sheet-half');
+    expect(document.querySelector('[data-last-words]')).toBeNull();
   });
 
   it('stays up when it was pulled up by hand', async () => {

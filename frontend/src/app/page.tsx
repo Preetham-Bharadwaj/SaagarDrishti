@@ -1317,10 +1317,14 @@ export default function HomePage() {
             // What was asked for is the comparison, and that is in the chat.
             setSheet('full');
           } else {
-            const share = !keptOpen.current && Boolean(drawn.layers?.focus);
+            // Opened only to type in, it always comes back down: the map stays in view.
+            const share = !keptOpen.current;
             setSheet((current) => {
               // Read out while talking, so there it stays as it is, folded.
-              if (talk.isActive()) return share && current === 'full' ? 'collapsed' : current;
+              if (talk.isActive())
+                return share && Boolean(drawn.layers?.focus) && current === 'full'
+                  ? 'collapsed'
+                  : current;
               // Folded away while it was waited for: an answer is never left unseen.
               if (current === 'collapsed') return 'half';
               return share && current === 'full' ? 'half' : current;
@@ -1894,10 +1898,10 @@ export default function HomePage() {
       <main className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(380px,40fr)_minmax(0,60fr)]">
         <aside
           ref={sheetBox}
-          className={`relative z-[1500] order-2 flex min-h-0 flex-col rounded-t-3xl bg-page shadow-[0_-10px_30px_rgb(18_62_80/0.16)] max-lg:-mt-5 lg:order-1 lg:rounded-none lg:border-r lg:border-line lg:shadow-none ${SHEET_HEIGHT[sheet]}`}
+          className={`relative z-[1500] order-2 flex min-h-0 flex-col rounded-t-2xl phone-compact bg-page shadow-[0_-10px_30px_rgb(18_62_80/0.16)] max-lg:-mt-5 lg:order-1 lg:rounded-none lg:border-r lg:border-line lg:shadow-none ${SHEET_HEIGHT[sheet]}`}
         >
           <SheetHandle locale={locale} sheet={sheet} onChange={handleSheet} />
-          <div className="flex shrink-0 flex-col gap-2 px-3 pb-1 lg:px-4 lg:pt-3">
+          <div className="flex shrink-0 flex-col gap-2 px-3 pb-1 max-lg:gap-1.5 lg:px-4 lg:pt-3">
             <PanelTabs
               locale={locale}
               panel={panel}
@@ -1966,6 +1970,7 @@ export default function HomePage() {
               mode={tripMode.mode}
               latestTrip={latestTrip}
               collapsed={sheet === 'collapsed'}
+              onUnfold={() => setSheetOpen(true)}
               locale={locale}
               restoreDraft={failedDraft}
               onDraftRestored={() => setFailedDraft(null)}
@@ -2068,7 +2073,7 @@ export default function HomePage() {
           ) : null}
         </aside>
 
-        <div className="order-1 min-h-0 flex-1 lg:order-2">
+        <div className="order-1 min-h-0 flex-1 phone-compact lg:order-2">
           <MapPanel
             features={mapFeatures}
             userLocation={geolocation.live?.point ?? effectiveOrigin}

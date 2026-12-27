@@ -152,14 +152,25 @@ describe('where the thread stands', () => {
       view.rerender(panel({ messages: [...thread, said('a2', 'assistant')], isSending: false }));
   };
 
-  it('puts the start of a new answer at the top of half a phone screen', () => {
+  it('keeps the question over its new answer on half a phone screen', () => {
     const answer = show(220);
     expect(container.scrollTop).toBe(tops.q2! - 8);
     answer();
-    expect(container.scrollTop).toBe(tops.a2! - 8);
+    expect(container.scrollTop).toBe(tops.q2! - 8);
     // Cards arriving below, or the sheet changing size, do not carry it off.
     container.scrollTop = 1400;
     resized();
+    expect(container.scrollTop).toBe(tops.q2! - 8);
+  });
+
+  it('gives the top to the answer where the sheet is too low for both', () => {
+    show(150)();
+    expect(container.scrollTop).toBe(tops.a2! - 8);
+  });
+
+  it('gives the top to the answer after a long question', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
+    show(260)();
     expect(container.scrollTop).toBe(tops.a2! - 8);
   });
 

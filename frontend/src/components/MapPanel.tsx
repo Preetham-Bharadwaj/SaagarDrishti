@@ -422,7 +422,7 @@ export function MapPanel(props: MapPanelProps) {
           aria-expanded={layersOpen}
           aria-label={t('mapLayers')}
           title={t('mapLayers')}
-          className="map-control absolute top-3 right-3 z-[1000]"
+          className="map-control absolute top-3 right-3 z-[1000] max-lg:top-2 max-lg:right-2"
         >
           <svg viewBox="0 0 24 24" aria-hidden>
             <path d="m12 3 9 5-9 5-9-5 9-5Z" />

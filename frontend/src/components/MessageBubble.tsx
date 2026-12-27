@@ -143,12 +143,12 @@ export function MessageBubble({
   }
 
   const iconButton =
-    'flex h-11 w-11 items-center justify-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ocean';
+    'flex h-11 w-11 items-center justify-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ocean max-lg:h-9 max-lg:w-9';
 
   if (isUser) {
     return (
       <div data-role="user" className="flex justify-end">
-        <div className="max-w-[85%] rounded-3xl rounded-br-md bg-ocean px-4 py-2.5 text-base leading-relaxed font-medium whitespace-pre-line text-white">
+        <div className="max-w-[85%] rounded-3xl rounded-br-md bg-ocean px-4 py-2.5 text-base leading-relaxed font-medium whitespace-pre-line text-white max-lg:rounded-2xl max-lg:rounded-br-md max-lg:px-3 max-lg:py-1.5 max-lg:leading-snug">
           {message.content}
         </div>
       </div>
@@ -159,7 +159,8 @@ export function MessageBubble({
     <div data-role={message.role} className="flex justify-start gap-2.5">
       <span
         aria-hidden
-        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ocean-soft text-ocean"
+        // A phone gives its width to the words.
+        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ocean-soft text-ocean max-lg:hidden"
       >
         <svg
           viewBox="0 0 24 24"
@@ -190,7 +191,7 @@ export function MessageBubble({
           </div>
         ) : null}
 
-        <div className="text-base leading-relaxed text-ink">
+        <div className="text-base leading-relaxed text-ink max-lg:leading-normal">
           <AnswerText content={message.content} />
         </div>
         <AnswerLinks

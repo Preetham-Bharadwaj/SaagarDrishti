@@ -29,6 +29,7 @@ import { TripCards } from './TripCards';
 import type { GeolocationStatus, LocationProblem } from '@/hooks/useGeolocation';
 import type { TripMode } from '@/hooks/useTripMode';
 import { uiText, type Translate, type UiKey } from '@/lib/i18n';
+import { QUESTION_MOST_PX } from '@/hooks/useSheetFit';
 import { nextActions, type ActionId } from '@/lib/followUps';
 import { PROGRESS_TEXT } from '@/lib/i18nAssistant';
 import type { RankedPfz } from '@/lib/pfzRanking';
@@ -176,7 +177,7 @@ const NO_CHANGES: HarbourChange[] = [];
 const NOTHING_FOUND: TurnFinding[] = [];
 
 /** Below this height a thread shows an answer, or the question above it, not both. */
-const ROOM_FOR_BOTH_PX = 480;
+const ROOM_FOR_BOTH_PX = 190;
 
 /** After this long, say plainly that a source is slow, rather than spin. */
 const SLOW_MS = 20_000;
@@ -230,6 +231,8 @@ interface ChatPanelProps {
    * show. Applied with a `max-lg:` class, so it never hides the desktop panel.
    */
   collapsed?: boolean;
+  /** Opens the folded sheet, to read on where the conversation was left. */
+  onUnfold?: () => void;
   locale?: string;
   restoreDraft?: string | null;
   onDraftRestored?: () => void;
@@ -267,6 +270,7 @@ export function ChatPanel({
   mode,
   latestTrip,
   collapsed = false,
+  onUnfold,
   locale = 'en',
   restoreDraft = null,
   onDraftRestored,
@@ -309,8 +313,8 @@ export function ChatPanel({
   }, [restoreDraft, onDraftRestored]);
 
   // A new question stands at the top of the thread, with what is being read
-  // below it. Its answer, on a phone, then starts at the top itself: half a
-  // screen has no room for both. It is kept there while the sheet changes size
+  // below it, and its answer comes in under it: whoever reads sees what was asked.
+  // Only a long question, or a very low sheet, gives the top to the answer. It is kept there while the sheet changes size
   // and the cards below arrive, until a hand scrolls; after that nothing moves.
   const scrolledByHand = useRef(false);
   const newest = messages.at(-1);
@@ -328,7 +332,7 @@ export function ChatPanel({
       const answerFirst =
         answer !== undefined &&
         (container.clientHeight < ROOM_FOR_BOTH_PX ||
-          (question?.offsetHeight ?? 0) > container.clientHeight / 3);
+          (question?.offsetHeight ?? 0) > Math.min(QUESTION_MOST_PX, container.clientHeight / 3));
       const top = answerFirst ? answer : (question ?? answer);
       if (!top) return;
       container.scrollTop +=
@@ -364,6 +368,8 @@ export function ChatPanel({
     }
     onSend(trimmed);
     setDraft('');
+    // The phone's keyboard takes half the screen, where the answer and the map belong.
+    if (window.matchMedia?.('(max-width: 1023px)').matches) inputRef.current?.blur();
   }
 
   function runQuickAction(id: QuickActionId): void {
@@ -441,6 +447,29 @@ export function ChatPanel({
         </div>
       ) : null}
 
+      {/* Folded, the conversation is still there: its last lines, one tap away. */}
+      {collapsed && messages.length > 0 && !talking && onUnfold ? (
+        <button
+          type="button"
+          data-last-words
+          onClick={onUnfold}
+          aria-label={t('sheetExpand')}
+          className="mx-3 mb-1 flex shrink-0 items-center gap-2 rounded-2xl bg-ocean-soft px-3 py-1.5 text-left lg:hidden"
+        >
+          <span className="min-w-0 flex-1 text-[13px] leading-snug">
+            {lastQuestion ? (
+              <span className="block truncate text-muted">{asAsked(lastQuestion, t).content}</span>
+            ) : null}
+            {lastMessage?.role === 'assistant' ? (
+              <span className="block truncate font-medium text-ink">{lastMessage.content}</span>
+            ) : null}
+          </span>
+          <span aria-hidden className="text-ocean">
+            ▴
+          </span>
+        </button>
+      ) : null}
+
       <div
         ref={scrollRef}
         data-thread
@@ -453,7 +482,7 @@ export function ChatPanel({
         onPointerDown={(event) => {
           if (event.target === event.currentTarget) byHand();
         }}
-        className={`min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4 [overflow-anchor:none] max-lg:pt-1 ${
+        className={`min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4 [overflow-anchor:none] max-lg:space-y-3 max-lg:pt-1 max-lg:pb-2 ${
           collapsed ? 'max-lg:hidden' : ''
         }`}
       >
@@ -631,10 +660,10 @@ export function ChatPanel({
 
       <form
         onSubmit={handleSubmit}
-        className={`shrink-0 px-3 pt-1 pb-2 ${talking ? 'max-lg:hidden' : ''}`}
+        className={`shrink-0 px-3 pt-1 pb-2 max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:items-end max-lg:gap-x-2 max-lg:pb-1.5 ${talking ? 'max-lg:hidden' : 'max-lg:grid'}`}
       >
         {talking ? null : talkButton}
-        <div className="flex items-end gap-1.5 rounded-3xl border border-line bg-surface p-1.5 shadow-float focus-within:border-ocean">
+        <div className="flex items-end gap-1.5 rounded-3xl border border-line bg-surface p-1.5 shadow-float focus-within:border-ocean max-lg:p-0.5 max-lg:shadow-soft">
           <textarea
             ref={inputRef}
             value={draft}
@@ -655,7 +684,8 @@ export function ChatPanel({
           <button
             type="submit"
             disabled={!canSend}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ocean text-white transition hover:bg-ocean-dark disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted"
+            // With nothing typed the microphone beside it is the one to press.
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ocean text-white transition hover:bg-ocean-dark disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted max-lg:disabled:hidden"
             aria-label={t('send')}
           >
             <svg
@@ -671,7 +701,9 @@ export function ChatPanel({
           </button>
         </div>
         {/* Said once, here, and always in view, instead of under every answer. */}
-        <p className="mt-1.5 px-2 text-xs leading-snug text-muted">⚠ {t('safetyDisclaimer')}</p>
+        <p className="mt-1.5 px-2 text-xs leading-snug text-muted max-lg:order-4 max-lg:col-span-2 max-lg:mt-1 max-lg:text-[11px] max-lg:leading-tight">
+          ⚠ {t('safetyDisclaimer')}
+        </p>
       </form>
     </section>
   );

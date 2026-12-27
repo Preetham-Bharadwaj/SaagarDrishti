@@ -121,7 +121,7 @@ export function RoutePanel(props: RoutePanelProps) {
       // below, so that the way itself stays in view.
       className={`absolute left-3 z-[1001] flex ${
         shown === null
-          ? 'top-3 max-w-[calc(100%-5.5rem)]'
+          ? 'top-3 max-w-[calc(100%-5.5rem)] max-lg:top-2 max-lg:left-2 max-lg:max-w-[calc(100%-4.25rem)]'
           : 'top-3 max-h-[min(70%,34rem)] w-[21rem] max-w-[calc(100%-5.5rem)] max-lg:top-auto max-lg:right-3 max-lg:bottom-8 max-lg:max-h-[52%] max-lg:w-auto max-lg:max-w-none'
       }`}
     >
@@ -134,7 +134,7 @@ export function RoutePanel(props: RoutePanelProps) {
           type="button"
           onClick={() => setShown(shown ? null : active ? 'route' : 'zones')}
           aria-expanded={shown !== null}
-          className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2 text-left"
+          className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2 text-left max-lg:px-3 max-lg:py-1"
         >
           <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-foam-100">
             <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-ocean" aria-hidden />

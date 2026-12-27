@@ -131,20 +131,21 @@ export function TalkButton({
     : view.notice && t(view.notice, { lang: nameOf(view.locale) });
 
   return (
-    <div className="mb-2">
+    // On a phone it stands beside the message box, as a round microphone.
+    <div className="mb-2 max-lg:contents">
       <button
         ref={button}
         type="button"
         onClick={onStart}
         disabled={!ready}
-        className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-ocean px-4 text-base font-semibold text-white shadow-soft transition hover:bg-ocean-dark disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-ocean px-4 text-base font-semibold text-white shadow-soft transition hover:bg-ocean-dark disabled:cursor-not-allowed disabled:opacity-50 max-lg:order-2 max-lg:h-12 max-lg:w-12 max-lg:px-0"
       >
         <Icon name="mic" className="h-5 w-5 shrink-0" />
-        {t('voiceTalk')}
+        <span className="max-lg:sr-only">{t('voiceTalk')}</span>
       </button>
       <p
         role="status"
-        className={`text-center text-sm font-medium text-muted ${words ? 'mt-1.5' : ''}`}
+        className={`text-center text-sm font-medium text-muted max-lg:order-3 max-lg:col-span-2 ${words ? 'mt-1.5' : ''}`}
       >
         {words}
       </p>

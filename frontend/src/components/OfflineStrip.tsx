@@ -31,7 +31,13 @@ export function NetDot({ state, locale }: { state: NetState; locale: string }) {
       data-net={state}
       className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted"
     >
-      <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${NET_DOT[state]}`} />
+      <span
+        aria-hidden
+        className={`h-2.5 w-2.5 rounded-full ${NET_DOT[state]} ${
+          // Nothing is wrong: a phone's narrow header needs the room.
+          state === 'online' ? 'max-lg:hidden' : ''
+        }`}
+      />
       <span className={state === 'online' ? 'sr-only' : 'max-md:sr-only'}>{text}</span>
     </span>
   );

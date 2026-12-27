@@ -141,6 +141,63 @@ body {
   }
 }
 
+/*
+ * A phone's screen is small and shared with the map, so what is pressed there is
+ * drawn smaller than on a computer. A finger still has 44 px to find: the space
+ * around a button answers for it. Calls for help keep their full size.
+ */
+@media (max-width: 1023px) {
+  .phone-compact button.min-h-11:not(.bg-danger-ink),
+  .phone-compact a.min-h-11,
+  .phone-compact summary.min-h-11,
+  .phone-compact p.min-h-11 {
+    position: relative;
+    min-height: 2.25rem;
+    font-size: 0.8125rem;
+  }
+  .phone-compact button.min-h-11::after,
+  .phone-compact a.min-h-11::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+  }
+  /* Not the message box: under 16 px a phone zooms the whole page to it. */
+  .phone-compact .text-base:not(textarea, input, select) {
+    font-size: 0.9375rem;
+  }
+
+  .phone-compact .map-control {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+  }
+  .phone-compact .map-control svg {
+    width: 20px;
+    height: 20px;
+  }
+  /* Two fingers do the same. A screen without touch keeps the buttons. */
+  @media (pointer: coarse) {
+    .phone-compact .map-zoom {
+      display: none;
+    }
+  }
+  .phone-compact .zone-group {
+    height: 26px;
+    padding: 0 8px;
+    border-width: 2px;
+    font-size: 12px;
+  }
+
+  /* With the keyboard up there is no room for the bar under it. It goes by the
+     height alone: tied to the message box, it came back in the middle of a tap
+     on Send, moved the button away, and nothing was sent. */
+  @media (max-height: 520px) and (orientation: portrait) {
+    [data-bottom-nav] {
+      display: none;
+    }
+  }
+}
+
 /* Space for the phone's home bar under the bottom navigation. */
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);

@@ -29,7 +29,7 @@ export function PlaceStrip({
       data-viewing
       // Long words take a line of their own and the buttons the next one: squeezed in
       // beside the buttons, the Tamil ones stood five lines high.
-      className="flex flex-wrap items-center gap-x-3 rounded-2xl border border-ocean/30 bg-ocean-soft px-3 py-1"
+      className="flex flex-wrap items-center gap-x-3 rounded-2xl border border-ocean/30 bg-ocean-soft px-3 py-1 max-lg:rounded-xl max-lg:border-transparent max-lg:py-0"
     >
       <p className="min-w-[48%] flex-1 text-sm leading-tight text-ink max-lg:text-[13px]">
         <span className="block font-semibold">{t('viewing', { name: viewing })}</span>

@@ -24,10 +24,10 @@ export function HarbourInvite({
   return (
     <section
       aria-label={t('inviteTitle')}
-      className="space-y-2 rounded-2xl bg-ocean-soft px-3 py-2.5"
+      className="space-y-2 rounded-2xl bg-ocean-soft px-3 py-2.5 max-lg:space-y-1.5 max-lg:py-2"
     >
-      <h2 className="text-base font-semibold text-ink">{t('inviteTitle')}</h2>
-      <div className="flex flex-wrap gap-2">
+      <h2 className="text-base font-semibold text-ink max-lg:text-sm">{t('inviteTitle')}</h2>
+      <div className="flex flex-wrap gap-2 max-lg:gap-1.5">
         {nearest.map(({ feature, km }) => (
           <button
             key={feature.properties.id}

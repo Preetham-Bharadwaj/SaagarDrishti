@@ -67,7 +67,7 @@ export function Header({
   const located = locationStatus === 'granted' || locationStatus === 'manual';
 
   return (
-    <header className="relative z-[2000] flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2 sm:px-4">
+    <header className="relative z-[2000] flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2 max-lg:gap-1 max-lg:border-transparent max-lg:px-2 max-lg:py-1 max-lg:shadow-soft sm:px-4">
       <div className="flex min-w-0 items-center gap-2.5">
         <Logo />
         {/* A phone has room for the sign but not the name, beside the controls. */}
@@ -78,7 +78,8 @@ export function Header({
           type="button"
           onClick={onOpenLocation}
           aria-label={`${t('locDialogTitle')} — ${locationLabel}`}
-          className={`flex min-h-11 min-w-0 items-center sm:ml-1 gap-1.5 rounded-full border px-3 text-sm font-medium transition ${
+          // On a phone it is plain words with a pin, as a title is, not one more box.
+          className={`flex min-h-11 min-w-0 items-center sm:ml-1 gap-1.5 rounded-full border px-3 text-sm font-medium transition max-lg:border-transparent max-lg:bg-transparent max-lg:px-2 max-lg:text-[15px] max-lg:font-semibold ${
             located
               ? 'border-ocean/30 bg-ocean-soft text-ocean-dark hover:border-ocean'
               : 'border-caution/50 bg-caution-soft text-caution-ink hover:border-caution'
@@ -96,16 +97,14 @@ export function Header({
             <circle cx="12" cy="9.5" r="2.5" fill={located ? 'white' : 'none'} />
           </svg>
           <span className="truncate max-sm:hidden">{locationLabel}</span>
-          <span className="line-clamp-2 text-left text-[13px] leading-tight sm:hidden">
-            {locationShort}
-          </span>
+          <span className="truncate text-left sm:hidden">{locationShort}</span>
           <span aria-hidden className="text-xs">
             ▾
           </span>
         </button>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+      <div className="flex shrink-0 items-center gap-1.5 max-lg:gap-0 sm:gap-2">
         {net ? <NetDot state={net} locale={locale} /> : null}
         <LanguageSelect value={locale} onChange={onLocaleChange} englishOnly={englishOnly} />
         <button
@@ -117,7 +116,7 @@ export function Header({
               : `${t('notifications')}: ${warningCount}`
           }
           title={t('notifications')}
-          className="relative flex h-11 w-11 items-center justify-center rounded-full text-ink transition hover:bg-surface-2"
+          className="relative flex h-11 w-11 items-center justify-center rounded-full text-ink transition hover:bg-surface-2 max-lg:w-10"
         >
           <svg
             viewBox="0 0 24 24"

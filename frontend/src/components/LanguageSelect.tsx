@@ -21,7 +21,7 @@ export function LanguageSelect({ value, onChange, englishOnly }: LanguageSelectP
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="min-h-11 max-w-22 rounded-full border border-line bg-surface px-2.5 text-sm text-ink transition hover:border-ocean focus:border-ocean focus:outline-none sm:max-w-none"
+        className="min-h-11 max-w-22 rounded-full border border-line bg-surface px-2.5 text-sm text-ink transition max-lg:border-transparent max-lg:bg-transparent max-lg:px-1 max-lg:font-medium hover:border-ocean focus:border-ocean focus:outline-none sm:max-w-none"
       >
         {SUPPORTED_LOCALES.map((locale) => (
           <option key={locale.code} value={locale.code}>
@@ -30,7 +30,9 @@ export function LanguageSelect({ value, onChange, englishOnly }: LanguageSelectP
         ))}
       </select>
       {englishOnly ? (
-        <span className="text-[10px] text-signal-amber/80">{t('languageEnOnly')}</span>
+        <span className="text-[10px] text-signal-amber/80 max-sm:sr-only">
+          {t('languageEnOnly')}
+        </span>
       ) : null}
     </label>
   );

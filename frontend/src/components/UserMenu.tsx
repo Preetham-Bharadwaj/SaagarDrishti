@@ -56,7 +56,7 @@ export function UserMenu({ locale = 'en' }: { locale?: string }) {
       <Link
         href={`/login?lang=${encodeURIComponent(locale)}`}
         aria-label={t('signIn')}
-        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-sm font-medium whitespace-nowrap text-ink transition hover:border-ocean hover:text-ocean"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-sm font-medium whitespace-nowrap text-ink transition hover:border-ocean hover:text-ocean max-lg:min-w-10 max-lg:border-transparent max-lg:px-2"
       >
         <svg
           viewBox="0 0 24 24"
@@ -82,7 +82,7 @@ export function UserMenu({ locale = 'en' }: { locale?: string }) {
       <button
         type="button"
         onClick={() => setOpen((previous) => !previous)}
-        className="flex h-11 w-11 items-center justify-center rounded-full bg-signal-teal text-xs font-semibold text-abyss-950 transition hover:brightness-110"
+        className="flex h-11 w-11 items-center justify-center rounded-full bg-signal-teal max-lg:h-8 max-lg:w-8 text-xs font-semibold text-abyss-950 transition hover:brightness-110"
         title={user.displayName}
         aria-haspopup="menu"
         aria-expanded={open}

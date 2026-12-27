@@ -395,7 +395,7 @@ export default memo(function MarineMap(props: MarineMapProps) {
         <WatchFindings alerts={safetyAlerts} features={safetyFeatures} locale={locale} t={t} />
       </MapContainer>
 
-      <div className="map-controls absolute top-[4.25rem] right-3 z-[1000] flex flex-col gap-2">
+      <div className="map-controls absolute top-[4.25rem] right-3 z-[1000] flex flex-col gap-2 max-lg:top-[3.25rem] max-lg:right-2">
         <button
           type="button"
           onClick={recenter}

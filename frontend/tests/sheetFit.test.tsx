@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SHEET_HEIGHT } from '@/components/AppShell';
-import { sheetHeight, useSheetFit } from '@/hooks/useSheetFit';
+import { QUESTION_MOST_PX, sheetHeight, useSheetFit } from '@/hooks/useSheetFit';
 
 /** 390 × 844, as measured: what stood around the thread left Tamil 20 px of it. */
 const phone = { sheet: 422, screen: 844, room: 715 };
@@ -19,8 +19,8 @@ afterEach(() => {
 });
 
 describe('how high the half-open sheet stands', () => {
-  it('stays at half the screen when the answer fits there', () => {
-    expect(sheetHeight({ ...phone, thread: 200, answer: 120 })).toBe(422);
+  it('takes less than half the screen when the answer fits there', () => {
+    expect(sheetHeight({ ...phone, thread: 260, answer: 120 })).toBe(Math.round(844 * 0.4));
   });
 
   it('shows at least five lines where one or none was seen', () => {
@@ -28,13 +28,18 @@ describe('how high the half-open sheet stands', () => {
     expect(seen(55, 170)).toBeGreaterThanOrEqual(5 * 26); // Kannada
   });
 
-  it('leaves the map over a third of the screen, however long the answer is', () => {
-    expect(sheetHeight({ ...phone, thread: 100, answer: 4_000 })).toBe(Math.round(844 * 0.64));
+  it('leaves the map its room, however long the answer is', () => {
+    expect(sheetHeight({ ...phone, thread: 100, answer: 4_000 })).toBe(Math.round(844 * 0.56));
+  });
+
+  it('has room for the question over its answer, unless the question is long', () => {
+    expect(QUESTION_MOST_PX).toBeGreaterThanOrEqual(3 * 21 + 12);
+    expect(QUESTION_MOST_PX).toBeLessThan(110);
   });
 
   it('puts some of the answer before the map on a small phone, and never leaves the page', () => {
     const small = { sheet: 320, screen: 640, room: 510, thread: 0, answer: 200 };
-    expect(sheetHeight(small)).toBe(440);
+    expect(sheetHeight(small)).toBe(450);
     expect(sheetHeight({ ...small, room: 400 })).toBe(400);
   });
 });
@@ -72,6 +77,6 @@ it('sets the height for the class to use, and leaves a folded sheet alone', () =
   const { rerender } = render(<Sheet open={false} />);
   expect(height()).toBe('');
   rerender(<Sheet open />);
-  expect(height()).toBe('540px');
+  expect(height()).toBe('532px');
   expect(document.querySelector('aside')!.className).toContain('--sheet-half');
 });
