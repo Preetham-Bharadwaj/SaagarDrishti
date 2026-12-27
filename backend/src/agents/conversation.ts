@@ -302,6 +302,22 @@ const onlyGustsUnread = (findings: AgentFindings): boolean => {
   );
 };
 
+/**
+ * Low waves and wind, the storm and warning lists read and empty, and no gusts to
+ * go by: worth telling as it is, though never as a calm sea.
+ */
+const lowButGustsUnread = (findings: AgentFindings): boolean => {
+  const { waves, wind } = seaLevels(findings);
+  return (
+    onlyGustsUnread(findings) &&
+    waves === 'low' &&
+    wind === 'low' &&
+    findings.alertFeed?.status === 'checked' &&
+    !(findings.alerts ?? []).some(bearsOnTrip) &&
+    findings.cyclones?.length === 0
+  );
+};
+
 const isCalm = (findings: AgentFindings): boolean => seaKey(seaLevels(findings)) === 'calm';
 
 /** The verdict in plain words, for the chat and for Details, from what was really read. */
@@ -640,6 +656,13 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
         (findings.alerts ?? []).some((alert) => decidesTrip(alert) && isSevereAlert(alert))));
   // Official all the same, so said, but never worded as a ban or as the reason.
   const aside = trip || asked.has('CHECK_OFFICIAL_WARNINGS') ? otherWarnings(findings, say) : [];
+  /** "The gust forecast was read at 12:36 pm", when it is not from the newest one. */
+  const gustsFrom = (): string[] => {
+    const readAt = findings.weather?.gustsReadAt;
+    return readAt && findings.weather?.summary.maxWindGustKmh != null
+      ? [say('gustsReadAt', { t: clock(readAt, locale, true) })]
+      : [];
+  };
   const checked = everythingChecked(findings);
   const unreadBulletin = findings.bulletinsRead === false;
   // "Can I go fishing?" is answered from the one judgement of the trip that the
@@ -683,9 +706,11 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     !atSea &&
     !stayAshore &&
     level === 'low' &&
-    allButBulletinChecked(findings) &&
-    gaps.every((gap) => gap === 'bulletin') &&
-    isCalm(findings) &&
+    ((allButBulletinChecked(findings) && isCalm(findings)) || lowButGustsUnread(findings)) &&
+    // The gusts are the only thing unread in a forecast that has waves and wind.
+    gaps.every(
+      (gap) => gap === 'bulletin' || (gap === 'forecast' && lowButGustsUnread(findings)),
+    ) &&
     stormHour(findings) === undefined &&
     aside.length === 0 &&
     !asksAny(['CHECK_CYCLONE', 'CHECK_OFFICIAL_WARNINGS']);
@@ -831,7 +856,11 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
       return {
         lead: [],
         // Calm needs both to have been read, so both figures are there.
-        answer: [say('wavesUpTo', { n: wave.toFixed(1) }), say('windUpTo', { n: wind.toFixed(0) })],
+        answer: [
+          say('wavesUpTo', { n: wave.toFixed(1) }),
+          say('windUpTo', { n: wind.toFixed(0) }),
+          ...(isCalm(findings) ? gustsFrom() : [say('gustUnread')]),
+        ],
         keep: [say('noBigAlert')],
         notes: [say('askWarnings')],
         rest: [],
@@ -1845,6 +1874,7 @@ export function buildTalk(context: AgentContext, findings: AgentFindings): Talk 
     notes.push(say(atSea || stayAshore ? 'bulletinSea' : 'bulletin'));
   }
   if (context.locationNote) notes.push(context.locationNote);
+  if (trip || focus === 'wind' || plan.aspect === 'gusts') notes.push(...gustsFrom());
   notes.push(...aside);
 
   // The bulletin and the cyclone and port lists all unread: one reason, said once.

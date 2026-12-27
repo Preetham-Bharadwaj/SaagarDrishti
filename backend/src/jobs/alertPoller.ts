@@ -4,9 +4,11 @@ import {
   fetchHighSeasForecast,
   fetchMoreStorms,
   fetchPfzAdvisories,
+  readHarbourWinds,
 } from '../datasources';
 import { env } from '../config/env';
 import { listActiveAlerts, refreshAlerts } from '../services/alertService';
+import { listFeatures } from '../services/geoService';
 import { purgeExpiredMonitors } from '../services/safetyMonitor';
 import { purgeExpiredCredentials } from '../services/visitorService';
 import { logger } from '../utils/logger';
@@ -56,6 +58,19 @@ async function tick(): Promise<void> {
     // IMD's outlook and storm bulletin, JTWC and NASA: kept warm, so that a
     // cyclone question finds them read instead of waiting for four servers.
     const moreStorms = fetchMoreStorms(null, { background: true });
+    // The wind at every harbour, for the hours when Open-Meteo refuses.
+    const winds = listFeatures({ limit: 500 })
+      .then((found) =>
+        readHarbourWinds(
+          found.flatMap(({ geometry }) => {
+            const [longitude, latitude] = geometry.coordinates;
+            return longitude === undefined || latitude === undefined
+              ? []
+              : [{ latitude, longitude }];
+          }),
+        ),
+      )
+      .catch((error: unknown) => logger.warn({ err: error }, 'Harbour winds were not read'));
     const result = await refreshAlerts();
     const log = result.status === 'failed' ? logger.warn.bind(logger) : logger.info.bind(logger);
     log({ fetched: result.fetched, stored: result.stored, status: result.status }, result.message);
@@ -63,7 +78,7 @@ async function tick(): Promise<void> {
     // Read back once here, so that nobody's page waits for the new outlines.
     await listActiveAlerts();
 
-    await Promise.all([zones, storms, openSea, moreStorms]);
+    await Promise.all([zones, storms, openSea, moreStorms, winds]);
 
     await purgeExpiredMonitors();
     await purgeExpiredCredentials();

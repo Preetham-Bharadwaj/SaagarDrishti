@@ -6,12 +6,12 @@ import type {
   WeatherHour,
 } from '@saagardrishti/shared';
 
-import { cacheGetMany, cacheGetStale, cacheSet } from './cache';
+import { cacheGet, cacheGetMany, cacheGetStale, cacheSet } from './cache';
 import { buildUrl, fetchJson, type FetchOutcome } from './httpClient';
 import { fetchMetNorway } from './metNorway';
 import { buildSourceRef } from './sourceRegistry';
 import { env } from '../config/env';
-import { roundTo } from '../utils/geo';
+import { haversineKm, roundTo } from '../utils/geo';
 import { noteTiming } from '../utils/turnTiming';
 
 /**
@@ -191,21 +191,156 @@ function toMarineForecast(raw: unknown): MarineForecast {
 
 /** Up to this age, Open-Meteo's own copy says more than the backup: it has the gusts. */
 const OWN_COPY_SECONDS = 6 * 3600;
+/** A copy younger than this is as good as new: its age is not worth a sentence. */
+const AS_NEW_SECONDS = 3600;
 
 /**
- * Open-Meteo, or while it cannot be read MET Norway (`metNorway.ts`). An older
- * copy of Open-Meteo's is still used when the backup cannot be read either.
+ * Open-Meteo refuses for the rest of a day once its free limit is used up, and an
+ * address shared with others reaches it without our doing. So the wind at every
+ * harbour is read ahead, in one request, while it answers.
+ */
+const HARBOUR_COPY_SECONDS = 3 * 3600;
+/** Gusts forecast longer ago than this are not told of any more. */
+const GUSTS_MAX_AGE_SECONDS = 12 * 3600;
+const HARBOUR_COPY_DAYS = 4;
+/** The wind forecast's own cells are about this wide. */
+const HARBOUR_REACH_KM = 25;
+const HARBOURS_READ = 'om-harbour-wind:all';
+let harbours: readonly GeoPoint[] = [];
+
+const harbourKey = (point: GeoPoint): string =>
+  cacheKey('om-harbour-wind', point, HARBOUR_COPY_DAYS);
+
+/** For the background job. Asks at most once in three hours, or after a refusal. */
+export async function readHarbourWinds(points: readonly GeoPoint[]): Promise<void> {
+  harbours = points;
+  if (points.length === 0 || (await cacheGet(HARBOURS_READ))) return;
+  const outcome = await fetchJson<WeatherForecast[]>({
+    sourceId: 'open-meteo-forecast',
+    url: buildUrl(env.sources.openMeteoForecastUrl, {
+      latitude: points.map(({ latitude }) => roundTo(latitude, 4)).join(','),
+      longitude: points.map(({ longitude }) => roundTo(longitude, 4)).join(','),
+      hourly: WEATHER_VARIABLES,
+      ...OVER_SEA,
+      timezone: 'GMT',
+      forecast_days: HARBOUR_COPY_DAYS,
+    }),
+    cacheKey: HARBOURS_READ,
+    ttlSeconds: HARBOUR_COPY_SECONDS,
+    // Each harbour is stored by itself, below.
+    persist: false,
+    allowStale: false,
+    parse: (raw) => {
+      const list = (Array.isArray(raw) ? raw : [raw]).map(toWeatherForecast);
+      if (list.length !== points.length) {
+        throw new Error('Open-Meteo answered for a different number of places');
+      }
+      return list;
+    },
+  });
+  if (!outcome.ok) return;
+  for (const [index, point] of points.entries()) {
+    void cacheSet(
+      harbourKey(point),
+      'open-meteo-forecast',
+      outcome.value[index],
+      HARBOUR_COPY_SECONDS,
+    );
+  }
+}
+
+type Copy = { value: WeatherForecast; fetchedAt: Date };
+
+/** The copy read ahead for the harbour here, if it is recent enough. */
+async function harbourCopy(location: GeoPoint): Promise<Copy | null> {
+  const [near] = harbours
+    .map((point) => ({ point, km: haversineKm(location, point) }))
+    .filter(({ km }) => km <= HARBOUR_REACH_KM)
+    .sort((a, b) => a.km - b.km);
+  const copy = near ? await cacheGetStale<WeatherForecast>(harbourKey(near.point)) : null;
+  return copy && Date.now() - copy.fetchedAt.getTime() <= GUSTS_MAX_AGE_SECONDS * 1000
+    ? copy
+    : null;
+}
+
+/**
+ * The backup's newer wind with the gusts, thunder and visibility of Open-Meteo's
+ * earlier forecast. Where the wind is now expected stronger than it was then, the
+ * gust is raised by as much. An hour the copy does not cover leaves all gusts
+ * unread: a peak taken from some of the hours could miss the worst one.
+ */
+export function withEarlierGusts(newer: WeatherForecast, copy: Copy): WeatherForecast {
+  const earlier = new Map(copy.value.hours.map((hour) => [Date.parse(hour.time), hour]));
+  const hours: WeatherHour[] = [];
+  for (const hour of newer.hours) {
+    const then = earlier.get(Date.parse(hour.time));
+    if (then?.windGustKmh == null || then.windSpeedKmh === null || hour.windSpeedKmh === null) {
+      return newer;
+    }
+    const risen = Math.max(0, hour.windSpeedKmh - then.windSpeedKmh);
+    hours.push({
+      ...hour,
+      windGustKmh: roundTo(Math.max(then.windGustKmh + risen, hour.windSpeedKmh), 1),
+      visibilityM: hour.visibilityM ?? then.visibilityM,
+      weatherCode: hour.weatherCode ?? then.weatherCode,
+    });
+  }
+  return {
+    ...newer,
+    hours,
+    gustsReadAt: copy.fetchedAt.toISOString(),
+    summary: {
+      ...newer.summary,
+      maxWindGustKmh: maxOf(hours.map((hour) => hour.windGustKmh)),
+      minVisibilityM: minOf(hours.map((hour) => hour.visibilityM)),
+    },
+  };
+}
+
+/** Open-Meteo's own copy, with the time it was read when that is a while ago. */
+const datedOwn = (own: Extract<FetchOutcome<WeatherForecast>, { ok: true }>): typeof own =>
+  own.source.retrievedAt && (own.source.ageSeconds ?? 0) > AS_NEW_SECONDS
+    ? { ...own, value: { ...own.value, gustsReadAt: own.source.retrievedAt } }
+    : own;
+
+/**
+ * Open-Meteo, or while it cannot be read MET Norway (`metNorway.ts`), with the
+ * gusts of the last forecast Open-Meteo gave. An older copy of Open-Meteo's is
+ * still used when the backup cannot be read either.
  */
 export async function fetchWeatherForecast(
   location: GeoPoint,
   forecastDays = 3,
 ): Promise<FetchOutcome<WeatherForecast>> {
   const first = await fetchOpenMeteoWeather(location, forecastDays);
-  if (first.ok && (first.source.ageSeconds ?? 0) <= OWN_COPY_SECONDS) return first;
-  const backup = await fetchMetNorway(location);
-  if (!backup?.ok) return first;
+  if (first.ok && (first.source.ageSeconds ?? 0) <= OWN_COPY_SECONDS) return datedOwn(first);
+  const [backup, kept] = await Promise.all([fetchMetNorway(location), harbourCopy(location)]);
+  const own =
+    first.ok && first.source.retrievedAt && (first.source.ageSeconds ?? 0) <= GUSTS_MAX_AGE_SECONDS
+      ? { value: first.value, fetchedAt: new Date(first.source.retrievedAt) }
+      : null;
+  const copy = own && (!kept || own.fetchedAt >= kept.fetchedAt) ? own : kept;
+  if (!backup?.ok) {
+    if (first.ok || !copy) return first.ok ? datedOwn(first) : first;
+    return datedOwn({
+      ok: true,
+      value: copy.value,
+      source: buildSourceRef({
+        id: 'open-meteo-forecast',
+        status: 'cached',
+        retrievedAt: copy.fetchedAt,
+        reason: first.source.reason,
+        note: 'This is the copy we read before.',
+      }),
+    });
+  }
   const older = first.ok && (backup.source.ageSeconds ?? 0) >= (first.source.ageSeconds ?? 0);
-  return older ? first : backup;
+  if (older) return datedOwn(first);
+  if (!copy) return backup;
+  const value = withEarlierGusts(backup.value, copy);
+  if (!value.gustsReadAt) return backup;
+  const note = `Used because Open-Meteo could not be read. The gusts are from Open-Meteo's forecast read at ${value.gustsReadAt}.`;
+  return { ...backup, value, source: { ...backup.source, note } };
 }
 
 async function fetchOpenMeteoWeather(

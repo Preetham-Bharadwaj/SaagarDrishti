@@ -46,6 +46,8 @@ export interface MarineForecast {
 export interface WeatherForecast {
   /** Who gave it. Absent: Open-Meteo, the first choice. */
   sourceId?: string;
+  /** When the gusts were read, if that was in an earlier forecast than the newest. */
+  gustsReadAt?: string;
   location: GeoPoint;
   timezone: string;
   hours: WeatherHour[];

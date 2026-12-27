@@ -18,7 +18,11 @@ vi.mock('../src/config/env', async (importOriginal) => {
 import { thunderRead, verdictFor } from '../src/agents/conversation';
 import { clearMemoryCache } from '../src/datasources/cache';
 import { parseMetNorway } from '../src/datasources/metNorway';
-import { fetchWeatherForecast } from '../src/datasources/openMeteo';
+import {
+  fetchWeatherForecast,
+  readHarbourWinds,
+  withEarlierGusts,
+} from '../src/datasources/openMeteo';
 import { assessRisk } from '../src/services/riskService';
 import { summariseForecast } from '../src/services/safetyEvaluation';
 
@@ -174,6 +178,76 @@ describe('when it is asked', () => {
     vi.setSystemTime(Date.now() + 2 * 3_600_000);
     await fetchWeatherForecast(MALPE);
     expect(met()).toHaveLength(2);
+  });
+});
+
+describe('the wind read ahead for every harbour', () => {
+  const HARBOUR = { latitude: 13.35, longitude: 74.703 };
+  const FAR = { latitude: 21.627, longitude: 87.509 };
+  const place = (gusts: number[]) => ({
+    latitude: 13.4,
+    longitude: 74.7,
+    hourly: { time: [at(0), at(1)], wind_speed_10m: [18, 20], wind_gusts_10m: gusts },
+  });
+  const both = [place([24, 26]), place([50, 50])];
+  const later = (hours: number) =>
+    vi.useFakeTimers({ now: Date.now() + hours * 3_600_000, toFake: ['Date'] });
+
+  it('asks for all of them in one request, and not again for three hours', async () => {
+    const { own } = serve(both, reply());
+    await readHarbourWinds([HARBOUR, FAR]);
+    await readHarbourWinds([HARBOUR, FAR]);
+    expect(own()).toHaveLength(1);
+    expect(String(own()[0]![0])).toContain('latitude=13.35%2C21.627');
+    later(3.1);
+    await readHarbourWinds([HARBOUR, FAR]);
+    expect(own()).toHaveLength(2);
+  });
+
+  it('gives the backup its gusts, with the time they were read', async () => {
+    serve(both, reply());
+    const readAt = Date.now();
+    await readHarbourWinds([HARBOUR, FAR]);
+    later(8);
+    serve(429, reply());
+    const outcome = await fetchWeatherForecast(MALPE);
+    if (!outcome.ok) throw new Error('unread');
+    expect(outcome.source.id).toBe('met-norway');
+    // 18 km/h as before; then 21.6 where 20 was expected, so the gust is raised too.
+    expect(outcome.value.hours.map(({ windGustKmh }) => windGustKmh)).toEqual([24, 27.6]);
+    expect(outcome.value.summary.maxWindGustKmh).toBe(27.6);
+    expect(Math.abs(Date.parse(outcome.value.gustsReadAt!) - readAt)).toBeLessThan(5_000);
+  });
+
+  it('answers by itself when the backup is off', async () => {
+    serve(both, reply());
+    await readHarbourWinds([HARBOUR, FAR]);
+    later(4);
+    settings.contact = null;
+    serve(429, reply());
+    expect(await fetchWeatherForecast(MALPE)).toMatchObject({
+      ok: true,
+      value: { gustsReadAt: expect.any(String), summary: { maxWindGustKmh: 26 } },
+      source: { id: 'open-meteo-forecast', status: 'cached' },
+    });
+  });
+
+  it('is not used after twelve hours, nor for a place far from any harbour', async () => {
+    serve(both, reply());
+    await readHarbourWinds([HARBOUR, FAR]);
+    serve(429, reply());
+    const away = await fetchWeatherForecast({ latitude: 17, longitude: 82.5 });
+    expect(away).toMatchObject({ value: { summary: { maxWindGustKmh: null } } });
+    later(12.5);
+    serve(429, reply());
+    const old = await fetchWeatherForecast(MALPE);
+    expect(old).toMatchObject({ value: { summary: { maxWindGustKmh: null } } });
+  });
+
+  it('leaves every gust unread when one hour has none', () => {
+    const newer = parseMetNorway(reply(), MALPE);
+    const value = { ...newer, hours: newer.hours.slice(0, 1) };
+    expect(withEarlierGusts(newer, { value, fetchedAt: new Date() })).toBe(newer);
   });
 });
 

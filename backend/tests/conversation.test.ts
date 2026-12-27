@@ -208,13 +208,42 @@ describe('"can I go fishing today?"', () => {
     ['the storm list', (f: AgentFindings) => delete f.cyclones],
     ['the waves', (f: AgentFindings) => delete f.marine],
     ['the wind', (f: AgentFindings) => delete f.weather],
-    ['the gusts', (f: AgentFindings) => (f.weather!.summary.maxWindGustKmh = null)],
   ])('names no cyclone or tsunami as absent with %s unread', async (_what, change) => {
     for (const question of [CAN_I_GO, 'Is it safe tomorrow morning?', "Why can't I go fishing?"]) {
       const findings = calm();
       change(findings);
       expect(await ask(question, findings)).not.toContain(talk('en', 'noBigAlert'));
     }
+  });
+
+  it.each(LOCALES)(
+    'tells of low waves and wind without gusts, and never as calm (%s)',
+    async (l) => {
+      const findings = calm();
+      findings.weather!.summary.maxWindGustKmh = null;
+      findings.risk!.incomplete = true;
+      for (const question of [CAN_I_GO, "Why can't I go fishing?"]) {
+        const text = said(await ask(question, findings, l));
+        expect(text).not.toContain(talk(l, 'notYet'));
+        expect(text).not.toContain(talk(l, 'yes'));
+        expect(text).toContain(talk(l, 'gustUnread'));
+        expect(text).toContain(talk(l, 'askWarnings'));
+        expect(text).toContain(talk(l, 'noBigAlert'));
+        if (l === 'en') expect(text).not.toMatch(/calm|looks good/i);
+      }
+      // Any wind worth care, and it is as careful as before.
+      findings.weather!.summary.maxWindSpeedKmh = 32;
+      expect(await ask(CAN_I_GO, findings, l)).not.toContain(talk(l, 'noBigAlert'));
+    },
+  );
+
+  it.each(LOCALES)('says when the gusts were read, if that was a while ago (%s)', async (l) => {
+    const findings = calm();
+    findings.weather!.gustsReadAt = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    const text = await ask(CAN_I_GO, findings, l);
+    const [before] = talk(l, 'gustsReadAt').split('{t}') as [string];
+    expect(text.split(before)).toHaveLength(2);
+    expect(await ask(CAN_I_GO, calm(), l)).not.toContain(before);
   });
 
   it('names no cyclone or tsunami as absent with a warning in force', async () => {
