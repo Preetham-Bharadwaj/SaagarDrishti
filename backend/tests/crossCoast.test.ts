@@ -501,7 +501,7 @@ describe('which zones are in question at all', () => {
     expect(metadata.layers?.pfz ?? []).toEqual([]);
     expect(metadata.map?.selectedPfzId).toBeNull();
     expect(assess).not.toHaveBeenCalled();
-    expect(content).toMatch(/no fishing zone within reach/);
+    expect(content).toMatch(/No fishing zone is listed within reach/);
   });
 
   it('keeps the zones when the coastline cannot be read, and leaves the route to say so', async () => {

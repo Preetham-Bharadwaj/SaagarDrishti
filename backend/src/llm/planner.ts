@@ -370,6 +370,8 @@ export function looksLikeFollowUp(text: string): boolean {
   if (trimmed.length === 0) {
     return false;
   }
+  // "Ok" and "thanks" ask for nothing again.
+  if (/^(ok(ay)?|thanks?|thank you|fine|alright)[\s!.]*$/.test(trimmed)) return false;
   if (/^(and|also|what about|how about|instead|or|what if|same|there|ok|okay)\b/.test(trimmed)) {
     return true;
   }
@@ -515,8 +517,9 @@ export function planWithRules(text: string, now = new Date(), timezone?: string)
   if (agents.has('gis_risk_agent')) {
     agents.add('weather_agent');
   }
-  // A bare greeting or an unclassifiable question still gets the conditions.
-  if (agents.size === 0) {
+  // A bare greeting or an unclassifiable question still gets the conditions, also when
+  // a word in it ("harbour") had called for something else.
+  if (agents.size === 0 || capabilities.length === 0) {
     agents.add('weather_agent');
   }
 

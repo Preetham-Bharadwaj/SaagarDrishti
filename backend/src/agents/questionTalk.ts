@@ -304,6 +304,11 @@ export function compareTimes(
     return say('hourUnread', { t: row.name });
   });
 
+  // Nothing read for any of them is one thing to say, not one for each.
+  if (rows.length > 0 && rows.every(({ wave, wind }) => wave === null && wind === null)) {
+    return [...lines, say('seaUnread')];
+  }
+
   /** Negative when `a` is calmer than `b`; 0 when a forecast cannot tell. */
   const calmer = (a: (typeof usable)[number], b: (typeof usable)[number]): number => {
     const storms = Number(a.storm) - Number(b.storm);
@@ -320,6 +325,7 @@ export function compareTimes(
   };
   /** The time put first, once it is known how long they stay out. */
   let chosen: (typeof usable)[number] | null = null;
+  let calmest: (typeof usable)[number] | undefined;
   const harsh = usable.map(({ wave, wind, gust }) => harshness(wave, wind, gust));
   if (usable.length > 1) {
     const best = usable.find((row) =>
@@ -328,17 +334,39 @@ export function compareTimes(
     if (harsh.every((level) => level >= 2)) lines.push(say('allRough'));
     else if (best) {
       lines.push(say(usable.length > 2 ? 'calmest' : 'calmer', { p: best.name }));
+      calmest = best;
       if (plan.hoursOut) chosen = best;
     } else lines.push(say('sameTimes'));
   } else if (harsh[0] !== undefined && harsh[0] >= 2) {
     lines.push(say('allRough'));
   }
   if (plan.why) lines.push(say('whyTimes'));
-  lines.push(...figures);
+  // Of the times of a day: the calmest, and the hardest of the others. The rest is on the cards.
+  const best = plan.options ? undefined : calmest;
+  if (best && !plan.why && !onlyWind && !onlyWaves) {
+    const others = rows.filter((row) => row !== best && usable.includes(row));
+    const hardest = others.reduce((a, b) => (calmer(a, b) < 0 ? b : a), others[0]!);
+    const values = (row: (typeof rows)[number]) => ({
+      p: row.name,
+      n: row.wave!.toFixed(1),
+      w: row.wind!.toFixed(0),
+      g: row.gust?.toFixed(0) ?? '',
+    });
+    // A gust is said when it makes the time a harder one than the wind alone would.
+    const byGust = (row: (typeof rows)[number]): boolean =>
+      row.gust !== null &&
+      harshness(row.wave, row.wind, row.gust) > harshness(row.wave, row.wind, null);
+    lines.push(
+      byGust(best) ? say('periodSea', values(best)) : say('bestFigures', values(best)),
+      say(byGust(hardest) ? 'periodSea' : 'periodSeaNoGust', values(hardest)),
+      ...rows
+        .filter((row) => !usable.includes(row))
+        .map((row) => say('hourUnread', { t: row.name })),
+    );
+  } else if (!(stayAshore && !plan.options && lines.includes(say('allRough')))) {
+    lines.push(...figures);
+  }
   if (chosen && !stayAshore) lines.push(backBefore(hours, chosen, say, clock, locale));
-  if (stayAshore || plan.why || onlyWind || onlyWaves) return lines;
-  lines.push(say('seaOnly'));
-  if (!plan.hoursOut) lines.push(say('askHours'));
   return lines;
 }
 

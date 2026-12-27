@@ -203,7 +203,10 @@ describe('the thing asked is the first thing said', () => {
 
 describe('a trip decision comes first, and why straight after', () => {
   it('says "not yet", the sea, the missing bulletin, the zone, then what to do', async () => {
-    const { text } = await answer('Can I go fishing today from Mangaluru?', calm());
+    const { text } = await answer(
+      'Can I go fishing today from Mangaluru? Show me the closest fishing zone.',
+      calm(),
+    );
     const body = said(text);
     expect(body).toMatch(/^I can't recommend going out yet\.\n\n/);
     const at = (part: string) => body.indexOf(part);
@@ -220,7 +223,9 @@ describe('a trip decision comes first, and why straight after', () => {
 
   it('gives a straight line as a distance only, when no way by sea was checked', async () => {
     const findings = { ...calm(), routeAssessment: undefined } as AgentFindings;
-    const body = said((await answer('Can I go fishing today?', findings)).text);
+    const body = said(
+      (await answer('Can I go fishing today? Show me the closest fishing zone.', findings)).text,
+    );
     expect(body).toContain('The nearest is 18 km away.');
     expect(body).not.toMatch(/by sea|each way|hour/);
   });
@@ -253,16 +258,15 @@ describe('a trip decision comes first, and why straight after', () => {
     const reason = talk('en', 'gapAllOfficial');
     expect(body).toContain(reason);
     expect(body).toContain(talk('en', 'noWarningsShort'));
-    // Decision; the sea there, what is missing and what to do; the wider sea; the
-    // zones. A phone shows the first two at once.
+    // Decision; the sea there, what is missing and what to do; the wider sea. No
+    // zones: nobody asked where.
     const parts = body.split('\n\n');
-    expect(parts).toHaveLength(4);
+    expect(parts).toHaveLength(3);
     expect(parts[0]).toBe(talk('en', 'notYet'));
     expect(parts[1]).toMatch(/^The sea is forecast to be fairly calm/);
     expect(parts[1]!.endsWith(`${reason} ${talk('en', 'askFirst')}`)).toBe(true);
     expect(parts[2]).toMatch(/low-pressure area in the Bay of Bengal.*depression/);
     expect(parts[2]!.endsWith(talk('en', 'noWarningsShort'))).toBe(true);
-    expect(parts[3]).toMatch(/fishing spot/);
     // The backup list's "none" is in Details, where it is named as a backup.
     expect(body).not.toContain('GDACS');
     expect(JSON.stringify(brief)).toMatch(/none is listed by GDACS, an international backup/);
@@ -407,15 +411,19 @@ describe('a whole sea', () => {
     const findings = { ...SEA, outlook: OUTLOOK } as AgentFindings;
     const arabian = (await sea('Is there any low-pressure system in the Arabian Sea?', findings))
       .text;
-    expect(first(arabian)).toBe("IMD's forecast shows no low-pressure system in the Arabian Sea.");
+    expect(first(arabian)).toBe(
+      "The weather department's forecast shows no low-pressure system in the Arabian Sea.",
+    );
     expect(arabian).toMatch(/Conditions can change\./);
     expect(arabian.match(/26 Dec/g)).toHaveLength(1);
     expect(words(arabian)).toBeLessThanOrEqual(45);
 
     const bay = (await sea('What is happening in the Bay of Bengal?', findings)).text;
-    expect(first(bay)).toBe('IMD reports a low-pressure area in the Bay of Bengal.');
+    expect(first(bay)).toBe(
+      'The weather department reports a low-pressure area in the Bay of Bengal.',
+    );
     expect(bay).toMatch(/\(moderate chance\)/);
-    expect(bay).toMatch(/couldn't check IMD's official cyclone warnings/);
+    expect(bay).toMatch(/couldn't check the official cyclone warnings/);
     expect(bay).toMatch(/Tell me your harbour to check local conditions\./);
     expect(words(bay)).toBeLessThanOrEqual(45);
     // A backup list's "none" and the outlook's issue time are for Details.
@@ -428,7 +436,7 @@ describe('a whole sea', () => {
     vi.useFakeTimers({ now: OUTLOOK_DAY, toFake: ['Date'] });
     const findings = { ...SEA, outlook: OUTLOOK } as AgentFindings;
     const { text } = await sea('ಬಂಗಾಳ ಕೊಲ್ಲಿಯಲ್ಲಿ ಏನಾಗುತ್ತಿದೆ?', findings, 'kn');
-    expect(first(text)).toBe('ಬಂಗಾಳ ಕೊಲ್ಲಿಯಲ್ಲಿ ಕಡಿಮೆ ಒತ್ತಡದ ಪ್ರದೇಶ ಇದೆ ಎಂದು ಹವಾಮಾನ ಇಲಾಖೆ (IMD) ಹೇಳಿದೆ.');
+    expect(first(text)).toBe('ಬಂಗಾಳ ಕೊಲ್ಲಿಯಲ್ಲಿ ಕಡಿಮೆ ಒತ್ತಡದ ಪ್ರದೇಶ ಇದೆ ಎಂದು ಹವಾಮಾನ ಇಲಾಖೆ ಹೇಳಿದೆ.');
     expect(text).toContain('ಮಧ್ಯಮ ಸಾಧ್ಯತೆ');
     expect(text).toContain('ಅಧಿಕೃತ ಚಂಡಮಾರುತ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಪರಿಶೀಲಿಸಲು ಸಾಧ್ಯವಾಗಿಲ್ಲ');
     expect(text).toContain('ನೀವು ಯಾವ ಬಂದರಿನಿಂದ ಹೊರಡುತ್ತೀರಿ?');
@@ -437,7 +445,9 @@ describe('a whole sea', () => {
 
   it('keeps NIL, a dash and nothing read apart', async () => {
     const unread = (await sea('Is there any low-pressure system in the Arabian Sea?', {})).text;
-    expect(unread).toMatch(/couldn't read IMD's storm forecast for the Arabian Sea/);
+    expect(unread).toMatch(
+      /couldn't read the weather department's storm forecast for the Arabian Sea/,
+    );
     expect(unread).toMatch(/couldn't check the cyclone warning lists/);
     expect(unread).not.toMatch(/does not show|no low-pressure|Conditions can change/);
   });
@@ -514,7 +524,9 @@ describe('a model may word an answer, never decide it', () => {
     const result = await answer(QUESTION, calm(), { planner: 'model' });
     expect(result.usedModel).toBe(false);
     expect(result.fallbackReason).toMatch(/quota/);
-    expect(result.text).toContain(talk('en', 'noWarnings'));
+    // The bulletin was not read, so "none reported" would be too much.
+    expect(result.text).toContain(talk('en', 'noWarningsPart'));
+    expect(result.text).not.toContain(talk('en', 'noWarnings'));
     expect(result.text.match(/⚠/g)).toHaveLength(1);
   });
 
@@ -524,7 +536,9 @@ describe('a model may word an answer, never decide it', () => {
     const result = await answer(QUESTION, calm(), { planner: 'model' });
     expect(result.usedModel).toBe(false);
     expect(result.text).not.toMatch(/4\.5 m|perfectly safe/);
-    expect(result.text).toContain(talk('en', 'noWarnings'));
+    // The bulletin was not read, so "none reported" would be too much.
+    expect(result.text).toContain(talk('en', 'noWarningsPart'));
+    expect(result.text).not.toContain(talk('en', 'noWarnings'));
   });
 
   it('never asks a model about "can I go"', async () => {

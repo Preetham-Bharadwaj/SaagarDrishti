@@ -18,7 +18,7 @@ const DECIDED = keys('prohibited', 'bad', 'danger', 'notYet', 'unknown', 'unknow
 
 const TIMES = keys(
   ...(['calmer', 'calmest', 'sameTimes', 'allRough', 'periodSea', 'periodWaves'] as const),
-  ...(['periodSeaNoGust', 'periodWindNoGust'] as const),
+  ...(['periodSeaNoGust', 'periodWindNoGust', 'bestFigures'] as const),
   ...(['periodWind', 'periodRain', 'periodDry', 'timePassed', 'windEases', 'windNoEase'] as const),
   ...(['wavesEaseAt', 'wavesNoEase', 'returnBy', 'returnCalm', 'returnNow', 'sunsetAt'] as const),
   ...(['tideHigh', 'tideLow', 'tideUnread', 'askHours', 'hourUnread', 'seaUnread'] as const),

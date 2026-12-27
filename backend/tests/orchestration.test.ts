@@ -312,7 +312,7 @@ describe('the graph', () => {
     expect(metadata.map?.selectedPfzId).toBe('z-near');
     expect(metadata.map?.layers).toContain('pfz');
     expect(content).toMatch(/zone 1, about 18 km to the west/);
-    expect(content).toContain('marked what I found on your map');
+    expect(content).toContain('Shown on your map.');
   });
 
   it('stops recommending the nearest zone when it is rough there', async () => {
@@ -489,7 +489,9 @@ describe('someone asking from home, away from the sea', () => {
     });
     expect(reply.metadata.understanding?.primary).toBe('FIND_PFZ');
     expect(reply.metadata.layers?.route).toBeNull();
-    expect(named.content).toMatch(/fishing spot/);
+    // Whether to go was asked, not where: the spots are on the cards.
+    expect(named.content).not.toMatch(/fishing spot/);
+    expect(reply.content).toMatch(/fishing zone/);
 
     const next = await ask('What about tomorrow?', {
       location: BENGALURU,
@@ -822,11 +824,13 @@ describe('safety', () => {
   it("says when official warnings could not be read, in the user's language", async () => {
     fake('risk', { alertFeed: { status: 'unavailable', checkedAt: null } });
     const english = await ask('Any official warnings here?');
-    expect(english.content).toMatch(/could not be checked[^]*does NOT mean there are none/);
+    expect(english.content).toMatch(
+      /can't confirm official warnings right now\. Please confirm local conditions/,
+    );
     expect(english.metadata.safety?.officialWarnings).toBe('unavailable');
 
     const hindi = await ask('Any official warnings here?', { locale: 'hi' });
-    expect(hindi.content).toContain('इसका मतलब यह नहीं कि कोई चेतावनी नहीं है');
+    expect(hindi.content).toContain('सरकारी चेतावनियों की पुष्टि मैं अभी नहीं कर सकता');
   });
 
   it('withholds a route that crosses a restricted area', async () => {

@@ -302,7 +302,7 @@ describe('merging cyclone reports', () => {
       cycloneSource: 'gdacs-cyclone',
     });
     expect(text).toMatch(/up to \d+ km apart/);
-    expect(text).toMatch(/Joint Typhoon Warning Center, not from IMD/);
+    expect(text).toMatch(/foreign storm centre, not the official Indian one/);
   });
 
   it('keeps each agency’s wind as it was given', () => {
@@ -445,8 +445,8 @@ describe('cyclone questions when sources fail or disagree (simulated)', () => {
     ]);
     const text = await say('Is any cyclone coming towards Kochi?', findings, KOCHI);
     expect(text).toMatch(/Kaani/);
-    expect(text).toMatch(/couldn't check IMD's official cyclone warnings/);
-    expect(text).toMatch(/Joint Typhoon Warning Center, not from IMD/);
+    expect(text).toMatch(/couldn't check the official cyclone warnings/);
+    expect(text).toMatch(/foreign storm centre, not the official Indian one/);
   });
 
   it('never says "no cyclone" when IMD and GDACS fail, whatever JTWC and NASA hold', async () => {
@@ -488,7 +488,7 @@ describe('cyclone questions when sources fail or disagree (simulated)', () => {
     expect(findings.bulletinsRead).toBe(false);
     expect(safety.officialWarnings).not.toBe('checked');
     const text = await say('Can I go fishing tomorrow?', findings, THOOTHUKUDI);
-    expect(text).toMatch(/IMD \(tropical outlook\)/);
+    expect(text).toMatch(/Official storm outlook: “/);
     expect(text).not.toMatch(/you can plan to go/i);
   });
 
@@ -538,12 +538,14 @@ describe('questions about a whole sea', () => {
       const findings: AgentFindings = { outlook, cyclones: [], cycloneSource: 'gdacs-cyclone' };
       const bay = await say('What is the cyclone outlook for the Bay of Bengal?', findings, null);
       // What is there first, in plain words, then what to do next.
-      expect(bay).toMatch(/^IMD reports a low-pressure area in the Bay of Bengal\./);
+      expect(bay).toMatch(
+        /^The weather department reports a low-pressure area in the Bay of Bengal\./,
+      );
       expect(bay).toMatch(/A depression may form around Mon, 21 Dec \(moderate chance\)\./);
       expect(bay).toMatch(
-        /I couldn't check IMD's official cyclone warnings\. Tell me your harbour to check local conditions\./,
+        /I couldn't check the official cyclone warnings\. Tell me your harbour to check local conditions\./,
       );
-      expect(bay).toMatch(/couldn't check IMD's official cyclone warnings/);
+      expect(bay).toMatch(/couldn't check the official cyclone warnings/);
       expect(bay).not.toMatch(/you can plan to go|Better not to go/i);
       const arabian = await say(
         'Is there any low-pressure system in the Arabian Sea?',
@@ -564,7 +566,9 @@ describe('questions about a whole sea', () => {
         { cyclones: [], cycloneSource: 'gdacs-cyclone' },
         null,
       );
-      expect(unread).toMatch(/couldn't read IMD's storm forecast for the Arabian Sea/);
+      expect(unread).toMatch(
+        /couldn't read the weather department's storm forecast for the Arabian Sea/,
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -676,7 +680,9 @@ describe('NIL, a dash and nothing read are three different things', () => {
   it('says when no cyclone source at all could be read, for a whole sea', async () => {
     const text = await say('What is the cyclone outlook for the Bay of Bengal?', {}, null);
     expect(text).toMatch(/couldn't check the cyclone warning lists/);
-    expect(text).toMatch(/couldn't read IMD's storm forecast for the Bay of Bengal/);
+    expect(text).toMatch(
+      /couldn't read the weather department's storm forecast for the Bay of Bengal/,
+    );
     expect(text).not.toMatch(/No cyclone|does not show/);
   });
 });
@@ -806,7 +812,7 @@ describe('cyclone sources through the agent (simulated)', () => {
     expect(findings.outlook).toBeUndefined();
     expect(sources.find(({ id }) => id === 'imd-outlook')?.freshness?.standing).toBe('malformed');
     const text = await say('Any low pressure in the Arabian Sea?', findings, null);
-    expect(text).toMatch(/couldn't read IMD's storm forecast/);
+    expect(text).toMatch(/couldn't read the weather department's storm forecast/);
   });
 
   it('answers from the layouts IMD sent on 24 December, and dates them', async () => {
@@ -845,7 +851,9 @@ describe('cyclone sources through the agent (simulated)', () => {
     const { findings, sources } = await look(null, 'Any low pressure in the Bay of Bengal?');
     expect(sources.find(({ id }) => id === 'imd-outlook')?.freshness?.standing).toBe('unavailable');
     const text = await say('Any low pressure in the Bay of Bengal?', findings, null);
-    expect(text).toContain("couldn't read IMD's storm forecast for the Bay of Bengal");
+    expect(text).toContain(
+      "couldn't read the weather department's storm forecast for the Bay of Bengal",
+    );
     expect(text).toContain(talk('en', 'outlookUnreadMeans'));
     expect(text).not.toMatch(/no low-pressure system|tropical outlook|WTIN|http/i);
     for (const { code } of SUPPORTED_LOCALES) {
@@ -864,7 +872,7 @@ describe('cyclone sources through the agent (simulated)', () => {
     expect(findings.outlookStale?.issuedAt).toBe(parseTropicalOutlook(OUTLOOK).issuedAt);
     expect(sources.find(({ id }) => id === 'imd-outlook')?.freshness?.standing).toBe('not_current');
     const text = await say('Any low pressure in the Arabian Sea?', findings, null);
-    expect(text).toMatch(/newest IMD outlook I found is out of date/);
+    expect(text).toMatch(/newest official outlook I found is out of date/);
   });
 
   it('reads a West Pacific file left in a North Indian Ocean slot as no warning', async () => {

@@ -431,7 +431,7 @@ describe('what was answered wrongly before', () => {
     );
     expect(content).toMatch(/calm/i);
     expect(content).toMatch(/morning/i);
-    expect(content).toContain("can't say when the fish will bite");
+    expect(content).not.toMatch(/How many hours/);
     expect(metadata.layers?.pfz ?? []).toEqual([]);
   });
 

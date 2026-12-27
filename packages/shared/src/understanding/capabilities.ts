@@ -591,6 +591,7 @@ const RETURN_NATIVE = [
   'ଫେରି',
 ];
 // The harbour itself, asked for by name of the thing rather than the place.
+const SEA_NATIVE = /समुद्र|समुंदर|সমুদ্র|সাগর|கடல்|సముద్ర|ಸಮುದ್ರ|കടൽ|കടല|દરિય|ସମୁଦ୍ର/;
 const HARBOUR_NATIVE = ['बंदरगाह', 'बंदर', 'বন্দর', 'બંદર', 'ବନ୍ଦର', 'துறைமுக', 'ఓడరేవ', 'ಬಂದರು', 'തുറമുഖ'];
 const COMPARE_ROUTES =
   /\bavoid (the |this )?(rough|bad|high|stormy|heavy) \w+|\b(compare (the |these )?routes?|(calmer|shorter|safer|alternative|alternate|other|another|different|better) routes?|routes? (compared|options?)|which route)\b/;
@@ -855,6 +856,33 @@ export function asksAboutMissingZones(text: string): boolean {
   );
 }
 
+/** "I like to go fishing at Malpe", "is today suitable for fishing?": about the day, not where. */
+const WISH =
+  /\b(like|want|wish|plan|planning|hope|going|wanna|will|love) (to )?go(ing)? (for |to |out )*(fish|fishing)\b|\bgoing (for )?fishing\b|\b(suitable|good|right|fit) (day )?(for|to) (go )?(fish|fishing)\b|\bfishing (at|in|from|off) [\p{L} ]+ (today|tomorrow|tonight|now)\b/u;
+const WISH_NATIVE = [
+  'जाना चाहत',
+  'जाना है',
+  'जायचे',
+  'जायचं',
+  'যেতে চাই',
+  'போகணும்',
+  'போக வேண்டும்',
+  'వెళ్ళాలి',
+  'వెళ్లాలి',
+  'ಹೋಗಬೇಕು',
+  'പോകണം',
+  'જવું છે',
+  'ଯିବାକୁ ଚାହେଁ',
+];
+/** A day named beside a fishing trip nobody asked a place for. */
+function wishesToFish(haystack: string): boolean {
+  return (
+    any(haystack, FISH, NATIVE_TOPIC_WORDS.fish) &&
+    any(haystack, WISH, WISH_NATIVE) &&
+    !any(haystack, WHERE, WHERE_NATIVE)
+  );
+}
+
 /** "Can I stay here?" is asked by someone already out, not planning a trip. */
 const STAYING = /\b(continue|carry on|keep|stay|remain)\b/;
 
@@ -877,6 +905,8 @@ export function asksAboutFishingTrip(text: string): 'go' | 'safe' | null {
   if (!goes && !any(haystack, FISH, NATIVE_TOPIC_WORDS.fish)) return null;
   // Never "you can plan to go" to someone asking whether to stay out there.
   if (any(haystack, SAFETY_WORD, SAFETY_NATIVE) || STAYING.test(haystack)) return 'safe';
+  // Told how the day looks, never "yes, you can": that was not asked.
+  if (wishesToFish(haystack)) return 'safe';
   return any(haystack, GO, GO_NATIVE) ? 'go' : null;
 }
 
@@ -995,7 +1025,7 @@ function topicsIn(text: string): Capability[] {
   const near = any(haystack, NEAR, NEAR_NATIVE);
   const safetyWord = any(haystack, SAFETY_WORD, SAFETY_NATIVE);
   const why = any(haystack, WHY, WHY_NATIVE);
-  const go = any(haystack, GO, GO_NATIVE);
+  const go = any(haystack, GO, GO_NATIVE) || wishesToFish(haystack);
   const boundary = any(haystack, BOUNDARY, BOUNDARY_NATIVE);
 
   if (asksToGoAround(haystack)) return ['COMPARE_ROUTES'];
@@ -1077,7 +1107,8 @@ function topicsIn(text: string): Capability[] {
     any(haystack, RETURN, RETURN_NATIVE) ||
     any(haystack, HOME, HOME_NATIVE) ||
     /\b(which|what) (harbou?r|port|landing cent(re|er))\b/.test(haystack) ||
-    (!fish && hasNativeWord(haystack, HARBOUR_NATIVE))
+    // "How is the sea near X harbour?" asks about the sea.
+    (!fish && !SEA_NATIVE.test(haystack) && hasNativeWord(haystack, HARBOUR_NATIVE))
   ) {
     found.add('RETURN_TO_SHORE');
   } else if (route) {
