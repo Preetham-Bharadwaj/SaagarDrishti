@@ -43,6 +43,7 @@ export function FamilyTripCard({
   const [typed, setTyped] = useState<string | null>(null);
   const [backBy, setBackBy] = useState('');
   const [withZone, setWithZone] = useState(true);
+  const [withPlace, setWithPlace] = useState(false);
   const [badTime, setBadTime] = useState(false);
   const [sure, setSure] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -70,6 +71,7 @@ export function FamilyTripCard({
         harbour: (typed ?? harbour ?? '').trim(),
         zone: withZone ? zone : null,
         backBy: new Date(at).toISOString(),
+        showing: withPlace && kit.placeAvailable,
       })
       .then(() => {
         setOpen(false);
@@ -111,7 +113,9 @@ export function FamilyTripCard({
               className={`text-sm ${state === 'out' ? 'text-ink' : 'font-semibold text-caution-ink'}`}
             >
               {trip.harbour} · {t('famBack')}: {dayText(trip.backBy, locale, true)}
-              {state === 'out' ? null : <span className="block">{t('famAsk')}</span>}
+              {state === 'out' ? null : (
+                <span className="block">{t(state === 'ashore' ? 'famAskShore' : 'famAsk')}</span>
+              )}
             </p>
           )}
 
@@ -152,6 +156,32 @@ export function FamilyTripCard({
               className={`${main} bg-success hover:bg-success hover:brightness-110`}
             >
               ✓ {t('famHome')}
+            </button>
+          )}
+
+          {state === 'home' || !kit.placeAvailable ? null : kit.showing ? (
+            <div className="space-y-2 rounded-xl bg-ocean-soft p-3 text-sm text-ink">
+              <p className="font-semibold">📍 {t('famShowOn')}</p>
+              <p>
+                {kit.placeProblem
+                  ? t('famShowNone')
+                  : trip.place
+                    ? t('famShowSent', { d: dayText(trip.place.at, locale, true) })
+                    : null}
+              </p>
+              <p className="text-xs text-muted">{t('famShowHow')}</p>
+              <button
+                type="button"
+                disabled={kit.busy}
+                onClick={() => kit.show(false)}
+                className={small}
+              >
+                {t('famShowOff')}
+              </button>
+            </div>
+          ) : (
+            <button type="button" onClick={() => kit.show(true)} className={small}>
+              📍 {t('famShow')}
             </button>
           )}
 
@@ -234,6 +264,20 @@ export function FamilyTripCard({
               />
               {t('famZone')}
             </label>
+          ) : null}
+          {kit.placeAvailable ? (
+            <div>
+              <label className="flex min-h-11 items-center gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  checked={withPlace}
+                  onChange={(event) => setWithPlace(event.target.checked)}
+                  className="h-5 w-5 accent-ocean"
+                />
+                {t('famShow')}
+              </label>
+              {withPlace ? <p className="text-xs text-muted">{t('famShowHow')}</p> : null}
+            </div>
           ) : null}
           <p className="text-xs text-muted">{t('famSeen')}</p>
           <button type="submit" disabled={kit.busy} className={main}>

@@ -1891,9 +1891,9 @@ export default function HomePage() {
         />
       ) : null}
 
-      {family.state === 'due' || family.state === 'late' ? (
+      {family.state === 'due' || family.state === 'late' || family.state === 'ashore' ? (
         <NetNote
-          text={t('famAsk')}
+          text={t(family.state === 'ashore' ? 'famAskShore' : 'famAsk')}
           action={{ label: t('safetyTitle'), onClick: () => openPanel('safety') }}
         />
       ) : null}

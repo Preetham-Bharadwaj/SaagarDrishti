@@ -2,6 +2,7 @@
 
 import {
   familyState,
+  greatCircleKm,
   type FamilyState,
   type FamilyTrip,
   type FamilyTripKeys,
@@ -14,11 +15,17 @@ import * as api from '@/lib/api';
 /** Kept through a sign-out: the family is waiting for this phone, whoever is signed in. */
 export const FAMILY_KEY = 'saagardrishti.family';
 const RETRY_MS = 30_000;
+/** A place is sent when the boat has moved, at most this often, and else now and then. */
+const SEND_MOVED_MS = 60_000;
+const SEND_STILL_MS = 5 * 60_000;
+const MOVED_KM = 0.1;
 
 interface Kept extends FamilyTripKeys {
   trip: FamilyTrip;
   /** "I'm back safe" was tapped, and the server has not heard it yet. */
   homeWaiting: boolean;
+  /** He chose to show where he is. */
+  showing: boolean;
 }
 
 function readKept(): Kept | null {
@@ -32,7 +39,7 @@ function readKept(): Kept | null {
       !Number.isNaN(Date.parse(kept.trip.backBy));
     // Home since yesterday: the server has let it go, and the next trip starts clean.
     if (!whole || Date.now() - Date.parse(kept.trip.homeAt ?? '') > 86_400_000) return null;
-    return { ...kept, homeWaiting: kept.homeWaiting === true };
+    return { ...kept, homeWaiting: kept.homeWaiting === true, showing: kept.showing === true };
   } catch {
     return null;
   }
@@ -50,11 +57,18 @@ export interface FamilyKit {
   homeWaiting: boolean;
   busy: boolean;
   failed: boolean;
+  /** The server can keep a place too. */
+  placeAvailable: boolean;
+  showing: boolean;
+  /** The phone does not give its location. */
+  placeProblem: boolean;
+  show: (on: boolean) => void;
   share: (input: {
     name: string | null;
     harbour: string;
     zone: GeoPoint | null;
     backBy: string;
+    showing: boolean;
   }) => Promise<void>;
   sayHome: () => void;
   later: (hours: number) => void;
@@ -64,13 +78,17 @@ export interface FamilyKit {
 /** The trip this phone has shared with the family, if any. */
 export function useFamilyTrip(): FamilyKit {
   const [available, setAvailable] = useState(false);
+  const [placeAvailable, setPlaceAvailable] = useState(false);
+  const [placeProblem, setPlaceProblem] = useState(false);
   const [kept, setKept] = useState<Kept | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const working = useRef(false);
+  const latest = useRef<Kept | null>(null);
 
   const keep = useCallback((next: Kept | null) => {
+    latest.current = next;
     setKept(next);
     try {
       if (next) window.localStorage.setItem(FAMILY_KEY, JSON.stringify(next));
@@ -81,13 +99,15 @@ export function useFamilyTrip(): FamilyKit {
   }, []);
 
   useEffect(() => {
-    setKept(readKept());
+    latest.current = readKept();
+    setKept(latest.current);
     const abort = new AbortController();
     const ask = (): void => {
       api
         .familyReady(abort.signal)
-        .then((ready) => {
+        .then(({ ready, place }) => {
           setAvailable(ready);
+          setPlaceAvailable(place);
           window.removeEventListener('online', ask);
         })
         .catch(() => undefined);
@@ -140,6 +160,72 @@ export function useFamilyTrip(): FamilyKit {
     };
   }, [keep, run, waiting]);
 
+  // Where the phone is, while he shows it and has not said that he is back.
+  const showingFor =
+    kept?.showing && placeAvailable && !kept.homeWaiting && !kept.trip.homeAt
+      ? kept.ownerKey
+      : null;
+  useEffect(() => {
+    setPlaceProblem(false);
+    if (!showingFor) return;
+    if (!('geolocation' in navigator)) {
+      setPlaceProblem(true);
+      return;
+    }
+    let newest: GeolocationPosition | null = null;
+    let sent: { point: GeoPoint; at: number } | null = null;
+    let sending = false;
+    let over = false;
+    const send = (): void => {
+      if (!newest || sending || over) return;
+      const { latitude, longitude, accuracy } = newest.coords;
+      const point = { latitude, longitude };
+      if (sent) {
+        const since = Date.now() - sent.at;
+        const moved = greatCircleKm(sent.point, point) >= MOVED_KM;
+        if (since < (moved ? SEND_MOVED_MS : SEND_STILL_MS)) return;
+      }
+      sending = true;
+      const ageSeconds = Math.min(86_400, Math.max(0, (Date.now() - newest.timestamp) / 1000));
+      api
+        .showFamilyPlace(showingFor, { point, accuracyM: accuracy, ageSeconds })
+        .then((trip) => {
+          sent = { point, at: Date.now() };
+          const now = latest.current;
+          // Only the place: anything else he did meanwhile stands.
+          if (!over && now?.ownerKey === showingFor) {
+            keep({ ...now, trip: { ...now.trip, place: trip.place } });
+          }
+        })
+        .catch((error: unknown) => {
+          // Without a signal the newest place is sent once it is back.
+          if (isGone(error) && !over && latest.current?.ownerKey === showingFor) keep(null);
+        })
+        .finally(() => {
+          sending = false;
+        });
+    };
+    const watch = navigator.geolocation.watchPosition(
+      (position) => {
+        newest = position;
+        setPlaceProblem(false);
+        send();
+      },
+      (error) => {
+        if (error.code === error.PERMISSION_DENIED || !newest) setPlaceProblem(true);
+      },
+      { enableHighAccuracy: true, timeout: 30_000, maximumAge: 10_000 },
+    );
+    const timer = window.setInterval(send, RETRY_MS);
+    window.addEventListener('online', send);
+    return () => {
+      over = true;
+      navigator.geolocation.clearWatch(watch);
+      window.clearInterval(timer);
+      window.removeEventListener('online', send);
+    };
+  }, [keep, showingFor]);
+
   return {
     available,
     trip: kept?.trip ?? null,
@@ -148,11 +234,25 @@ export function useFamilyTrip(): FamilyKit {
     homeWaiting: kept?.homeWaiting ?? false,
     busy,
     failed,
-    share: (input) =>
+    placeAvailable,
+    showing: kept?.showing ?? false,
+    placeProblem,
+    show: (on) => {
+      if (!kept) return;
+      if (on) {
+        keep({ ...kept, showing: true });
+        return;
+      }
+      void run(async () => {
+        const trip = await api.showFamilyPlace(kept.ownerKey, null);
+        keep({ ...kept, trip, showing: false });
+      });
+    },
+    share: ({ showing, ...input }) =>
       run(async () => {
         const made = await api.shareFamilyTrip(input);
         setNow(Date.now());
-        keep({ ...made, homeWaiting: false });
+        keep({ ...made, homeWaiting: false, showing });
       }),
     sayHome: () => {
       if (kept) keep({ ...kept, homeWaiting: true });
@@ -165,7 +265,7 @@ export function useFamilyTrip(): FamilyKit {
         const backBy = new Date(from + hours * 3_600_000).toISOString();
         const trip = await api.comeLater(kept.ownerKey, backBy);
         setNow(Date.now());
-        keep({ ...kept, trip });
+        keep({ ...(latest.current ?? kept), trip });
       }),
     stop: () =>
       void run(async () => {

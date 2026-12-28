@@ -34,6 +34,16 @@ describe('how a shared trip stands', () => {
     expect(at(31)).toBe('late');
     expect(at(60 * 24 * 6)).toBe('late');
     expect(at(31, '2026-12-28T12:20:00Z')).toBe('home');
+    const place = { point: { latitude: 13, longitude: 74 }, accuracyM: 9, at: backBy, near: null };
+    expect(
+      familyState({ backBy, homeAt: null, place: { ...place, ashore: true } }, Date.parse(backBy)),
+    ).toBe('ashore');
+    expect(
+      familyState(
+        { backBy, homeAt: null, place: { ...place, ashore: false } },
+        Date.parse(backBy) + 40 * 60_000,
+      ),
+    ).toBe('late');
   });
 });
 
@@ -85,6 +95,81 @@ describe.skipIf(!url)('a trip shared with the family', () => {
     expect(stored).not.toContain(body.ownerKey);
   });
 
+  describe('where the phone is', () => {
+    const AT_SEA = { latitude: 13.3, longitude: 74.2 };
+    let harbour = { latitude: 0, longitude: 0, name: '' };
+    beforeAll(async () => {
+      const { rows } = await query<{ name: string; lat: number; lon: number }>(
+        `SELECT name, ST_Y(geom::geometry) AS lat, ST_X(geom::geometry) AS lon
+           FROM coastal_features WHERE name ILIKE 'malpe%' LIMIT 1`,
+      );
+      harbour = { latitude: rows[0]!.lat, longitude: rows[0]!.lon, name: rows[0]!.name };
+    });
+    const shared = async (over: object = {}) =>
+      (await post('/trips', trip(over)).expect(201)).body as { viewKey: string; ownerKey: string };
+    const show = (ownerKey: string, point: object, over: object = {}) =>
+      post('/place', { ownerKey, fix: { point, accuracyM: 20, ageSeconds: 0, ...over } });
+    const place = async (viewKey: string) =>
+      (await post('/view', { viewKey }).expect(200)).body.trip.place;
+    const spot = () => ({ latitude: harbour.latitude, longitude: harbour.longitude });
+
+    it('is not "back" before leaving, and is once the phone returns from the sea', async () => {
+      const { viewKey, ownerKey } = await shared();
+      expect(await place(viewKey)).toBeNull();
+      await show(ownerKey, spot()).expect(200);
+      expect(await place(viewKey)).toMatchObject({ ashore: false, near: harbour.name });
+      await show(ownerKey, AT_SEA).expect(200);
+      expect(await place(viewKey)).toMatchObject({ point: AT_SEA, ashore: false, near: null });
+      await show(ownerKey, spot()).expect(200);
+      expect(await place(viewKey)).toMatchObject({ ashore: true, near: harbour.name });
+      // Out again: not ashore any more, and never "home" by itself.
+      const out = await show(ownerKey, AT_SEA).expect(200);
+      expect(out.body.trip).toMatchObject({ homeAt: null, place: { ashore: false } });
+    });
+
+    it('counts at the shore about when he was due, though the app was shut at sea', async () => {
+      const { viewKey, ownerKey } = await shared({ backBy: inHours(0.5) });
+      await show(ownerKey, spot()).expect(200);
+      expect((await place(viewKey)).ashore).toBe(true);
+    });
+
+    it('does not guess from a coarse fix, nor go back to an older one', async () => {
+      const { viewKey, ownerKey } = await shared();
+      await show(ownerKey, AT_SEA).expect(200);
+      await show(ownerKey, spot(), { accuracyM: 5_000 }).expect(200);
+      expect(await place(viewKey)).toMatchObject({ ashore: false, near: null });
+      await show(ownerKey, AT_SEA, { ageSeconds: 600 }).expect(200);
+      expect((await place(viewKey)).accuracyM).toBe(5_000);
+    });
+
+    it('is erased when turned off and when he is back, and only he can send it', async () => {
+      const { viewKey, ownerKey } = await shared();
+      await show(viewKey, AT_SEA).expect(404);
+      await show(ownerKey, AT_SEA).expect(200);
+      await post('/place', { ownerKey, fix: null }).expect(200);
+      expect(await place(viewKey)).toBeNull();
+      await show(ownerKey, AT_SEA).expect(200);
+      await post('/home', { ownerKey }).expect(200);
+      expect(await place(viewKey)).toBeNull();
+      const kept = await query<{ n: string }>(
+        `SELECT count(*) AS n FROM family_trips WHERE home_at IS NOT NULL AND seen_lat IS NOT NULL`,
+      );
+      expect(Number(kept.rows[0]?.n)).toBe(0);
+      // A phone still sending afterwards is not followed.
+      expect((await show(ownerKey, AT_SEA).expect(200)).body.trip.place).toBeNull();
+    });
+
+    it('sends no hash to anybody', async () => {
+      const { viewKey, ownerKey } = await shared();
+      const { body } = await show(ownerKey, AT_SEA).expect(200);
+      expect(Object.keys(body.trip).sort()).toEqual(
+        ['backBy', 'harbour', 'homeAt', 'name', 'now', 'place', 'sharedAt', 'zone'].sort(),
+      );
+      await post('/end', { ownerKey }).expect(200);
+      await post('/view', { viewKey }).expect(404);
+    });
+  });
+
   it('refuses a time gone by, one too far away, and half a trip', async () => {
     for (const wrong of [
       { backBy: inHours(-1) },
@@ -127,6 +212,7 @@ describe.skipIf(!url)('a server whose database has no such table', () => {
     }));
     const family = await import('../src/services/familyService');
     expect(await family.familyReady()).toBe(false);
+    expect(await family.familyPlaceReady()).toBe(false);
     await expect(family.viewTrip('x')).rejects.toMatchObject({ code: 'NOT_CONFIGURED' });
     await expect(family.purgeFamilyTrips()).resolves.toBeUndefined();
     vi.doUnmock('../src/db/pool');

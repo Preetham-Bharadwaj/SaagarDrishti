@@ -1,11 +1,14 @@
 'use client';
 
 import {
+  FAMILY_RULES,
   familyState,
   RESCUE_CONTACTS,
   type FamilyState,
   type FamilyTrip,
+  type GeoPoint,
 } from '@saagardrishti/shared';
+import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 
 import { useAuthLocale } from '@/components/auth/AuthShell';
@@ -14,13 +17,33 @@ import * as api from '@/lib/api';
 import { uiText, type UiKey } from '@/lib/i18n';
 import { dayText } from '@/lib/tripContext';
 
-const READ_EVERY_MS = 60_000;
+const FamilyMap = dynamic(() => import('@/components/FamilyMap'), { ssr: false });
+
+const READ_EVERY_MS = 30_000;
 const LOOK: Record<FamilyState, { text: UiKey; box: string; icon: string }> = {
   home: { text: 'famIsHome', box: 'bg-success-soft text-success', icon: '✓' },
+  ashore: { text: 'famShore', box: 'bg-ocean-soft text-ocean-dark', icon: '⚓' },
   out: { text: 'famOut', box: 'bg-ocean-soft text-ocean-dark', icon: '⛵' },
   due: { text: 'famDue', box: 'bg-caution-soft text-caution-ink', icon: '⏰' },
   late: { text: 'famLate', box: 'bg-danger-soft text-danger-ink', icon: '⚠' },
 };
+
+/** The numbers to read out on the phone, and the way to a map. */
+function Spot({ at, label }: { at: GeoPoint; label: string }) {
+  return (
+    <span className="text-ink">
+      {at.latitude.toFixed(4)}, {at.longitude.toFixed(4)}{' '}
+      <a
+        href={`https://www.google.com/maps?q=${at.latitude},${at.longitude}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="ml-1 inline-flex min-h-11 items-center font-semibold text-ocean-dark underline"
+      >
+        {label}
+      </a>
+    </span>
+  );
+}
 
 /** The server's time when the trip was read, and this phone's clock at that moment. */
 interface Read {
@@ -84,6 +107,15 @@ export default function FamilyTripPage() {
     ? familyState(read.trip, Date.parse(read.trip.now) + (Date.now() - read.at))
     : null;
   const look = state ? LOOK[state] : null;
+  const place = trip?.place ?? null;
+  const placeOld =
+    read !== null &&
+    place !== null &&
+    Date.parse(read.trip.now) + (Date.now() - read.at) - Date.parse(place.at) >
+      FAMILY_RULES.placeOldMs;
+  // The time the sentence is about: said, seen, or expected.
+  const when =
+    (state === 'home' ? trip?.homeAt : state === 'ashore' ? place?.at : trip?.backBy) ?? '';
 
   return (
     <div className="flex min-h-dvh flex-col bg-page">
@@ -105,13 +137,13 @@ export default function FamilyTripPage() {
               className={`rounded-2xl p-4 text-lg leading-snug font-semibold ${look.box}`}
             >
               <span aria-hidden>{look.icon} </span>
-              {t(look.text, {
-                d: dayText(
-                  state === 'home' ? (trip.homeAt ?? trip.now) : trip.backBy,
-                  locale,
-                  true,
-                ),
+              {t(state === 'ashore' && place?.near ? 'famNear' : look.text, {
+                place: place?.near ?? '',
+                d: dayText(when, locale, true),
               })}
+              {state === 'ashore' ? (
+                <span className="mt-1 block text-base font-normal text-ink">{t('famNotSaid')}</span>
+              ) : null}
             </p>
             {state === 'late' ? (
               <div className="space-y-3">
@@ -129,6 +161,20 @@ export default function FamilyTripPage() {
                 </div>
               </div>
             ) : null}
+            {place ? (
+              <section className="overflow-hidden rounded-2xl border border-line bg-surface">
+                <div className="h-72">
+                  <FamilyMap place={place} old={placeOld} zone={trip.zone} />
+                </div>
+                <div className="space-y-1 p-4 text-sm">
+                  <p className="font-semibold text-ink">
+                    📍 {t('famLast', { d: dayText(place.at, locale, true) })}
+                  </p>
+                  {placeOld ? <p className="text-caution-ink">{t('famOld')}</p> : null}
+                  <Spot at={place.point} label={t('famOpenMap')} />
+                </div>
+              </section>
+            ) : null}
             <dl className="space-y-2 rounded-2xl border border-line bg-surface p-4 text-sm">
               <div>
                 <dt className="text-muted">{t('famFrom')}</dt>
@@ -138,15 +184,7 @@ export default function FamilyTripPage() {
                 <div>
                   <dt className="text-muted">{t('famGoing')}</dt>
                   <dd className="font-semibold text-ink">
-                    {trip.zone.latitude.toFixed(3)}, {trip.zone.longitude.toFixed(3)}{' '}
-                    <a
-                      href={`https://www.google.com/maps?q=${trip.zone.latitude},${trip.zone.longitude}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="ml-1 inline-flex min-h-11 items-center text-ocean-dark underline"
-                    >
-                      {t('famOpenMap')}
-                    </a>
+                    <Spot at={trip.zone} label={t('famOpenMap')} />
                   </dd>
                 </div>
               ) : null}

@@ -6,9 +6,12 @@ import { z } from 'zod';
 import {
   comeLater,
   endTrip,
+  familyPlaceReady,
   familyReady,
+  hidePlace,
   sayHome,
   shareTrip,
+  showPlace,
   viewTrip,
 } from '../services/familyService';
 import { asyncRoute } from '../utils/asyncRoute';
@@ -41,26 +44,38 @@ const BackBy = z
   });
 
 const Key = z.string().min(1).max(100);
+const Point = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+});
 const ShareBody = z.object({
   name: z.string().trim().min(1).max(FAMILY_RULES.nameMax).nullable().default(null),
   harbour: z.string().trim().min(1).max(FAMILY_RULES.harbourMax),
-  zone: z
-    .object({
-      latitude: z.number().min(-90).max(90),
-      longitude: z.number().min(-180).max(180),
-    })
-    .nullable()
-    .default(null),
+  zone: Point.nullable().default(null),
   backBy: BackBy,
 });
 const ViewBody = z.object({ viewKey: Key });
 const OwnerBody = z.object({ ownerKey: Key });
+const PlaceBody = OwnerBody.extend({
+  /** Null stops showing it, and erases what is there. */
+  fix: z
+    .object({
+      point: Point,
+      accuracyM: z.number().min(0).max(1_000_000),
+      ageSeconds: z
+        .number()
+        .max(86_400)
+        .transform((age) => Math.max(0, age)),
+    })
+    .nullable(),
+});
 const LaterBody = OwnerBody.extend({ backBy: BackBy });
 
 familyRouter.get(
   '/ready',
   asyncRoute(async (_req, res) => {
-    res.json({ ready: await familyReady() });
+    const ready = await familyReady();
+    res.json({ ready, place: ready && (await familyPlaceReady()) });
   }),
 );
 
@@ -93,6 +108,14 @@ familyRouter.post(
   asyncRoute(async (req, res) => {
     const { ownerKey, backBy } = parseOrThrow(LaterBody, req.body ?? {});
     res.json({ trip: await comeLater(ownerKey, backBy) });
+  }),
+);
+
+familyRouter.post(
+  '/place',
+  asyncRoute(async (req, res) => {
+    const { ownerKey, fix } = parseOrThrow(PlaceBody, req.body ?? {});
+    res.json({ trip: await (fix ? showPlace(ownerKey, fix) : hidePlace(ownerKey)) });
   }),
 );
 

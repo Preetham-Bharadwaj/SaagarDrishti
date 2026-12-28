@@ -59,16 +59,17 @@ Base URL: `http://localhost:4000`
 
 ## Trip shared with the family
 
-Keys travel in the body, never in an address. `ready` is false until migration 017 has been run.
+Keys travel in the body, never in an address. `ready` is false until migration 017 has been run, `place` until 018.
 
-| Method | Path                   | Notes                                                                               |
-| ------ | ---------------------- | ----------------------------------------------------------------------------------- |
-| `GET`  | `/api/v1/family/ready` | `{ ready }`; the app hides the feature while it is false                            |
-| `POST` | `/api/v1/family/trips` | `{ name?, harbour, zone?, backBy }` → `201 { viewKey, ownerKey, trip }`; 20 an hour |
-| `POST` | `/api/v1/family/view`  | `{ viewKey }` → `{ trip }`; 404 once it is no longer shared                         |
-| `POST` | `/api/v1/family/home`  | `{ ownerKey }`: "I'm back safe". Said twice, the first time stands                  |
-| `POST` | `/api/v1/family/later` | `{ ownerKey, backBy }`: another return time, while not back                         |
-| `POST` | `/api/v1/family/end`   | `{ ownerKey }`: stops sharing and forgets the trip                                  |
+| Method | Path                   | Notes                                                                                          |
+| ------ | ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/v1/family/ready` | `{ ready, place }`; the app hides the feature, or its map, while false                         |
+| `POST` | `/api/v1/family/trips` | `{ name?, harbour, zone?, backBy }` → `201 { viewKey, ownerKey, trip }`; 20 an hour            |
+| `POST` | `/api/v1/family/view`  | `{ viewKey }` → `{ trip }`; 404 once it is no longer shared                                    |
+| `POST` | `/api/v1/family/home`  | `{ ownerKey }`: "I'm back safe". Said twice, the first time stands                             |
+| `POST` | `/api/v1/family/later` | `{ ownerKey, backBy }`: another return time, while not back                                    |
+| `POST` | `/api/v1/family/place` | `{ ownerKey, fix: { point, accuracyM, ageSeconds } }`: the newest place; `fix: null` erases it |
+| `POST` | `/api/v1/family/end`   | `{ ownerKey }`: stops sharing and forgets the trip                                             |
 
 ## Errors
 

@@ -378,7 +378,14 @@ It is a reminder and not a rescue service, and says so: nothing is sent to anybo
   close the trip stays on his phone. The server keeps the SHA-256 of both.
 - Without a signal the tap is kept on the phone and sent again until the server has it.
 - "Late" is counted from the server's time, and goes on while the page cannot be read, which it says.
-- The boat's position is never part of it. A trip is deleted a day after coming home, or a week
+- If he turns it on, the page also shows a map with the last place of his phone: one place, never a
+  track, erased when he turns it off or says that he is back. The browser gives a position only
+  while the app is open on the screen, so the place always has its time, and after 15 minutes the
+  page says that it is old. Needs migration 018; without it only the map is missing.
+- A phone back at the shore (within 2 km of a harbour, or on land) after being more than 2 km out is
+  shown as "the phone is back near …" instead of "late", with the advice to call: a phone at the
+  shore is not a person who is safe. The app then asks him whether he is back.
+- A trip is deleted a day after coming home, or a week
   after the return time if nobody closed it.
 
 ## Geofencing and boundaries
@@ -450,7 +457,7 @@ map cannot show today while the answer is about tomorrow.
 | `alerts`                         | Normalised NDMA SACHET CAP alerts, keyed on (source, upstream id)                                                                            |
 | `pfz_snapshots`                  | Durable INCOIS advisory snapshots for the cached fallback                                                                                    |
 | `safety_monitors`                | One running safety watch: alerts and distances to zones, never a position. Expires after 6 idle hours                                        |
-| `family_trips`                   | Trips shared with the family by link: harbour, return time, hashes of two keys. Never a position                                             |
+| `family_trips`                   | Trips shared with the family by link: harbour, return time, hashes of two keys, and the last place if he shows it                            |
 | `external_cache`                 | Cross-instance response cache                                                                                                                |
 | `source_health`                  | Per-source success/failure counters for the dashboard                                                                                        |
 | `agent_runs`                     | Per-agent telemetry behind the dashboard's activity panel                                                                                    |

@@ -829,11 +829,13 @@ export async function simulateZones(
 // --- "Tell my family" -----------------------------------------------------------
 
 /** Off until the server's database has the table for it; unread counts as off. */
-export async function familyReady(signal?: AbortSignal): Promise<boolean> {
-  const found = await request<{ ready: boolean }>(API_ROUTES.familyReady, {
+export async function familyReady(
+  signal?: AbortSignal,
+): Promise<{ ready: boolean; place: boolean }> {
+  const found = await request<{ ready: boolean; place?: boolean }>(API_ROUTES.familyReady, {
     ...(signal ? { signal } : {}),
   });
-  return found.ready === true;
+  return { ready: found.ready === true, place: found.place === true };
 }
 
 export function shareFamilyTrip(body: {
@@ -860,6 +862,11 @@ export const sayHomeSafe = (ownerKey: string): Promise<FamilyTrip> =>
   familyTrip(API_ROUTES.familyHome, { ownerKey });
 export const comeLater = (ownerKey: string, backBy: string): Promise<FamilyTrip> =>
   familyTrip(API_ROUTES.familyLater, { ownerKey, backBy });
+/** Null stops showing the place, and erases what the family saw. */
+export const showFamilyPlace = (
+  ownerKey: string,
+  fix: { point: GeoPoint; accuracyM: number; ageSeconds: number } | null,
+): Promise<FamilyTrip> => familyTrip(API_ROUTES.familyPlace, { ownerKey, fix });
 export async function endFamilyTrip(ownerKey: string): Promise<void> {
   await request(API_ROUTES.familyEnd, { method: 'POST', body: { ownerKey } });
 }
