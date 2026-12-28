@@ -1,6 +1,7 @@
 import type { AgentFindings, RiskLevel } from '@saagardrishti/shared';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { env } from '../src/config/env';
 import type { AgentContext } from '../src/agents/types';
 
 /** The model here is a stand-in that says what each test tells it to. */
@@ -55,6 +56,9 @@ beforeEach(() => {
 });
 
 describe('the hazard line is not the model’s to write', () => {
+  beforeEach(() => void Object.assign(env.llm, { rewordsAnswers: true }));
+  afterEach(() => void Object.assign(env.llm, { rewordsAnswers: false }));
+
   it.each(LOCALES)(
     'opens with the fixed verdict in %s, whatever the model says',
     async (locale) => {

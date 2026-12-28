@@ -54,6 +54,10 @@ capabilities from the same list, never remove one, so a confused model cannot
 strip the safety agents out of a safety question. It may also name a place, which
 is then looked up in our own table: it cannot supply a coordinate.
 
+Every sentence of an answer is written by code. `ANSWER_REWORDING_ENABLED=true` lets a model
+word the middle of an answer to a mixed question; it is off by default, because the check of its
+text (`llm/grounding.ts`) misses swapped figures and some wrong words.
+
 What kind of answer is wanted (`QUESTION_KINDS`: when, where, how long, why…) is read apart
 from the topic (`llm/questionReading.ts`) and decides between capabilities that share their
 words: "when should I fish?" and "where should I fish?" both say "fish". Where the rules only
@@ -382,8 +386,8 @@ It is a reminder and not a rescue service, and says so: nothing is sent to anybo
   track, erased when he turns it off or says that he is back. The browser gives a position only
   while the app is open on the screen, so the place always has its time, and after 15 minutes the
   page says that it is old. Needs migration 018; without it only the map is missing.
-- A phone back at the shore (within 2 km of a harbour, or on land) after being more than 4 km out is
-  shown as "the phone is back near …" instead of "late", with the advice to call: a phone at the
+- A phone back at the shore (within 2 km of a harbour, or on land) after being more than 4 km out,
+  its own error counted against both, and seen there twice in a row without moving on, is shown as "the phone is back near …" instead of "late", with the advice to call: a phone at the
   shore is not a person who is safe. The app then asks him whether he is back.
 - A trip is deleted a day after coming home, or a week
   after the return time if nobody closed it.
@@ -505,7 +509,7 @@ experimental planning aid on a coarse map, not navigation.
    (hours weighted by waves, swell and wind) only orders options within one
    answer; the weights are demonstration heuristics.
 6. **A calmer path** is searched for when waves reach 1.25 m or on request, and
-   shown only if it lowers the highest waves by 0.2 m.
+   shown only if it lowers the highest waves by 0.2 m and is at most half as long again.
 
 On the phone, `useRoutePlanner` marks a route out of date when the boat leaves
 it, has moved on 10 km, a new or worse warning arrives, or an hour passes. While

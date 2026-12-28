@@ -69,6 +69,7 @@ vi.mock('../src/services/zoneComparison', async (importOriginal) => ({
   attachZoneConditions: (...args: unknown[]) => zoneConditions(...args),
 }));
 
+const { env } = await import('../src/config/env');
 const { weatherAgent } = await import('../src/agents/weatherAgent');
 const { pfzAgent } = await import('../src/agents/pfzAgent');
 const { oceanDataAgent } = await import('../src/agents/oceanDataAgent');
@@ -1009,6 +1010,7 @@ describe('safety', () => {
 describe('the language model', () => {
   /** "Tell me about the sea": too open for the rules, so a model is asked. */
   const OPEN = 'ಸಮುದ್ರದ ಬಗ್ಗೆ ಹೇಳಿ';
+  afterEach(() => void Object.assign(env.llm, { rewordsAnswers: false }));
 
   it('is not called for a plain question in English', async () => {
     const { metadata } = await ask('What are the waves near me?');
@@ -1027,6 +1029,7 @@ describe('the language model', () => {
   });
 
   it('is overruled when it invents a figure', async () => {
+    Object.assign(env.llm, { rewordsAnswers: true });
     invoke.mockReset().mockResolvedValue({ content: 'ಅಲೆಗಳು 9.9 m ಎತ್ತರ ಇವೆ.' });
     const { content, metadata } = await ask(OPEN);
     // Once to read the question, then two tries at the answer.

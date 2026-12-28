@@ -1664,7 +1664,7 @@ export async function composeAnswer(
     !plan.capabilities.includes('ANALYZE_FISH_PRODUCTIVITY') &&
     // The temperature and the plankton have a sentence each, dates and all.
     !plan.capabilities.every((entry) => /^ANALYZE_(SST|CHLOROPHYLL)$/.test(entry));
-  if (!isLlmEnabled() || (said.rest.length === 0 && !complex)) {
+  if (!env.llm.rewordsAnswers || !isLlmEnabled() || (said.rest.length === 0 && !complex)) {
     return fixed();
   }
   if (options.allowModel === false) {

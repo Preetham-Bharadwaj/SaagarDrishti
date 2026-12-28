@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { AgentFindings } from '@saagardrishti/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { env } from '../src/config/env';
 import type { AgentContext } from '../src/agents/types';
 
 /**
@@ -516,6 +517,17 @@ describe('the words fishermen type', () => {
 
 describe('a model may word an answer, never decide it', () => {
   const QUESTION = 'How is the weather today, and are there any warnings?';
+  beforeEach(() => void Object.assign(env.llm, { rewordsAnswers: true }));
+  afterEach(() => void Object.assign(env.llm, { rewordsAnswers: false }));
+
+  it('is not asked at all unless that was switched on', async () => {
+    Object.assign(env.llm, { rewordsAnswers: false });
+    model.enabled = true;
+    model.reply = { ok: true, text: 'Waves reach 0.8 m.' };
+    const result = await answer(QUESTION, calm(), { planner: 'model' });
+    expect(result).toMatchObject({ usedModel: false, modelCalls: 0 });
+    expect(result.text).toContain(talk('en', 'noWarningsPart'));
+  });
 
   it('falls back to the fixed sentences when the model is out of quota', async () => {
     model.enabled = true;

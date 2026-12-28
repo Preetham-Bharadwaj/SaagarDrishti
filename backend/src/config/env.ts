@@ -194,6 +194,12 @@ const EnvSchema = z.object({
    * someone who has checked the terms turns it on. See docs/DATA_SOURCES.md.
    */
   JTWC_ENABLED: booleanString.optional(),
+  /*
+   * A model may write the middle of an answer to a mixed question. Its text is checked
+   * against the facts, but the check misses swapped figures and wrong words, so it is
+   * off unless someone turns it on: every sentence is then written by code.
+   */
+  ANSWER_REWORDING_ENABLED: booleanString.default(false),
   /* JTWC's North Indian Ocean warnings; {n} is 31, 32 and 33. */
   JTWC_WARNING_URL: z
     .string()
@@ -364,6 +370,7 @@ export const env = {
 
   llm: {
     primary: raw.LLM_PROVIDER,
+    rewordsAnswers: raw.ANSWER_REWORDING_ENABLED,
   },
 
   chat: {
