@@ -45,6 +45,8 @@ export const ROUTE_RULES = {
   similarExposure: 0.1,
   /** A calmer path must lower the highest waves by this much to be worth showing, metres. */
   calmerByM: 0.2,
+  /** And may be at most this many times as long: farther out is farther from help. */
+  calmerAtMostTimes: 1.5,
   /** Distance off the path that counts as leaving it, beyond the GPS error. */
   deviationKm: 3,
   /** Distance from where the path was planned that earns a new assessment. */

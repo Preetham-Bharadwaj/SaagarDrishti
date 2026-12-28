@@ -357,6 +357,31 @@ describe('returning to shore', () => {
     expect(first.plan?.totalDistanceKm).toBeGreaterThan(near?.plan?.totalDistanceKm ?? 999);
   });
 
+  it.each([
+    [1.4, true],
+    [1.6, false],
+  ])('offers a calmer path %s times as long: %s', async (times, offered) => {
+    // Rough on the straight line at 13° N, calm a little to the south of it.
+    world.marine.mockImplementation(async (points: GeoPoint[]) =>
+      points.map((point) => sea(() => (point.latitude < 12.95 ? 0.5 : 2.9))),
+    );
+    const direct = world.trace.getMockImplementation() as (input: unknown) => Promise<{
+      ok: true;
+      path: { points: GeoPoint[]; distanceKm: number };
+    }>;
+    world.trace.mockImplementation(async (input: { weight?: unknown }) => {
+      const found = await direct(input);
+      if (!input.weight) return found;
+      const points = found.path.points.map((point) => ({ ...point, latitude: 12.8 }));
+      return {
+        ...found,
+        path: { ...found.path, points, distanceKm: found.path.distanceKm * times },
+      };
+    });
+    const { options } = await assess(gps({ mode: 'return', preferCalm: true }));
+    expect(options.some(({ strategy }) => strategy === 'calmer')).toBe(offered);
+  });
+
   it('rules out a harbour it cannot reach over water, and draws no line to it', async () => {
     const straight = world.trace.getMockImplementation() as (input: unknown) => Promise<unknown>;
     world.trace.mockImplementation(async (input: { destination: GeoPoint }) =>

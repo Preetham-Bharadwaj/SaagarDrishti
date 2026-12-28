@@ -822,7 +822,9 @@ async function assess(
       const { samples } = await sampleAll([traced], departAt, speed.kmh, days);
       const next = await judge(traced, samples[0] as RouteSample[]);
       const [a, b] = [next.option.worst.waveM, calmFor.option.worst.waveM];
-      if (a !== null && b !== null && b - a >= ROUTE_RULES.calmerByM) judged.push(next);
+      const near =
+        result.path.distanceKm <= ROUTE_RULES.calmerAtMostTimes * calmFor.traced.path.distanceKm;
+      if (near && a !== null && b !== null && b - a >= ROUTE_RULES.calmerByM) judged.push(next);
     }
   }
 
