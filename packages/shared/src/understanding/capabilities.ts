@@ -113,6 +113,103 @@ const GO_NATIVE = [
   'ଯାଇପାରିବ',
 ];
 
+/**
+ * "Would it be all right to take the boat out?": a word for setting out and one that
+ * asks leave, a pair for each language, in its own script and in Latin letters. Neither
+ * word says it alone: "how long to get there" sets out, "is the fish all right" asks leave.
+ */
+const START = String.raw`(?<![\p{L}\p{M}])`;
+const asksLeave = (setOut: string, leave: string): readonly [RegExp, RegExp] => [
+  new RegExp(`${START}(?:${setOut})`, 'u'),
+  new RegExp(leave, 'u'),
+];
+const SETTING_OUT: ReadonlyArray<readonly [RegExp, RegExp]> = [
+  asksLeave(
+    String.raw`(?:go|going|head|heading|sail|sailing|launch|launching|put|putting|take|taking|venture)\b.*\b(?:out|to sea|boat|canoe|vallam)\b`,
+    String.raw`\b(?:ok|okay|all ?right|fine|wise|sensible|advisable|good idea|bad idea|should (?:i|we)|can (?:i|we)|may (?:i|we))\b`,
+  ),
+  // Hindi
+  asksLeave(
+    'निकल|जाऊ|जाना|जाएँ|जाएं|ले जा|उतर|उतार',
+    'ठीक|सही रहेगा|चलेगा|चाहिए|उचित|सकत|जाऊँ|जाऊं|निकलूँ|निकलूं',
+  ),
+  asksLeave(
+    String.raw`(?:nikal|nikl|jaun|jaau|jau|jana|jaana|jane|le ja|utar)`,
+    String.raw`\b(?:theek|thik|sahi|chalega|chahiye|sakt\w+|(?:jaun|jaau|niklu|niklun|nikle) kya)\b|\bkya\b.*\b(?:jaun|niklu|niklun)\b`,
+  ),
+  // Marathi
+  asksLeave(
+    'जायला|जायचं|जाणं|जाऊ|निघ|काढ|नेऊ|न्याय|उतरव',
+    'हरकत|चालेल|ठीक|योग्य (?:आहे|राहील|ठरेल|होईल)|(?:जाऊ|निघू|काढू|नेऊ) का|बरं (?:राहील|होईल)',
+  ),
+  asksLeave(
+    String.raw`(?:jayla|jaayla|jau|nigh|kadh|neu)`,
+    String.raw`\b(?:harkat|chalel|thik|theek|yogya|(?:jau|nighu|kadhu|neu) ka)\b`,
+  ),
+  // Bengali
+  asksLeave(
+    'বেরো|বেরনো|বের হ|যাওয়া|যাব|নামা|নামব|নামানো|ছাড়',
+    'ঠিক (?:হবে|আছে|থাকবে)|উচিত|চলবে|পারি|পারব|ভালো হবে|যাব কি|নামব কি',
+  ),
+  asksLeave(
+    String.raw`(?:bero|jaoa|jawa|jabo|nama|nambo|chhar)`,
+    String.raw`\b(?:thik|uchit|cholbe|pari|parbo|bhalo hobe|jabo ki|nambo ki)\b`,
+  ),
+  // Tamil
+  asksLeave(
+    'கிளம்ப|போக|போற|போவ|இறங்க|இறக்க|எடுத்து|புறப்பட',
+    'லாமா|லாங்களா|சரியா|நல்லதா|பரவாயில்ல|முடியுமா',
+  ),
+  asksLeave(
+    String.raw`(?:kilamb|pog|pok|pora|erang|irang|irak|erak|eduthu|purappad)`,
+    String.raw`\w(?:al|l)a+ma+\b|\b(?:sariya|nallatha|paravailla|paravayilla|mudiyuma)\b`,
+  ),
+  // Telugu
+  asksLeave('వెళ్|బయల్దేర|బయలుదేర|దిగ|దించ|తీసుకె|పోవ', 'చ్చా|మంచిదే|మంచిదా|సరేనా|పర్వాలేదా|పర్లేదా|పరవాలేదా'),
+  asksLeave(
+    String.raw`(?:vel|bayal|dig|dinch|teesuke|tisuke|povach)`,
+    String.raw`\w(?:chcha|ccha|cha)\b|\b(?:manchidena|manchida|sarena|parvaleda|parledha|parleda)\b`,
+  ),
+  // Kannada
+  asksLeave(
+    'ಹೋಗ|ಹೋಗ್|ಹೊರಡ|ಇಳಿ|ತಗೊಂಡು|ತೆಗೆದುಕೊಂಡು',
+    'ಬಹುದ|ಸರಿನಾ|ಸರಿಯಾ|ಸರಿಯೇ|ಸರಿಯಾಗ|ಒಳ್ಳೆಯದ|ಪರವಾಗಿಲ್ಲ|ಹೋಗ್ಲಾ|ಹೊರಡ್ಲಾ',
+  ),
+  asksLeave(
+    String.raw`(?:hog|horad|ili|tagond)`,
+    String.raw`\w(?:bahud|bahuda|bahudu|bahudaa)\b|\b(?:sarina|sariya|olleyda|olleyada|parvagilva|paravagilla|hogla|horadla)\b`,
+  ),
+  // Malayalam
+  asksLeave(
+    'ഇറക്ക|ഇറങ്ങ|പോക|പോവ|പുറപ്പെട|കൊണ്ടുപോ',
+    String.raw`ാമോ(?![\p{L}\p{M}])|പറ്റുമോ|നല്ലതാണോ|ശരിയാണോ|കുഴപ്പമുണ്ടോ|കുഴപ്പമില്ല`,
+  ),
+  asksLeave(
+    String.raw`(?:irakk|irang|pok|pov|purappe|kondupo)`,
+    String.raw`\wa+mo\b|\b(?:pattumo|nallathano|nallatano|shariyano|kuzhappam\w*)\b`,
+  ),
+  // Gujarati
+  asksLeave('નીકળ|જાઉ|જઈ|જવુ|જવા|લઈ જ|ઉતાર', 'ચાલે|શકા|શકુ|સારું રહે|ઠીક|બરાબર|વાંધો'),
+  asksLeave(
+    String.raw`(?:nikal|nikl|jau|jai|java|javu|lai ja|utar)`,
+    String.raw`\b(?:chale|shakay|shaku|saru rahe\w*|thik|theek|barabar|vandho)\b`,
+  ),
+  // Odia
+  asksLeave('ବାହାରି|ଯିବା|ଯିବି|ଯାଇ|ନେଇ|ଓହ୍ଲା', 'ଚଳିବ|ଠିକ|ପାରିବ|ପାରିବି|ଭଲ ହେବ|ଉଚିତ'),
+  asksLeave(
+    String.raw`(?:bahar|jiba|jibi|jai|nei)`,
+    String.raw`\b(?:chaliba|thik|paribi?|paribu|bhala heba|uchit)\b`,
+  ),
+];
+/** "Shall I go?" in one word: the verb itself asks. */
+const SHALL_I_GO =
+  /(?<![\p{L}\p{M}])(?:(?:যাব|যাবো|নামব|বেরোব)(?: কি| নাকি)?\s*[?？]|போகட்டுமா|கிளம்பட்டுமா|போகவா|వెళ్లనా|వెళ్ళనా|వెళ్లమంటారా|వెళ్ళమంటారా|బయలుదేరనా|പോകട്ടെ|പോട്ടെ|ഇറങ്ങട്ടെ|ಹೋಗಲಾ|ಹೋಗ್ಲಾ|ಹೊರಡಲಾ|જાઉં\s*[?？]|જાઉં કે|નીકળું\s*[?？]|ଯିବି(?: କି| ନା)?\s*[?？]|ବାହାରିବି(?: କି| ନା)?\s*[?？]|जाऊँ(?: क्या)?\s*[?？]|जाऊं(?: क्या)?\s*[?？])/u;
+/** "Can I go?", in any of the ways it is asked. */
+const asksToSetOut = (text: string): boolean =>
+  any(text, GO, GO_NATIVE) ||
+  SHALL_I_GO.test(text) ||
+  SETTING_OUT.some(([setOut, leave]) => setOut.test(text) && leave.test(text));
+
 const WAVES =
   /\b(waves?|swell|alai|alaigal|lehar|lahar|alegalu|sea state)\b|\b(seas?|waters?)\b.*\b(rough|choppy|bumpy)\b|\b(rough|choppy|bumpy) (seas?|waters?)\b/;
 const WAVES_NATIVE = ['लहर', 'लाट', 'ঢেউ', 'મોજ', 'ଲହଡ଼ି', 'ଢେଉ', 'அலை', 'అల', 'ಅಲೆ', 'തിര'];
@@ -133,7 +230,8 @@ const TIDES_NATIVE = [
   'ಉಬ್ಬರ',
   'വേലിയേറ്റ',
 ];
-const CYCLONE = /\b(cyclones?|cyclonic|hurricane|toofan|tufan|chakravat|puyal|chandamaruta)\b/;
+const CYCLONE =
+  /\b(cyclones?|cyclonic|hurricane|toofan|tufan|chakravat|puyal|chandamaruta|chuzhali\w*|vavajhod\w*|ghurnijh?or\w*)\b/;
 const CYCLONE_NATIVE = [
   'तूफान',
   'तूफ़ान',
@@ -362,7 +460,7 @@ const WHY = /\b(why|explain|reason|yaake|yake|kyon|kyun|kyu|yen|enduku|enthukond
 const WHY_NATIVE = ['क्यों', 'ಏಕೆ', 'ಯಾಕೆ', 'ஏன்', 'ఎందుకు', 'എന്തുകൊണ്ട', 'કેમ', 'কেন', 'କାହିଁକି'];
 
 const BOATS =
-  /\b((other|nearby|many|fewer|fewest|more|less|reported) (reported |fishing )?(boats?|vessels?|fishermen|fishers)|(boats?|vessels?|fishermen|fishers) (near|nearby|around|there|out)|how many (boats|fishermen)|(any(one|body)|someone|others|other people) (else )?(is |are )?(fishing|out|there|near\w*|around)|crowd\w*|busy|busiest|bheed)\b/;
+  /\b((other|nearby|many|fewer|fewest|more|less|reported) (reported |fishing )?(boats?|vessels?|fishermen|fishers)|(boats?|vessels?|fishermen|fishers) (near|nearby|around|there|out)|how many (boats|fishermen)|(any(one|body)|someone|others|other people) (else )?(is |are )?(fishing|out|there|near\w*|around)|(other|any) crews?|crowd\w*|busy|busiest|bheed|aur (kaun ?si |koi )?(boats?|naav?|nav|naave)|(vera|vere|bere|beru|vere yaaro) (meenavar\w*|meenugar\w*|meenpid\w*|jaal?ar\w*|boats?|dhoni|doni))\b/;
 const REPORTS =
   /\b(boats?|vessels?|fishermen|fishers|others) (are |have )?(say(ing)?|tell(ing)?|said|told|seen)\b|\b(community|reports?|reported|reporting|local hazards?|floating|debris|obstacles?|what (are|have) (the )?(other )?fishermen)\b/;
 const LESS_CROWDED =
@@ -419,9 +517,12 @@ const LESS_CROWDED_NATIVE = [
 ];
 
 const BOUNDARY =
-  /\b(boundar(y|ies)|borders?|eez|imbl|restricted|restrictions?|protected|sanctuar(y|ies)|marine (parks?|reserves?)|maritime (lines?|limits?)|national parks?|prohibited|forbidden|geofenc\w*|no[- ]fishing|gadi|seema|sarhad|ellai|sarihaddu|athirthi)\b|\b(another|other|foreign|neighbou?r\w*|sri lankan?|pakistani?|bangladeshi?|maldivian|burmese|indonesian?|thai)( countr(y|ies)(['’]s|s['’])?)? (sea|waters?|side)\b/;
+  /\b(boundar(y|ies)|borders?|eez|imbl|restricted|restrictions?|protected|sanctuar(y|ies)|marine (parks?|reserves?)|(maritime|international|sea) (lines?|limits?)|national parks?|prohibited|forbidden|geofenc\w*|no[- ]fishing|gadi|seema|sarhad|ellai|sarihaddu|athirthi)\b|\b(another|other|foreign|neighbou?r\w*|sri lankan?|pakistani?|bangladeshi?|maldivian|burmese|indonesian?|thai)( countr(y|ies)(['’]s|s['’])?)? (sea|waters?|side)\b/;
 const BOUNDARY_NATIVE = [
   'सीमा',
+  'हद्द',
+  'জলসীমা',
+  'സമുദ്രാതിർത്തി',
   'সীমা',
   'સીમા',
   'ସୀମା',
@@ -432,6 +533,7 @@ const BOUNDARY_NATIVE = [
   'प्रतिबंधित',
   'ನಿಷೇಧ',
   'सरहद',
+  'સરહદ',
   'संरक्षित',
   'निषिद्ध',
   'ಸಂರಕ್ಷಿತ',
@@ -571,7 +673,7 @@ const ROUTE_NATIVE = [
   'വഴി',
 ];
 const RETURN =
-  /\b(how (do|can|will) (i|we) |need to |want to |let me |help me )(get|go|come) back\b|\b(go|going|get|come|coming) (back )?home\b|\b(return|get back|go back|going back|take me back|route me back|head back|back) (me )?(to )?(the |my )?(nearest |closest )?(shore|harbou?r|port|home|land|coast)\b|\b(nearest|closest|safe) (fishing |landing |suitable |safe |good )?(harbou?rs?|ports?|landing cent(re|er)s?|shelter|centres?)\b|\bshelter\b|\b(wapas|vapas|waapas|dadakke|karaikku|odduki)\b/;
+  /\b(how (do|can|will) (i|we) |need to |want to |let me |help me )(get|go|come) back\b|\b(go|going|get|come|coming) (back )?home\b|\b(return|get back|go back|going back|take me back|route me back|head back|back) (me )?(to )?(the |my )?(nearest |closest )?(shore|harbou?r|port|home|land|coast)\b|\b(nearest|closest|safe) (fishing |landing |suitable |safe |good )?(harbou?rs?|ports?|landing (cent(re|er)|place|point|jetty)s?|shelter|centres?|jett(y|ies))\b|\bshelter\b|\b(wapas|vapas|waapas|dadakke|karaikku|odduki|thirumb\w*|thirich\w*|tirigi)\b/;
 const RETURN_NATIVE = [
   'वापस',
   'वापिस',
@@ -579,7 +681,14 @@ const RETURN_NATIVE = [
   'ವಾಪಸ',
   'ಹಿಂತಿರುಗ',
   'ದಡಕ್ಕೆ',
-  'கரைக்கு',
+  'கரைக்கு வ',
+  'கரைக்கு போ',
+  'கரைக்குப் போ',
+  'கரைக்கு எப்',
+  'கரைக்கு செல்',
+  'கரைக்குச் செல்',
+  'கரைக்கு கொண்டு',
+  'கரைக்கு கூட்டி',
   'திரும்ப',
   'ఒడ్డుకు',
   'తిరిగి',
@@ -588,6 +697,8 @@ const RETURN_NATIVE = [
   'પાછ',
   'কূলে',
   'ফির',
+  'ফেরা',
+  'ফেরত',
   'ଫେରି',
 ];
 // The harbour itself, asked for by name of the thing rather than the place.
@@ -894,20 +1005,20 @@ const STAYING = /\b(continue|carry on|keep|stay|remain)\b/;
 /** Fishing or setting out is in the words at all: "risk" alone is not a trip. */
 export function talksOfFishingOrGoing(text: string): boolean {
   const haystack = text.toLowerCase();
-  return any(haystack, GO, GO_NATIVE) || any(haystack, FISH, NATIVE_TOPIC_WORDS.fish);
+  return asksToSetOut(haystack) || any(haystack, FISH, NATIVE_TOPIC_WORDS.fish);
 }
 
 export function asksAboutFishingTrip(text: string): 'go' | 'safe' | null {
   const haystack = text.toLowerCase();
   // About one spot, or about the way past something: not about a trip to be planned.
   if (asksToFishHere(text) || asksToGoAround(text)) return null;
-  const goes = any(haystack, GO, GO_NATIVE) && !STAYING.test(haystack);
+  const goes = asksToSetOut(haystack) && !STAYING.test(haystack);
   if (!goes && !any(haystack, FISH, NATIVE_TOPIC_WORDS.fish)) return null;
   // Never "you can plan to go" to someone asking whether to stay out there.
   if (any(haystack, SAFETY_WORD, SAFETY_NATIVE) || STAYING.test(haystack)) return 'safe';
   // Told how the day looks, never "yes, you can": that was not asked.
   if (wishesToFish(haystack)) return 'safe';
-  return any(haystack, GO, GO_NATIVE) ? 'go' : null;
+  return asksToSetOut(haystack) ? 'go' : null;
 }
 
 /** Times that answer themselves ("when is high tide?"): not times to go out. */
@@ -939,7 +1050,7 @@ function asksGoApart(text: string): boolean {
     .split(/[.?!]+|,| and /)
     .some(
       (clause) =>
-        any(clause, GO, GO_NATIVE) &&
+        asksToSetOut(clause) &&
         !['WHEN', 'HOW_LONG'].includes(readQuestion(clause).kind ?? '') &&
         (parseTimeExpression(clause).options?.length ?? 0) < 2,
     );
@@ -1025,7 +1136,7 @@ function topicsIn(text: string): Capability[] {
   const near = any(haystack, NEAR, NEAR_NATIVE);
   const safetyWord = any(haystack, SAFETY_WORD, SAFETY_NATIVE);
   const why = any(haystack, WHY, WHY_NATIVE);
-  const go = any(haystack, GO, GO_NATIVE) || wishesToFish(haystack);
+  const go = asksToSetOut(haystack) || wishesToFish(haystack);
   const boundary = any(haystack, BOUNDARY, BOUNDARY_NATIVE);
 
   if (asksToGoAround(haystack)) return ['COMPARE_ROUTES'];

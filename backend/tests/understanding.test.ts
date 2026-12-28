@@ -2,6 +2,7 @@ import { SUPPORTED_LOCALES } from '@saagardrishti/shared';
 import { describe, expect, it } from 'vitest';
 
 import {
+  asksAboutFishingTrip,
   asksAboutMissingZones,
   detectCapabilities,
   detectZoneReference,
@@ -56,6 +57,34 @@ describe('what was asked', () => {
   ])('understands "%s"', (question, capability, language) => {
     expect(planWithRules(question, NOW).capabilities).toContain(capability);
     expect(detectLanguage(question, 'en').locale).toBe(language);
+  });
+
+  it.each([
+    'Is it all right to take the boat out at dawn?',
+    'कल सुबह नाव लेकर निकलना ठीक रहेगा क्या?',
+    'Kal subah boat leke jaun kya?',
+    'उद्या पहाटे होडी घेऊन जायला हरकत नाही ना?',
+    'কাল ভোরে নৌকা নিয়ে বেরোনো কি ঠিক হবে?',
+    'நாளைக்கு கடலுக்கு போகட்டுமா?',
+    'రేపు పొద్దున చేపలు పట్టడానికి వెళ్లమంటారా?',
+    'ನಾಳೆ ಸಮುದ್ರಕ್ಕೆ ಹೋಗಲಾ?',
+    'നാളെ രാവിലെ വള്ളം ഇറക്കാമോ?',
+    'naale raavile vallam irakkamo',
+    'કાલે સવારે હોડી લઈને નીકળીએ તો ચાલે?',
+    'କାଲି ସକାଳେ ଡଙ୍ଗା ନେଇ ବାହାରିଲେ ଚଳିବ କି?',
+  ])('hears "may I go?" in "%s"', (question) => {
+    expect(asksAboutFishingTrip(question)).toBe('go');
+    expect(planWithRules(question, NOW).capabilities).toContain('CHECK_FISHING_CONDITIONS');
+  });
+
+  it.each([
+    'How long does it take to go to the first zone?',
+    'पहले ज़ोन तक जाने में कितने घंटे लगेंगे?',
+    'முதல் இடத்துக்கு போக எவ்வளவு நேரம் ஆகும்?',
+    'ಮೊದಲ ಜಾಗಕ್ಕೆ ಹೋಗೋಕೆ ಎಷ್ಟು ಸಮಯ ಬೇಕು?',
+    'Is the fish all right to eat?',
+  ])('does not hear it in "%s"', (question) => {
+    expect(asksAboutFishingTrip(question)).toBeNull();
   });
 
   it('answers in a language the user chose, whatever they type in', () => {

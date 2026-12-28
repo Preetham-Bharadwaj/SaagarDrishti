@@ -21,11 +21,13 @@ const says = (text: string, { latin, native }: Words): boolean =>
 /** "When" that asks, not "warn me when…" or "what happens when…". */
 const WHEN: Words = {
   latin:
-    /(^|[.?!,]\s*|\b(and|so|then|tell me|about|know|exactly) )(when('s|s)?|how soon)\b(?! (i|we) (come|get|am|are|reach)\b)|\b(what|which|at what|wat) (is )?(the )?(time|hour)\b|\b(best|good|right|ideal|better|safest|calmest) (time|hour|slot|part of the day)\b|\b(which|what) part of the day\b|\b(ya+va+ga(lu)?|ya+va? (time|hottu|samaya)|eppo|eppa|eppozhu|eppol|eppothu|eppudu|epudu|ye (time|samayam)|kab|kis (time|samay|waqt)|kitne baje|kadhi|kevha|kenvha|kyare|kakhon|kokhon|kobe|kebe|kete ?bele|eshtu gantege|ethra manikku|ethana(i)? manikku|(endha|entha|enna) (neram|time))\b/,
+    /(^|[.?!,]\s*|\b(and|so|then|tell me|about|know|exactly) )(when('s|s)?|how soon)\b(?! (i|we) (come|get|am|are|reach)\b)|\b(what|which|at what|wat) (is )?(the )?(time|hour)\b|\b(best|good|right|ideal|better|safest|calmest) (time|hour|slot|part of the day)\b|\b(which|what) part of (the day|the morning|the afternoon|today|tomorrow)\b|\b(ya+va+ga(lu)?|ya+va? (time|hottu|samaya)|eppo|eppa|eppozhu|eppol|eppothu|eppudu|epudu|[ey]e? (time|samayam)|kab|kis (time|samay|waqt)|kaun ?s[ae] (time|samay|waqt)|(eth|ethu) samayath?u?|kitne baje|kadhi|kevha|kenvha|kyare|kakhon|kokhon|kobe|kebe|kete ?bele|eshtu gantege|ethra manikku|ethana(i)? manikku|(endha|entha|enna) (neram|time))\b/,
   native: [
     'कब',
     'कितने बजे',
     'किस समय',
+    'किस वक्त',
+    'किस वक़्त',
     'सही समय',
     'अच्छा समय',
     'सही वक्त',
@@ -39,8 +41,12 @@ const WHEN: Words = {
     'केव्हा',
     'किती वाजता',
     'কখন',
+    'কোন সময়',
+    'কোন সময়টা',
     'কবে',
     'কয়টায়',
+    'কটার সময়',
+    'কটায়',
     'எப்போ',
     'எப்பொழுது',
     'எப்ப ',
@@ -271,8 +277,23 @@ const ASPECT_WORDS: ReadonlyArray<readonly [Aspect, Words]> = [
     'wind',
     {
       latin:
-        /\b(winds?|windy|breeze|gale|gaali|gale|hawa|hava|kaatru|kaathu|kaattu|kattu|pavan|batas|vaara|vara)\b/,
-      native: ['ಗಾಳಿ', 'हवा', 'वारा', 'বাতাস', 'காற்று', 'గాలి', 'കാറ്റ്', 'પવન', 'ପବନ'],
+        /\b(winds?|windy|breeze|gale|blow(ing|s)? (hard|strong\w*)|gaali|gale|hawa|hava|kaatru|kaathu|kaattu|kattu|pavan|batas|vaara|vara)\b/,
+      native: [
+        'ಗಾಳಿ',
+        'हवा',
+        'वारा',
+        'वाऱ्या',
+        'বাতাস',
+        'হাওয়া',
+        'காற்று',
+        'காத்து பல',
+        'காத்து அடி',
+        'காத்து வேக',
+        'గాలి',
+        'കാറ്റ്',
+        'પવન',
+        'ପବନ',
+      ],
     },
   ],
 ];
