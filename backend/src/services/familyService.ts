@@ -310,10 +310,17 @@ const SHORE_M = 2_000;
  * so that a boat that is leaving, or a rough fix, is not taken for one that is back.
  */
 const SEA_M = 4_000;
+/**
+ * A boat that only passes a harbour is not back: two places in a row must be at the shore,
+ * this long apart, and no farther from each other than this and their errors explain.
+ */
+const STILL_M = 50;
+const APART_S = 30;
 
 /**
  * Where the phone is now. An older place than the one known changes nothing. The time is
- * given as an age, because a phone's clock may be wrong.
+ * given as an age, because a phone's clock may be wrong. The phone's own error always counts
+ * against what is claimed: "out at sea" and "at the shore" must hold anywhere within it.
  */
 export async function showPlace(
   ownerKey: string,
@@ -322,26 +329,38 @@ export async function showPlace(
   await requirePlace();
   const { rows } = await query<Row>(
     `WITH seen AS (
-       SELECT o.g, now() - make_interval(secs => $5) AS at, $4::int <= $6 AS accurate
+       SELECT o.g, $4::int AS error, now() - make_interval(secs => $5) AS at, $4::int <= $6 AS accurate
          FROM (SELECT ST_SetSRID(ST_MakePoint($2::double precision, $3::double precision), 4326)::geography AS g) o
      ), harbour AS (
        SELECT f.name FROM coastal_features f, seen
-        WHERE seen.accurate AND ST_DWithin(f.geom, seen.g, $7)
+        WHERE seen.accurate AND ST_DWithin(f.geom, seen.g, $7 - seen.error)
         ORDER BY f.geom <-> seen.g LIMIT 1
      ), spot AS (
        SELECT seen.at, (SELECT name FROM harbour) AS near,
               seen.accurate AND ((SELECT name FROM harbour) IS NOT NULL OR EXISTS (
                 SELECT 1 FROM land_areas l WHERE ST_Intersects(l.geom, seen.g))) AS shore,
               seen.accurate AND NOT EXISTS (
-                SELECT 1 FROM land_areas l WHERE ST_DWithin(l.geom, seen.g, $8))
+                SELECT 1 FROM land_areas l WHERE ST_DWithin(l.geom, seen.g, $8 + seen.error))
               AND NOT EXISTS (
-                SELECT 1 FROM coastal_features f WHERE ST_DWithin(f.geom, seen.g, $8)) AS sea
+                SELECT 1 FROM coastal_features f WHERE ST_DWithin(f.geom, seen.g, $8 + seen.error)) AS sea
          FROM seen
+     ), before AS (
+       SELECT EXISTS (
+                SELECT 1 FROM coastal_features f WHERE ST_DWithin(f.geom, p.g, $7 - p.error))
+              OR EXISTS (SELECT 1 FROM land_areas l WHERE ST_Intersects(l.geom, p.g)) AS shore,
+              ST_Distance(p.g, seen.g) <= $9 + sqrt(p.error ^ 2 + seen.error ^ 2)
+              AND seen.at >= p.at + make_interval(secs => $10) AS still
+         FROM seen, (
+           SELECT ST_SetSRID(ST_MakePoint(seen_lon, seen_lat), 4326)::geography AS g,
+                  seen_accuracy_m AS error, seen_at AS at
+             FROM family_trips
+            WHERE owner_hash = $1 AND seen_at IS NOT NULL AND seen_accuracy_m <= $6) p
      )
      UPDATE family_trips t
         SET seen_lon = $2, seen_lat = $3, seen_accuracy_m = $4, seen_at = spot.at,
             seen_near = spot.near,
-            seen_ashore = spot.shore AND (t.went_out OR spot.at >= t.back_by - interval '1 hour'),
+            seen_ashore = spot.shore AND (t.went_out OR spot.at >= t.back_by - interval '1 hour')
+              AND (t.seen_ashore OR COALESCE((SELECT shore AND still FROM before), false)),
             went_out = t.went_out OR spot.sea
        FROM spot
       WHERE t.owner_hash = $1 AND t.home_at IS NULL
@@ -356,6 +375,8 @@ export async function showPlace(
       FAMILY_RULES.accurateM,
       SHORE_M,
       SEA_M,
+      STILL_M,
+      APART_S,
     ],
   );
   return rows[0] ? toTrip(rows[0]) : ownTrip(ownerKey);

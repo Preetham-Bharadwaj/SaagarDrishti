@@ -146,6 +146,13 @@ describe.skipIf(!url)('a trip shared with the family', () => {
       (await post('/trips', trip(over)).expect(201)).body as { viewKey: string; ownerKey: string };
     const show = (ownerKey: string, point: object, over: object = {}) =>
       post('/place', { ownerKey, fix: { point, accuracyM: 20, ageSeconds: 0, ...over } });
+    /** The place known is now this many minutes old. */
+    const agesAgo = (ownerKey: string, minutes: number) =>
+      query(
+        `UPDATE family_trips SET seen_at = now() - make_interval(mins => $2)
+          WHERE owner_hash = sha256(convert_to($1, 'UTF8'))`,
+        [ownerKey, minutes],
+      );
     const place = async (viewKey: string) =>
       (await post('/view', { viewKey }).expect(200)).body.trip.place;
     const spot = () => ({ latitude: harbour.latitude, longitude: harbour.longitude });
@@ -157,8 +164,20 @@ describe.skipIf(!url)('a trip shared with the family', () => {
       expect(await place(viewKey)).toMatchObject({ ashore: false, near: harbour.name });
       await show(ownerKey, AT_SEA).expect(200);
       expect(await place(viewKey)).toMatchObject({ point: AT_SEA, ashore: false, near: null });
+      // Once near the harbour may be a boat that passes it. Lying there is back.
+      const near = { ...spot(), longitude: harbour.longitude - 1 / 108.2 };
+      await agesAgo(ownerKey, 3);
+      await show(ownerKey, near, { ageSeconds: 120 }).expect(200);
+      expect(await place(viewKey)).toMatchObject({ ashore: false, near: harbour.name });
+      await show(ownerKey, spot(), { ageSeconds: 60 }).expect(200);
+      expect(await place(viewKey)).toMatchObject({ ashore: false, near: harbour.name });
+      await show(ownerKey, spot(), { ageSeconds: 50 }).expect(200);
+      expect((await place(viewKey)).ashore).toBe(false);
       await show(ownerKey, spot()).expect(200);
       expect(await place(viewKey)).toMatchObject({ ashore: true, near: harbour.name });
+      // Walking home from there changes nothing.
+      await show(ownerKey, near).expect(200);
+      expect((await place(viewKey)).ashore).toBe(true);
       // Out again: not ashore any more, and never "home" by itself.
       const out = await show(ownerKey, AT_SEA).expect(200);
       expect(out.body.trip).toMatchObject({ homeAt: null, place: { ashore: false } });
@@ -173,14 +192,33 @@ describe.skipIf(!url)('a trip shared with the family', () => {
         expect((await place(viewKey)).ashore).toBe(false);
       }
       await show(ownerKey, AT_SEA).expect(200);
+      await agesAgo(ownerKey, 2);
+      await show(ownerKey, spot(), { ageSeconds: 60 }).expect(200);
       await show(ownerKey, spot()).expect(200);
       expect((await place(viewKey)).ashore).toBe(true);
     });
 
     it('counts at the shore about when he was due, though the app was shut at sea', async () => {
       const { viewKey, ownerKey } = await shared({ backBy: inHours(0.5) });
+      await show(ownerKey, spot(), { ageSeconds: 60 }).expect(200);
       await show(ownerKey, spot()).expect(200);
       expect((await place(viewKey)).ashore).toBe(true);
+    });
+
+    it('takes the error of the phone into account, for the sea and for the shore', async () => {
+      const { viewKey, ownerKey } = await shared();
+      const west = (km: number) => ({ ...spot(), longitude: harbour.longitude - km / 108.2 });
+      // 4.5 km out, give or take 900 m: perhaps still leaving. So the harbour is not a return.
+      await show(ownerKey, west(4.5), { ageSeconds: 180, accuracyM: 900 }).expect(200);
+      await show(ownerKey, spot(), { ageSeconds: 120 }).expect(200);
+      await show(ownerKey, spot(), { ageSeconds: 60 }).expect(200);
+      expect((await place(viewKey)).ashore).toBe(false);
+      await show(ownerKey, AT_SEA, { ageSeconds: 50 }).expect(200);
+      // 1.5 km off, give or take 900 m: perhaps still at sea.
+      for (const ageSeconds of [40, 0]) {
+        await show(ownerKey, west(1.5), { ageSeconds, accuracyM: 900 }).expect(200);
+        expect(await place(viewKey)).toMatchObject({ ashore: false, near: null });
+      }
     });
 
     it('does not guess from a coarse fix, nor go back to an older one', async () => {
