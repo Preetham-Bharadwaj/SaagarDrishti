@@ -14,6 +14,8 @@ import {
   type SharedActivityCell,
   type DashboardSummary,
   type DataClass,
+  type FamilyTrip,
+  type FamilyTripKeys,
   type ProvidersResponse,
   type GeofenceReport,
   type GeofenceSimulation,
@@ -822,4 +824,42 @@ export async function simulateZones(
     ...(signal ? { signal } : {}),
   });
   return simulation;
+}
+
+// --- "Tell my family" -----------------------------------------------------------
+
+/** Off until the server's database has the table for it; unread counts as off. */
+export async function familyReady(signal?: AbortSignal): Promise<boolean> {
+  const found = await request<{ ready: boolean }>(API_ROUTES.familyReady, {
+    ...(signal ? { signal } : {}),
+  });
+  return found.ready === true;
+}
+
+export function shareFamilyTrip(body: {
+  name: string | null;
+  harbour: string;
+  zone: GeoPoint | null;
+  backBy: string;
+}): Promise<FamilyTripKeys & { trip: FamilyTrip }> {
+  return request(API_ROUTES.familyTrips, { method: 'POST', body });
+}
+
+const familyTrip = async (path: string, body: object, signal?: AbortSignal): Promise<FamilyTrip> =>
+  (
+    await request<{ trip: FamilyTrip }>(path, {
+      method: 'POST',
+      body,
+      ...(signal ? { signal } : {}),
+    })
+  ).trip;
+
+export const viewFamilyTrip = (viewKey: string, signal?: AbortSignal): Promise<FamilyTrip> =>
+  familyTrip(API_ROUTES.familyView, { viewKey }, signal);
+export const sayHomeSafe = (ownerKey: string): Promise<FamilyTrip> =>
+  familyTrip(API_ROUTES.familyHome, { ownerKey });
+export const comeLater = (ownerKey: string, backBy: string): Promise<FamilyTrip> =>
+  familyTrip(API_ROUTES.familyLater, { ownerKey, backBy });
+export async function endFamilyTrip(ownerKey: string): Promise<void> {
+  await request(API_ROUTES.familyEnd, { method: 'POST', body: { ownerKey } });
 }

@@ -61,6 +61,13 @@ export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]['code'];
 export const API_ROUTES = {
   health: '/health',
 
+  familyReady: '/api/v1/family/ready',
+  familyTrips: '/api/v1/family/trips',
+  familyView: '/api/v1/family/view',
+  familyHome: '/api/v1/family/home',
+  familyLater: '/api/v1/family/later',
+  familyEnd: '/api/v1/family/end',
+
   authOptions: '/api/v1/auth/options',
   authRegister: '/api/v1/auth/register',
   authLogin: '/api/v1/auth/login',

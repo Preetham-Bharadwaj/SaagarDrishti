@@ -5,6 +5,7 @@ import { authRouter } from './auth';
 import { chatRouter } from './chat';
 import { communityRouter } from './community';
 import { dashboardRouter } from './dashboard';
+import { familyRouter } from './family';
 import { geoRouter } from './geo';
 import { marineRouter } from './marine';
 import { routeRouter } from './route';
@@ -23,6 +24,7 @@ apiRouter.use('/alerts', alertsRouter);
 apiRouter.use('/route', routeRouter);
 apiRouter.use('/community', communityRouter);
 apiRouter.use('/safety', safetyRouter);
+apiRouter.use('/family', familyRouter);
 apiRouter.use('/dashboard', dashboardRouter);
 // Invented boats and areas. In production the path does not exist at all.
 if (!env.isProduction) apiRouter.use('/simulation', simulationRouter);

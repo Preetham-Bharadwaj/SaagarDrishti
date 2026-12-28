@@ -69,6 +69,7 @@ import { SafetyPanel } from '@/components/SafetyPanel';
 import { SeaStatus, SevereAlert, seaState } from '@/components/SeaStatus';
 import { MapPanel } from '@/components/MapPanel';
 import { NetNote, OfflineStrip, type GpsNote, type NetState } from '@/components/OfflineStrip';
+import { FamilyTripCard } from '@/components/FamilyTripCard';
 import type { OfflineKit } from '@/components/SavedTripCard';
 import { PlaceStrip } from '@/components/PlaceStrip';
 import type { FetchState } from '@/components/map/LayerPanel';
@@ -92,6 +93,7 @@ import { rankPfz } from '@/lib/pfzRanking';
 import { uiText, type UiKey } from '@/lib/i18n';
 import { silenceAll, speakText, SPEECH_PRIORITY, stopSpeaking } from '@/lib/speech';
 import { useAuth } from '@/hooks/useAuth';
+import { useFamilyTrip } from '@/hooks/useFamilyTrip';
 import { useConnection } from '@/hooks/useConnection';
 import { LOCATION_PROBLEM_TEXT, LOW_ACCURACY_METRES, useGeolocation } from '@/hooks/useGeolocation';
 import { useMapReference, type MapReference } from '@/hooks/useMapReference';
@@ -1786,6 +1788,14 @@ export default function HomePage() {
         .sort((a, b) => a.km - b.km)[0],
     [features],
   );
+  // "Tell my family": the harbour left from, and the zone chosen, if any.
+  const family = useFamilyTrip();
+  const familyHarbour = (() => {
+    const at = viewPoint ?? position ?? resolvedFocus;
+    const near = at && nearestHarbour(at);
+    return near && near.km <= INLAND_KM ? near.feature.properties.name : null;
+  })();
+  const familyZone = rankedPfz.find((zone) => zone.advisory.id === selectedPfzId)?.point ?? null;
   // The harbour at the place looked at, for "Leave from here".
   const viewedHarbour = useMemo(() => {
     const at = viewPoint ?? (position === null ? resolvedFocus : null);
@@ -1878,6 +1888,13 @@ export default function HomePage() {
         <NetNote
           text={t('offNewVersion')}
           action={{ label: t('offReload'), onClick: () => window.location.reload() }}
+        />
+      ) : null}
+
+      {family.state === 'due' || family.state === 'late' ? (
+        <NetNote
+          text={t('famAsk')}
+          action={{ label: t('safetyTitle'), onClick: () => openPanel('safety') }}
         />
       ) : null}
 
@@ -2046,6 +2063,14 @@ export default function HomePage() {
               hasOfficialBoundary={hasOfficialBoundary}
               coast={coast}
               onEmergency={() => setEmergency(true)}
+              family={
+                <FamilyTripCard
+                  kit={family}
+                  harbour={familyHarbour}
+                  zone={familyZone}
+                  locale={locale}
+                />
+              }
             />
           </div>
           {/* Under every panel: whoever is listened to can always see it and end it. */}

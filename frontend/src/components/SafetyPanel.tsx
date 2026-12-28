@@ -1,6 +1,7 @@
 'use client';
 
 import type { MarineAlert } from '@saagardrishti/shared';
+import type { ReactNode } from 'react';
 
 import { OfficialLinks } from './OfficialLinks';
 import {
@@ -29,6 +30,8 @@ interface SafetyPanelProps {
   onChoosePlace?: () => void;
   onUseGps?: () => void;
   onEmergency: () => void;
+  /** "Tell my family", where the server can keep a trip. */
+  family?: ReactNode;
 }
 
 /**
@@ -52,6 +55,7 @@ export function SafetyPanel({
   onChoosePlace,
   onUseGps,
   onEmergency,
+  family,
 }: SafetyPanelProps) {
   const t = uiText(locale);
   return (
@@ -80,6 +84,8 @@ export function SafetyPanel({
           {t('safetyEmergency')}
         </button>
       </div>
+
+      {family}
 
       <SafetyAlerts
         variant="panel"

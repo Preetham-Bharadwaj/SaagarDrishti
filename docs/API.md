@@ -57,6 +57,19 @@ Base URL: `http://localhost:4000`
 | `POST`   | `/api/v1/safety/monitors/:id/alerts/:aid/acknowledge` | Marks as seen; never removes                                               |
 | `DELETE` | `/api/v1/safety/monitors/:id`                         | Stops the watch and forgets it                                             |
 
+## Trip shared with the family
+
+Keys travel in the body, never in an address. `ready` is false until migration 017 has been run.
+
+| Method | Path                   | Notes                                                                               |
+| ------ | ---------------------- | ----------------------------------------------------------------------------------- |
+| `GET`  | `/api/v1/family/ready` | `{ ready }`; the app hides the feature while it is false                            |
+| `POST` | `/api/v1/family/trips` | `{ name?, harbour, zone?, backBy }` → `201 { viewKey, ownerKey, trip }`; 20 an hour |
+| `POST` | `/api/v1/family/view`  | `{ viewKey }` → `{ trip }`; 404 once it is no longer shared                         |
+| `POST` | `/api/v1/family/home`  | `{ ownerKey }`: "I'm back safe". Said twice, the first time stands                  |
+| `POST` | `/api/v1/family/later` | `{ ownerKey, backBy }`: another return time, while not back                         |
+| `POST` | `/api/v1/family/end`   | `{ ownerKey }`: stops sharing and forgets the trip                                  |
+
 ## Errors
 
 Every failure returns the same envelope:
