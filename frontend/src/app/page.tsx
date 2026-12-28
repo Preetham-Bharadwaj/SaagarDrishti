@@ -70,6 +70,7 @@ import { SeaStatus, SevereAlert, seaState } from '@/components/SeaStatus';
 import { MapPanel } from '@/components/MapPanel';
 import { NetNote, OfflineStrip, type GpsNote, type NetState } from '@/components/OfflineStrip';
 import { FamilyTripCard } from '@/components/FamilyTripCard';
+import { TripPictureCard } from '@/components/TripPictureCard';
 import type { OfflineKit } from '@/components/SavedTripCard';
 import { PlaceStrip } from '@/components/PlaceStrip';
 import type { FetchState } from '@/components/map/LayerPanel';
@@ -1793,7 +1794,9 @@ export default function HomePage() {
   const familyHarbour = (() => {
     const at = viewPoint ?? position ?? resolvedFocus;
     const near = at && nearestHarbour(at);
-    return near && near.km <= INLAND_KM ? near.feature.properties.name : null;
+    if (!near || near.km > INLAND_KM) return null;
+    const [longitude, latitude] = near.feature.geometry.coordinates;
+    return { name: near.feature.properties.name, point: { latitude, longitude } };
   })();
   const familyZone = rankedPfz.find((zone) => zone.advisory.id === selectedPfzId)?.point ?? null;
   // The harbour at the place looked at, for "Leave from here".
@@ -2066,8 +2069,15 @@ export default function HomePage() {
               family={
                 <FamilyTripCard
                   kit={family}
-                  harbour={familyHarbour}
+                  harbour={familyHarbour?.name ?? null}
                   zone={familyZone}
+                  locale={locale}
+                />
+              }
+              picture={
+                <TripPictureCard
+                  harbour={familyHarbour}
+                  backBy={family.trip && family.state !== 'home' ? family.trip.backBy : null}
                   locale={locale}
                 />
               }

@@ -13,6 +13,7 @@
  * partial translation degrades to a readable mix rather than a blank label.
  */
 
+import { RECORD_EN, RECORD_KEYS, RECORD_TRANSLATIONS, type RecordKey } from './i18nRecord';
 import { FAMILY_EN, FAMILY_KEYS, FAMILY_TRANSLATIONS, type FamilyKey } from './i18nFamily';
 import { OFFLINE_EN, OFFLINE_KEYS, OFFLINE_TRANSLATIONS, type OfflineKey } from './i18nOffline';
 import { VOICE_EN, VOICE_KEYS, VOICE_TRANSLATIONS, type VoiceKey } from './i18nVoice';
@@ -171,6 +172,7 @@ export const UI_KEYS = [
   ...ACTIVITY_KEYS,
   ...OFFLINE_KEYS,
   ...FAMILY_KEYS,
+  ...RECORD_KEYS,
   ...VOICE_KEYS,
   ...SAFETY_KEYS,
   ...ROUTING_KEYS,
@@ -194,6 +196,7 @@ const EN: Record<UiKey, string> = {
   ...ACTIVITY_EN,
   ...OFFLINE_EN,
   ...FAMILY_EN,
+  ...RECORD_EN,
   ...VOICE_EN,
   ...SAFETY_EN,
   ...ROUTING_EN,
@@ -1175,6 +1178,7 @@ export function uiText(locale: string): Translate {
       ACTIVITY_TRANSLATIONS[locale]?.[key as ActivityKey] ??
       OFFLINE_TRANSLATIONS[locale]?.[key as OfflineKey] ??
       FAMILY_TRANSLATIONS[locale]?.[key as FamilyKey] ??
+      RECORD_TRANSLATIONS[locale]?.[key as RecordKey] ??
       VOICE_TRANSLATIONS[locale]?.[key as VoiceKey] ??
       SAFETY_TRANSLATIONS[locale]?.[key as SafetyKey] ??
       ROUTING_TRANSLATIONS[locale]?.[key as RoutingKey] ??

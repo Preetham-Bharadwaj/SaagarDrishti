@@ -1,3 +1,4 @@
+import type { ForecastSaid } from './forecastRecord';
 import type { GeoPoint } from './geo';
 
 /** Where the phone last was, while the fisherman shows it. Not where he is now. */
@@ -21,6 +22,8 @@ export interface FamilyTrip {
   /** When the fisherman said he was back. Null is "not said", never "not back". */
   homeAt: string | null;
   place: FamilyPlace | null;
+  /** To his own phone only: back, and not asked yet whether the forecast was right. */
+  ask: ForecastSaid | null;
   /** The server's clock when this was read: a phone's own may be wrong. */
   now: string;
 }

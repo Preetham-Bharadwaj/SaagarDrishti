@@ -2,14 +2,20 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import {
   FAMILY_RULES,
+  forecastPeak,
+  RECORD_RULES,
   type FamilyPlace,
   type FamilyTrip,
   type FamilyTripKeys,
+  type ForecastRecord,
   type GeoPoint,
+  type SeaAnswer,
 } from '@saagardrishti/shared';
 
+import { fetchMarineForecast, fetchWeatherForecast } from '../datasources';
 import { query } from '../db/pool';
 import { HttpError } from '../utils/httpError';
+import { logger } from '../utils/logger';
 
 /**
  * "Tell my family": the trip a fisherman shares by link. It reminds, and calls
@@ -22,6 +28,7 @@ const KEY = /^[A-Za-z0-9_-]{43}$/;
 /** A trip nobody closed is kept this long: the page must not go quiet on a late boat. */
 const KEEP_OPEN_DAYS = 7;
 const KEEP_HOME_DAYS = 1;
+const KEEP_ANSWERS_DAYS = 365;
 
 const newKey = (): string => randomBytes(32).toString('base64url');
 const hashOf = (key: string): Buffer => {
@@ -32,6 +39,7 @@ const gone = (): HttpError => HttpError.notFound('This trip is not shared any mo
 
 let ready = false;
 let placeReady = false;
+let recordReady = false;
 
 /** Whether migration 017 has been run here. Asked again until it has. */
 export async function familyReady(): Promise<boolean> {
@@ -57,6 +65,17 @@ export async function familyPlaceReady(): Promise<boolean> {
   return placeReady;
 }
 
+/** Whether migration 019 has been run here too: the forecast can be asked about. */
+export async function familyRecordReady(): Promise<boolean> {
+  if (!recordReady) {
+    const { rows } = await query<{ there: boolean }>(
+      `SELECT to_regclass('public.forecast_answers') IS NOT NULL AS there`,
+    );
+    recordReady = rows[0]?.there === true;
+  }
+  return recordReady;
+}
+
 async function requireReady(): Promise<void> {
   if (!(await familyReady())) {
     throw new HttpError(503, 'NOT_CONFIGURED', 'Sharing a trip is not set up on this server');
@@ -79,6 +98,10 @@ interface Row {
   seen_at?: Date | null;
   seen_near?: string | null;
   seen_ashore?: boolean;
+  // Missing until migration 019 has been run.
+  said_wave_m?: number | null;
+  said_wind_kmh?: number | null;
+  answered?: boolean;
 }
 // Every column, so that one query serves a database with and without migration 018.
 // `toTrip` picks what goes out: the hashes never do.
@@ -99,7 +122,17 @@ function toPlace(row: Row): FamilyPlace | null {
   };
 }
 
-function toTrip(row: Row | undefined): FamilyTrip {
+/** What to ask him about, once he is back from a trip whose forecast was noted. */
+function toAsk(row: Row): FamilyTrip['ask'] {
+  const { home_at, said_wave_m, said_wind_kmh } = row;
+  if (!home_at || typeof said_wave_m !== 'number' || typeof said_wind_kmh !== 'number') return null;
+  const gone = home_at.getTime() - row.created_at.getTime();
+  return row.answered || gone < RECORD_RULES.shortestTripMs
+    ? null
+    : { waveM: said_wave_m, windKmh: said_wind_kmh };
+}
+
+function toTrip(row: Row | undefined, to: 'owner' | 'family' = 'owner'): FamilyTrip {
   if (!row) throw gone();
   return {
     name: row.name,
@@ -112,6 +145,7 @@ function toTrip(row: Row | undefined): FamilyTrip {
     backBy: row.back_by.toISOString(),
     homeAt: row.home_at?.toISOString() ?? null,
     place: row.home_at ? null : toPlace(row),
+    ask: to === 'owner' ? toAsk(row) : null,
     now: row.now.toISOString(),
   };
 }
@@ -138,7 +172,103 @@ export async function shareTrip(input: {
       input.backBy.toISOString(),
     ],
   );
+  // Not waited for: a slow forecast must not keep him from sending the link.
+  noteLater(keys.ownerKey, input.harbour, input.backBy);
   return { ...keys, trip: toTrip(rows[0]) };
+}
+
+const noteLater = (...about: Parameters<typeof noteForecast>): void =>
+  void noteForecast(...about).catch((error: unknown) =>
+    logger.warn({ err: error }, 'The forecast for a shared trip was not noted'),
+  );
+
+/**
+ * Keeps what the forecast says for the trip, to ask about it afterwards. Only for a harbour
+ * of our own list and only when waves and wind were read for every hour: he is never asked
+ * about a figure that nobody gave.
+ */
+export async function noteForecast(
+  ownerKey: string,
+  name: string,
+  backBy: Date,
+  longer = false,
+): Promise<void> {
+  if (!(await familyRecordReady())) return;
+  const { rows } = await query<{ lat: number; lon: number }>(
+    `SELECT ST_Y(geom::geometry) AS lat, ST_X(geom::geometry) AS lon
+       FROM coastal_features WHERE name = $1`,
+    [name],
+  );
+  const [harbour] = rows;
+  if (!harbour || rows.length > 1) return;
+  const from = Date.now();
+  const to = backBy.getTime();
+  const at = { latitude: harbour.lat, longitude: harbour.lon };
+  const days = Math.min(7, Math.ceil((to - from) / 86_400_000) + 1);
+  const [marine, weather] = await Promise.all([
+    fetchMarineForecast(at, days),
+    fetchWeatherForecast(at, days),
+  ]);
+  const waveM = marine.ok
+    ? forecastPeak(marine.value.hours, (hour) => hour.waveHeightM, from, to)
+    : null;
+  const windKmh = weather.ok
+    ? forecastPeak(weather.value.hours, (hour) => hour.windSpeedKmh, from, to)
+    : null;
+  const whole = waveM !== null && windKmh !== null;
+  await query(
+    // Out for longer than first said: the highest of the whole trip, or nothing at all when
+    // any part of it was not read.
+    `UPDATE family_trips
+        SET said_wave_m = CASE WHEN $4 AND (NOT $5 OR said_wave_m IS NOT NULL)
+                               THEN GREATEST(said_wave_m, $2) END,
+            said_wind_kmh = CASE WHEN $4 AND (NOT $5 OR said_wind_kmh IS NOT NULL)
+                                 THEN GREATEST(said_wind_kmh, $3) END
+      WHERE owner_hash = $1 AND home_at IS NULL`,
+    [hashOf(ownerKey), waveM, windKmh, whole, longer],
+  );
+}
+
+/** His answer, counted once for a trip, and what the harbour's answers say with it. */
+export async function answerForecast(ownerKey: string, answer: SeaAnswer): Promise<ForecastRecord> {
+  await requireRecord();
+  const trip = await ownRow(ownerKey);
+  if (toAsk(trip)) {
+    await query(
+      `WITH trip AS (
+         UPDATE family_trips SET answered = true
+          WHERE owner_hash = $1 AND NOT answered
+          RETURNING harbour, said_wave_m, said_wind_kmh
+       )
+       INSERT INTO forecast_answers (harbour, answer, said_wave_m, said_wind_kmh)
+       SELECT harbour, $2, said_wave_m, said_wind_kmh FROM trip`,
+      [hashOf(ownerKey), answer],
+    );
+  }
+  return forecastRecord(trip.harbour);
+}
+
+/** How often fishermen found the forecast right at a harbour. */
+export async function forecastRecord(harbour: string): Promise<ForecastRecord> {
+  await requireRecord();
+  const { days, fewest } = RECORD_RULES;
+  const { rows } = await query<{ answer: SeaAnswer; n: string }>(
+    `SELECT answer, count(*) AS n FROM forecast_answers
+      WHERE harbour = $1 AND day > current_date - $2::int
+      GROUP BY answer`,
+    [harbour, days],
+  );
+  const counts = { calmer: 0, same: 0, rougher: 0 };
+  for (const row of rows) counts[row.answer] = Number(row.n);
+  const answers = counts.calmer + counts.same + counts.rougher;
+  return { harbour, days, answers, counts: answers >= fewest ? counts : null };
+}
+
+async function requireRecord(): Promise<void> {
+  await requireReady();
+  if (!(await familyRecordReady())) {
+    throw new HttpError(503, 'NOT_CONFIGURED', 'Asking about the forecast is not set up here');
+  }
 }
 
 export async function viewTrip(viewKey: string): Promise<FamilyTrip> {
@@ -146,7 +276,7 @@ export async function viewTrip(viewKey: string): Promise<FamilyTrip> {
   const { rows } = await query<Row>(`SELECT ${COLUMNS} FROM family_trips WHERE view_hash = $1`, [
     hashOf(viewKey),
   ]);
-  return toTrip(rows[0]);
+  return toTrip(rows[0], 'family');
 }
 
 /** Said twice (a phone that tries again), the first time stands. */
@@ -169,6 +299,7 @@ export async function comeLater(ownerKey: string, backBy: Date): Promise<FamilyT
       WHERE owner_hash = $1 AND home_at IS NULL RETURNING ${COLUMNS}`,
     [hashOf(ownerKey), backBy.toISOString()],
   );
+  if (rows[0]) noteLater(ownerKey, rows[0].harbour, backBy, true);
   return toTrip(rows[0]);
 }
 
@@ -231,12 +362,14 @@ export async function hidePlace(ownerKey: string): Promise<FamilyTrip> {
   return toTrip(rows[0]);
 }
 
-async function ownTrip(ownerKey: string): Promise<FamilyTrip> {
+async function ownRow(ownerKey: string): Promise<Row> {
   const { rows } = await query<Row>(`SELECT ${COLUMNS} FROM family_trips WHERE owner_hash = $1`, [
     hashOf(ownerKey),
   ]);
-  return toTrip(rows[0]);
+  if (!rows[0]) throw gone();
+  return rows[0];
 }
+const ownTrip = async (ownerKey: string): Promise<FamilyTrip> => toTrip(await ownRow(ownerKey));
 
 async function requirePlace(): Promise<void> {
   await requireReady();
@@ -258,4 +391,9 @@ export async function purgeFamilyTrips(): Promise<void> {
          OR back_by < now() - make_interval(days => $2)`,
     [KEEP_HOME_DAYS, KEEP_OPEN_DAYS],
   );
+  if (await familyRecordReady()) {
+    await query('DELETE FROM forecast_answers WHERE day < current_date - $1::int', [
+      KEEP_ANSWERS_DAYS,
+    ]);
+  }
 }

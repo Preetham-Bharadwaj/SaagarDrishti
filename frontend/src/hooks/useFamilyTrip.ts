@@ -7,6 +7,7 @@ import {
   type FamilyTrip,
   type FamilyTripKeys,
   type GeoPoint,
+  type SeaAnswer,
 } from '@saagardrishti/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -73,12 +74,16 @@ export interface FamilyKit {
   sayHome: () => void;
   later: (hours: number) => void;
   stop: () => void;
+  /** The server can ask about the forecast too. */
+  recordAvailable: boolean;
+  answer: (sea: SeaAnswer) => void;
 }
 
 /** The trip this phone has shared with the family, if any. */
 export function useFamilyTrip(): FamilyKit {
   const [available, setAvailable] = useState(false);
   const [placeAvailable, setPlaceAvailable] = useState(false);
+  const [recordAvailable, setRecordAvailable] = useState(false);
   const [placeProblem, setPlaceProblem] = useState(false);
   const [kept, setKept] = useState<Kept | null>(null);
   const [busy, setBusy] = useState(false);
@@ -105,9 +110,10 @@ export function useFamilyTrip(): FamilyKit {
     const ask = (): void => {
       api
         .familyReady(abort.signal)
-        .then(({ ready, place }) => {
+        .then(({ ready, place, record }) => {
           setAvailable(ready);
           setPlaceAvailable(place);
+          setRecordAvailable(record);
           window.removeEventListener('online', ask);
         })
         .catch(() => undefined);
@@ -266,6 +272,13 @@ export function useFamilyTrip(): FamilyKit {
         const trip = await api.comeLater(kept.ownerKey, backBy);
         setNow(Date.now());
         keep({ ...(latest.current ?? kept), trip });
+      }),
+    recordAvailable,
+    answer: (sea) =>
+      void run(async () => {
+        if (!kept) return;
+        await api.answerForecast(kept.ownerKey, sea);
+        keep({ ...kept, trip: { ...kept.trip, ask: null } });
       }),
     stop: () =>
       void run(async () => {

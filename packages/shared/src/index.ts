@@ -29,3 +29,4 @@ export * from './officialLinks';
 export * from './providers';
 export * from './simulation';
 export * from './family';
+export * from './forecastRecord';

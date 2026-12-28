@@ -16,6 +16,7 @@ import {
   type DataClass,
   type FamilyTrip,
   type FamilyTripKeys,
+  type ForecastRecord,
   type ProvidersResponse,
   type GeofenceReport,
   type GeofenceSimulation,
@@ -46,6 +47,7 @@ import {
   type WeatherForecast,
   type WindField,
   type ZoneRule,
+  type SeaAnswer,
 } from '@saagardrishti/shared';
 
 import { reportReach } from './reach';
@@ -831,11 +833,18 @@ export async function simulateZones(
 /** Off until the server's database has the table for it; unread counts as off. */
 export async function familyReady(
   signal?: AbortSignal,
-): Promise<{ ready: boolean; place: boolean }> {
-  const found = await request<{ ready: boolean; place?: boolean }>(API_ROUTES.familyReady, {
-    ...(signal ? { signal } : {}),
-  });
-  return { ready: found.ready === true, place: found.place === true };
+): Promise<{ ready: boolean; place: boolean; record: boolean }> {
+  const found = await request<{ ready: boolean; place?: boolean; record?: boolean }>(
+    API_ROUTES.familyReady,
+    {
+      ...(signal ? { signal } : {}),
+    },
+  );
+  return {
+    ready: found.ready === true,
+    place: found.place === true,
+    record: found.record === true,
+  };
 }
 
 export function shareFamilyTrip(body: {
@@ -867,6 +876,20 @@ export const showFamilyPlace = (
   ownerKey: string,
   fix: { point: GeoPoint; accuracyM: number; ageSeconds: number } | null,
 ): Promise<FamilyTrip> => familyTrip(API_ROUTES.familyPlace, { ownerKey, fix });
+/** Whether the sea was as forecast, asked once after a trip. */
+export async function answerForecast(ownerKey: string, answer: SeaAnswer): Promise<void> {
+  await request(API_ROUTES.familyAnswer, { method: 'POST', body: { ownerKey, answer } });
+}
+export const forecastRecord = async (
+  harbour: string,
+  signal?: AbortSignal,
+): Promise<ForecastRecord> =>
+  (
+    await request<{ record: ForecastRecord }>(
+      `${API_ROUTES.familyRecord}?${new URLSearchParams({ harbour }).toString()}`,
+      { ...(signal ? { signal } : {}) },
+    )
+  ).record;
 export async function endFamilyTrip(ownerKey: string): Promise<void> {
   await request(API_ROUTES.familyEnd, { method: 'POST', body: { ownerKey } });
 }

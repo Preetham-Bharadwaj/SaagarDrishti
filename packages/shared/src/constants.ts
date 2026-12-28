@@ -67,6 +67,8 @@ export const API_ROUTES = {
   familyHome: '/api/v1/family/home',
   familyLater: '/api/v1/family/later',
   familyPlace: '/api/v1/family/place',
+  familyAnswer: '/api/v1/family/answer',
+  familyRecord: '/api/v1/family/record',
   familyEnd: '/api/v1/family/end',
 
   authOptions: '/api/v1/auth/options',

@@ -1,24 +1,34 @@
 'use client';
 
-import { FAMILY_RULES, type GeoPoint } from '@saagardrishti/shared';
+import { FAMILY_RULES, SEA_ANSWERS, type GeoPoint, type SeaAnswer } from '@saagardrishti/shared';
 import { useState, type FormEvent } from 'react';
 
+import { ForecastRecordNote } from './ForecastRecordNote';
 import type { FamilyKit } from '@/hooks/useFamilyTrip';
-import { uiText } from '@/lib/i18n';
+import { uiText, type UiKey } from '@/lib/i18n';
 import { dayText } from '@/lib/tripContext';
 
 const HOUR = 3_600_000;
-const main =
+export const CARD_MAIN =
   'flex min-h-11 w-full items-center justify-center rounded-xl bg-ocean px-4 text-sm font-semibold text-white hover:bg-ocean-dark disabled:opacity-60';
-const small =
+export const CARD_SMALL =
   'min-h-11 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-ink hover:border-ocean disabled:opacity-60';
-const field =
+export const CARD_FIELD =
   'mt-1 block min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-base text-ink focus:border-ocean focus:outline-none';
 
 /** The value a time field wants: the phone's own clock, without a zone. */
 export function fieldTime(at: number): string {
   return new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
+
+/** Six hours from now, on the hour: a day trip, to be changed. */
+export const inSixHours = (): string => fieldTime(Math.ceil((Date.now() + 6 * HOUR) / HOUR) * HOUR);
+
+const SEA_TEXT: Record<SeaAnswer, UiKey> = {
+  calmer: 'recCalmer',
+  same: 'recSame',
+  rougher: 'recRougher',
+};
 
 /** The key is after the #, so it never reaches a server's log with the address. */
 export const familyLink = (viewKey: string, locale: string): string =>
@@ -47,13 +57,13 @@ export function FamilyTripCard({
   const [badTime, setBadTime] = useState(false);
   const [sure, setSure] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [asked, setAsked] = useState(false);
 
   const { trip, viewKey, state } = kit;
   if (!trip && !kit.available) return null;
 
   const openForm = (): void => {
-    // Six hours from now, on the hour: a day trip, to be changed.
-    setBackBy(fieldTime(Math.ceil((Date.now() + 6 * HOUR) / HOUR) * HOUR));
+    setBackBy(inSixHours());
     setOpen(true);
   };
   const submit = (event: FormEvent): void => {
@@ -77,6 +87,7 @@ export function FamilyTripCard({
         setOpen(false);
         setCopied(false);
         setSure(false);
+        setAsked(false);
       });
   };
 
@@ -119,12 +130,47 @@ export function FamilyTripCard({
             </p>
           )}
 
+          {state === 'home' && !kit.homeWaiting && trip.ask ? (
+            <div className="space-y-2 rounded-xl bg-ocean-soft p-3" data-ask>
+              <p className="text-sm font-semibold text-ink">
+                {t('recAsk', {
+                  w: trip.ask.waveM.toFixed(1),
+                  k: Math.round(trip.ask.windKmh),
+                })}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {SEA_ANSWERS.map((sea) => (
+                  <button
+                    key={sea}
+                    type="button"
+                    disabled={kit.busy}
+                    onClick={() => {
+                      setAsked(true);
+                      kit.answer(sea);
+                    }}
+                    className={CARD_SMALL}
+                  >
+                    {t(SEA_TEXT[sea])}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {state === 'home' && asked && !trip.ask ? (
+            <>
+              <p role="status" className="text-sm text-ink">
+                {t('recThanks')}
+              </p>
+              <ForecastRecordNote harbour={trip.harbour} t={t} />
+            </>
+          ) : null}
+
           {state === 'out' ? (
             <a
               href={`https://wa.me/?text=${encodeURIComponent(shared())}`}
               target="_blank"
               rel="noopener noreferrer"
-              className={main}
+              className={CARD_MAIN}
             >
               {t('famWhatsapp')}
             </a>
@@ -144,7 +190,7 @@ export function FamilyTripCard({
                 >
                   {t('famYes')}
                 </button>
-                <button type="button" onClick={() => setSure(false)} className={small}>
+                <button type="button" onClick={() => setSure(false)} className={CARD_SMALL}>
                   {t('famNo')}
                 </button>
               </div>
@@ -153,7 +199,7 @@ export function FamilyTripCard({
             <button
               type="button"
               onClick={() => setSure(true)}
-              className={`${main} bg-success hover:bg-success hover:brightness-110`}
+              className={`${CARD_MAIN} bg-success hover:bg-success hover:brightness-110`}
             >
               ✓ {t('famHome')}
             </button>
@@ -174,13 +220,13 @@ export function FamilyTripCard({
                 type="button"
                 disabled={kit.busy}
                 onClick={() => kit.show(false)}
-                className={small}
+                className={CARD_SMALL}
               >
                 {t('famShowOff')}
               </button>
             </div>
           ) : (
-            <button type="button" onClick={() => kit.show(true)} className={small}>
+            <button type="button" onClick={() => kit.show(true)} className={CARD_SMALL}>
               📍 {t('famShow')}
             </button>
           )}
@@ -196,7 +242,7 @@ export function FamilyTripCard({
                       .then(() => setCopied(true))
                       .catch(() => setCopied(false))
                   }
-                  className={small}
+                  className={CARD_SMALL}
                 >
                   {copied ? t('famCopied') : t('famCopy')}
                 </button>
@@ -204,14 +250,14 @@ export function FamilyTripCard({
                   type="button"
                   disabled={kit.busy}
                   onClick={() => kit.later(2)}
-                  className={small}
+                  className={CARD_SMALL}
                 >
                   {t('famLater', { n: 2 })}
                 </button>
               </>
             )}
             {kit.homeWaiting ? null : (
-              <button type="button" disabled={kit.busy} onClick={kit.stop} className={small}>
+              <button type="button" disabled={kit.busy} onClick={kit.stop} className={CARD_SMALL}>
                 {t('famStop')}
               </button>
             )}
@@ -226,7 +272,7 @@ export function FamilyTripCard({
               maxLength={FAMILY_RULES.harbourMax}
               value={typed ?? harbour ?? ''}
               onChange={(event) => setTyped(event.target.value)}
-              className={field}
+              className={CARD_FIELD}
             />
           </label>
           <label className="block text-sm font-medium text-ink">
@@ -236,7 +282,7 @@ export function FamilyTripCard({
               type="datetime-local"
               value={backBy}
               onChange={(event) => setBackBy(event.target.value)}
-              className={field}
+              className={CARD_FIELD}
             />
           </label>
           {badTime ? (
@@ -251,7 +297,7 @@ export function FamilyTripCard({
               autoComplete="given-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              className={field}
+              className={CARD_FIELD}
             />
           </label>
           {zone ? (
@@ -280,14 +326,15 @@ export function FamilyTripCard({
             </div>
           ) : null}
           <p className="text-xs text-muted">{t('famSeen')}</p>
-          <button type="submit" disabled={kit.busy} className={main}>
+          <button type="submit" disabled={kit.busy} className={CARD_MAIN}>
             {t('famStart')}
           </button>
         </form>
       ) : (
         <>
           <p className="text-sm text-ink">{t('famIntro')}</p>
-          <button type="button" onClick={openForm} className={main}>
+          {kit.recordAvailable && harbour ? <ForecastRecordNote harbour={harbour} t={t} /> : null}
+          <button type="button" onClick={openForm} className={CARD_MAIN}>
             {t('famStart')}
           </button>
         </>

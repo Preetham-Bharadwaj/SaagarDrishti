@@ -1,6 +1,6 @@
-import { familyState } from '@saagardrishti/shared';
+import { familyState, forecastPeak } from '@saagardrishti/shared';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { testDatabaseUrl } from './helpers/testDatabase';
 
@@ -8,12 +8,31 @@ import { testDatabaseUrl } from './helpers/testDatabase';
 const url = testDatabaseUrl('family');
 if (url) process.env.DATABASE_URL = url;
 
+/** The forecast of these tests: invented, and the same for every hour but the last. */
+const sea = { wave: 0.4 as number | null, wind: 7 as number | null, ok: true };
+const hoursOf = (hour: object) =>
+  Array.from({ length: 72 }, (_, index) => ({
+    time: new Date(Math.floor(Date.now() / 3_600_000 + index) * 3_600_000).toISOString(),
+    ...hour,
+  }));
+vi.mock('../src/datasources', async (original) => ({
+  ...(await original<object>()),
+  fetchMarineForecast: () =>
+    Promise.resolve({ ok: sea.ok, value: { hours: hoursOf({ waveHeightM: sea.wave }) } }),
+  fetchWeatherForecast: () =>
+    Promise.resolve({ ok: sea.ok, value: { hours: hoursOf({ windSpeedKmh: sea.wind }) } }),
+}));
+
 const { createApp } = await import('../src/app');
 const { pool, query } = await import('../src/db/pool');
 const { purgeFamilyTrips } = await import('../src/services/familyService');
 const app = createApp();
 
 const post = (path: string, body: object) => request(app).post(`/api/v1/family${path}`).send(body);
+/** More links than one phone may make in an hour. */
+vi.mock('express-rate-limit', () => ({
+  default: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+}));
 const inHours = (hours: number): string => new Date(Date.now() + hours * 3_600_000).toISOString();
 const trip = (over: object = {}) => ({
   name: 'Ravi',
@@ -44,6 +63,24 @@ describe('how a shared trip stands', () => {
         Date.parse(backBy) + 40 * 60_000,
       ),
     ).toBe('late');
+  });
+});
+
+describe('the highest value of a forecast', () => {
+  const hour = (n: number, wave: number | null) => ({
+    time: `2026-12-28T0${n}:00:00Z`,
+    wave,
+  });
+  const at = (n: number) => Date.parse(`2026-12-28T0${n}:00:00Z`);
+  const peak = (hours: ReturnType<typeof hour>[], from = 1, to = 3) =>
+    forecastPeak(hours, ({ wave }) => wave, at(from), at(to));
+
+  it('is of the trip only, and is not guessed when an hour is missing', () => {
+    expect(peak([hour(0, 9), hour(1, 0.4), hour(2, 0.8), hour(3, 0.5), hour(4, 9)])).toBe(0.8);
+    expect(peak([hour(1, 0.4), hour(2, null), hour(3, 0.5)])).toBeNull();
+    expect(peak([hour(1, 0.4), hour(3, 0.5)])).toBeNull();
+    expect(peak([hour(1, 0.4)])).toBeNull();
+    expect(peak([])).toBeNull();
   });
 });
 
@@ -163,10 +200,111 @@ describe.skipIf(!url)('a trip shared with the family', () => {
       const { viewKey, ownerKey } = await shared();
       const { body } = await show(ownerKey, AT_SEA).expect(200);
       expect(Object.keys(body.trip).sort()).toEqual(
-        ['backBy', 'harbour', 'homeAt', 'name', 'now', 'place', 'sharedAt', 'zone'].sort(),
+        ['ask', 'backBy', 'harbour', 'homeAt', 'name', 'now', 'place', 'sharedAt', 'zone'].sort(),
       );
       await post('/end', { ownerKey }).expect(200);
       await post('/view', { viewKey }).expect(404);
+    });
+  });
+
+  describe('whether the forecast was right', () => {
+    const HARBOUR = 'Malpe Fishing Harbour';
+    beforeAll(async () => {
+      await query('DELETE FROM forecast_answers');
+    });
+    afterAll(async () => {
+      await query('DELETE FROM forecast_answers');
+    });
+    const noted = async (ownerKey: string) => {
+      const { rows } = await query<{ wave: number | null }>(
+        'SELECT said_wave_m AS wave FROM family_trips WHERE owner_hash = sha256($1::bytea)',
+        [ownerKey],
+      );
+      return rows[0]?.wave ?? null;
+    };
+    const shared = async (over: object = {}) => {
+      const keys = (await post('/trips', trip({ harbour: HARBOUR, ...over })).expect(201)).body as {
+        viewKey: string;
+        ownerKey: string;
+      };
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return keys;
+    };
+    const back = async (ownerKey: string, hours = 3) => {
+      await query(
+        `UPDATE family_trips SET created_at = now() - make_interval(hours => $2)
+          WHERE owner_hash = sha256($1::bytea)`,
+        [ownerKey, hours],
+      );
+      return (await post('/home', { ownerKey }).expect(200)).body.trip.ask;
+    };
+
+    it('is asked of him alone, once, with the figures of that day', async () => {
+      const { viewKey, ownerKey } = await shared();
+      await vi.waitFor(async () => expect(await noted(ownerKey)).toBe(0.4));
+      expect(await back(ownerKey)).toEqual({ waveM: 0.4, windKmh: 7 });
+      expect((await post('/view', { viewKey })).body.trip.ask).toBeNull();
+      await post('/answer', { ownerKey: viewKey, answer: 'same' }).expect(404);
+      await post('/answer', { ownerKey, answer: 'safe' }).expect(400);
+      await post('/answer', { ownerKey, answer: 'same' }).expect(200);
+      const again = await post('/answer', { ownerKey, answer: 'rougher' }).expect(200);
+      expect(again.body.record).toMatchObject({ harbour: HARBOUR, answers: 1, counts: null });
+      expect((await post('/home', { ownerKey })).body.trip.ask).toBeNull();
+    });
+
+    it('is not asked without a whole forecast, a known harbour or a real trip', async () => {
+      sea.wind = null;
+      const unread = await shared();
+      sea.wind = 7;
+      sea.ok = false;
+      const failed = await shared();
+      sea.ok = true;
+      const unknown = await shared({ harbour: 'My uncle’s beach' });
+      for (const { ownerKey } of [unread, failed, unknown]) {
+        expect(await back(ownerKey)).toBeNull();
+        await post('/answer', { ownerKey, answer: 'same' }).expect(200);
+      }
+      const short = await shared();
+      await vi.waitFor(async () => expect(await noted(short.ownerKey)).toBe(0.4));
+      expect(await back(short.ownerKey, 0)).toBeNull();
+      const { rows } = await query<{ n: string }>('SELECT count(*) AS n FROM forecast_answers');
+      expect(Number(rows[0]?.n)).toBe(1);
+    });
+
+    it('covers the longer trip too, or is not asked', async () => {
+      const longer = async (wave: number | null) => {
+        const { ownerKey } = await shared();
+        await vi.waitFor(async () => expect(await noted(ownerKey)).toBe(0.4));
+        sea.wave = wave;
+        await post('/later', { ownerKey, backBy: inHours(9) }).expect(200);
+        await vi.waitFor(async () => expect(await noted(ownerKey)).toBe(wave));
+        sea.wave = 0.4;
+        return back(ownerKey);
+      };
+      expect(await longer(1.1)).toEqual({ waveM: 1.1, windKmh: 7 });
+      expect(await longer(null)).toBeNull();
+    });
+
+    it('is shown from five answers on, and forgets old ones', async () => {
+      const record = async () =>
+        (await request(app).get('/api/v1/family/record').query({ harbour: HARBOUR }).expect(200))
+          .body.record;
+      const add = (answer: string, daysAgo: number) =>
+        query(
+          `INSERT INTO forecast_answers (harbour, answer, said_wave_m, said_wind_kmh, day)
+           VALUES ($1, $2, 0.4, 7, current_date - $3::int)`,
+          [HARBOUR, answer, daysAgo],
+        );
+      await add('same', 1);
+      await add('same', 2);
+      await add('calmer', 3);
+      await add('rougher', 120);
+      expect(await record()).toMatchObject({ answers: 4, counts: null });
+      await add('rougher', 4);
+      expect(await record()).toMatchObject({
+        answers: 5,
+        counts: { calmer: 1, same: 3, rougher: 1 },
+      });
     });
   });
 
@@ -205,7 +343,6 @@ describe.skipIf(!url)('a trip shared with the family', () => {
 
 describe.skipIf(!url)('a server whose database has no such table', () => {
   it('says it is not set up, and nothing else breaks', async () => {
-    const { vi } = await import('vitest');
     vi.resetModules();
     vi.doMock('../src/db/pool', () => ({
       query: () => Promise.resolve({ rows: [{ there: false }] }),
@@ -213,6 +350,8 @@ describe.skipIf(!url)('a server whose database has no such table', () => {
     const family = await import('../src/services/familyService');
     expect(await family.familyReady()).toBe(false);
     expect(await family.familyPlaceReady()).toBe(false);
+    expect(await family.familyRecordReady()).toBe(false);
+    await expect(family.noteForecast('x', 'Malpe', new Date())).resolves.toBeUndefined();
     await expect(family.viewTrip('x')).rejects.toMatchObject({ code: 'NOT_CONFIGURED' });
     await expect(family.purgeFamilyTrips()).resolves.toBeUndefined();
     vi.doUnmock('../src/db/pool');

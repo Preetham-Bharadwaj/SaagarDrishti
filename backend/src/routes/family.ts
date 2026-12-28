@@ -1,13 +1,16 @@
-import { FAMILY_RULES } from '@saagardrishti/shared';
+import { FAMILY_RULES, SEA_ANSWERS } from '@saagardrishti/shared';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 
 import {
+  answerForecast,
   comeLater,
   endTrip,
   familyPlaceReady,
   familyReady,
+  familyRecordReady,
+  forecastRecord,
   hidePlace,
   sayHome,
   shareTrip,
@@ -69,13 +72,20 @@ const PlaceBody = OwnerBody.extend({
     })
     .nullable(),
 });
+const AnswerBody = OwnerBody.extend({ answer: z.enum(SEA_ANSWERS) });
+const RecordQuery = z.object({
+  harbour: z.string().trim().min(1).max(FAMILY_RULES.harbourMax),
+});
 const LaterBody = OwnerBody.extend({ backBy: BackBy });
 
 familyRouter.get(
   '/ready',
   asyncRoute(async (_req, res) => {
     const ready = await familyReady();
-    res.json({ ready, place: ready && (await familyPlaceReady()) });
+    const [place, record] = ready
+      ? await Promise.all([familyPlaceReady(), familyRecordReady()])
+      : [false, false];
+    res.json({ ready, place, record });
   }),
 );
 
@@ -116,6 +126,22 @@ familyRouter.post(
   asyncRoute(async (req, res) => {
     const { ownerKey, fix } = parseOrThrow(PlaceBody, req.body ?? {});
     res.json({ trip: await (fix ? showPlace(ownerKey, fix) : hidePlace(ownerKey)) });
+  }),
+);
+
+familyRouter.post(
+  '/answer',
+  asyncRoute(async (req, res) => {
+    const { ownerKey, answer } = parseOrThrow(AnswerBody, req.body ?? {});
+    res.json({ record: await answerForecast(ownerKey, answer) });
+  }),
+);
+
+familyRouter.get(
+  '/record',
+  asyncRoute(async (req, res) => {
+    const { harbour } = parseOrThrow(RecordQuery, req.query);
+    res.json({ record: await forecastRecord(harbour) });
   }),
 );
 

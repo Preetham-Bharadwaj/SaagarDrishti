@@ -118,7 +118,7 @@ export type WarningsAbout = { name: string | null } | 'india';
 const CLOSE_KM = 100;
 
 /** For the sea or the shore here, and not a land warning or one drawn far away. */
-const isClose = (alert: MarineAlert): boolean =>
+export const isClose = (alert: MarineAlert): boolean =>
   bearsOnTrip(alert) && (alert.distanceKm ?? 0) <= CLOSE_KM;
 
 function formatWhen(iso: string | null, locale: string): string | null {

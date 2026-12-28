@@ -25,6 +25,7 @@ const trip = (over: Partial<FamilyTrip> = {}): FamilyTrip => ({
   backBy: new Date(NOW + 60 * MINUTE).toISOString(),
   homeAt: null,
   place: null,
+  ask: null,
   now: new Date(NOW).toISOString(),
   ...over,
 });
@@ -69,7 +70,9 @@ describe('the words', () => {
 
 describe('the card', () => {
   it('is not there while the server cannot keep a trip, or does not say', async () => {
-    const ready = vi.spyOn(api, 'familyReady').mockResolvedValue({ ready: false, place: false });
+    const ready = vi
+      .spyOn(api, 'familyReady')
+      .mockResolvedValue({ ready: false, place: false, record: false });
     const { container, unmount } = render(<Card />);
     await wait();
     expect(container.innerHTML).toBe('');
@@ -81,7 +84,7 @@ describe('the card', () => {
   });
 
   it('makes a link whose key is after the #, and shows no key of his own', async () => {
-    vi.spyOn(api, 'familyReady').mockResolvedValue({ ready: true, place: false });
+    vi.spyOn(api, 'familyReady').mockResolvedValue({ ready: true, place: false, record: false });
     const share = vi.spyOn(api, 'shareFamilyTrip').mockResolvedValue({ ...keys, trip: trip() });
     render(<Card />);
     await wait();
@@ -98,7 +101,7 @@ describe('the card', () => {
   });
 
   it('refuses a time that has gone by', async () => {
-    vi.spyOn(api, 'familyReady').mockResolvedValue({ ready: true, place: false });
+    vi.spyOn(api, 'familyReady').mockResolvedValue({ ready: true, place: false, record: false });
     const share = vi.spyOn(api, 'shareFamilyTrip');
     render(<Card />);
     await wait();
@@ -162,7 +165,7 @@ describe('showing where he is', () => {
         clearWatch: cleared,
       },
     });
-    vi.spyOn(api, 'familyReady').mockResolvedValue({ ready: true, place: true });
+    vi.spyOn(api, 'familyReady').mockResolvedValue({ ready: true, place: true, record: false });
   });
   afterEach(() => {
     // The page closes first: it still has a location to let go of.

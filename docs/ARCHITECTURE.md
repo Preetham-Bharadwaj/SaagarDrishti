@@ -388,6 +388,15 @@ It is a reminder and not a rescue service, and says so: nothing is sent to anybo
 - A trip is deleted a day after coming home, or a week
   after the return time if nobody closed it.
 
+**Was the forecast right?** (migration 019) When a trip is shared, the highest waves and wind
+forecast for it are noted, only if every hour was read. Once he is back, his phone asks how
+the sea was. The answer is kept with the harbour, the day and the figures, and without any
+link to the trip or the phone. From five answers in 90 days the harbour's record is shown.
+It is what fishermen said, and it never changes the safety advice.
+
+**The trip card picture** is drawn on the phone (`frontend/src/lib/tripPicture.ts`) and sent
+to no server. What was not read is "not known". It holds no name, position or family link.
+
 ## Geofencing and boundaries
 
 Lines and areas are stored apart: `maritime_lines` (treaty and award lines, research
@@ -458,6 +467,7 @@ map cannot show today while the answer is about tomorrow.
 | `pfz_snapshots`                  | Durable INCOIS advisory snapshots for the cached fallback                                                                                    |
 | `safety_monitors`                | One running safety watch: alerts and distances to zones, never a position. Expires after 6 idle hours                                        |
 | `family_trips`                   | Trips shared with the family by link: harbour, return time, hashes of two keys, and the last place if he shows it                            |
+| `forecast_answers`               | How the sea was beside the forecast: harbour, day, figures and answer, for a year                                                            |
 | `external_cache`                 | Cross-instance response cache                                                                                                                |
 | `source_health`                  | Per-source success/failure counters for the dashboard                                                                                        |
 | `agent_runs`                     | Per-agent telemetry behind the dashboard's activity panel                                                                                    |

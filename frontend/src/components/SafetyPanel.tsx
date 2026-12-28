@@ -32,6 +32,8 @@ interface SafetyPanelProps {
   onEmergency: () => void;
   /** "Tell my family", where the server can keep a trip. */
   family?: ReactNode;
+  /** The trip card as a picture. Under the warnings, which come first. */
+  picture?: ReactNode;
 }
 
 /**
@@ -56,6 +58,7 @@ export function SafetyPanel({
   onUseGps,
   onEmergency,
   family,
+  picture,
 }: SafetyPanelProps) {
   const t = uiText(locale);
   return (
@@ -101,6 +104,8 @@ export function SafetyPanel({
         {...(onChoosePlace ? { onChoosePlace } : {})}
         {...(onUseGps ? { onUseGps } : {})}
       />
+
+      {picture}
 
       <OfficialLinks state={coast} locale={locale} />
 
