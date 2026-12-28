@@ -164,6 +164,19 @@ describe.skipIf(!url)('a trip shared with the family', () => {
       expect(out.body.trip).toMatchObject({ homeAt: null, place: { ashore: false } });
     });
 
+    it('does not call a boat that is still leaving "back"', async () => {
+      const { viewKey, ownerKey } = await shared();
+      // Three km out, then a fix that jumps back to the harbour, then on to the sea.
+      const leaving = { ...spot(), longitude: harbour.longitude - 3 / 108.2 };
+      for (const point of [spot(), leaving, spot(), leaving]) {
+        await show(ownerKey, point).expect(200);
+        expect((await place(viewKey)).ashore).toBe(false);
+      }
+      await show(ownerKey, AT_SEA).expect(200);
+      await show(ownerKey, spot()).expect(200);
+      expect((await place(viewKey)).ashore).toBe(true);
+    });
+
     it('counts at the shore about when he was due, though the app was shut at sea', async () => {
       const { viewKey, ownerKey } = await shared({ backBy: inHours(0.5) });
       await show(ownerKey, spot()).expect(200);

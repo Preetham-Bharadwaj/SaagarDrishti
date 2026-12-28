@@ -382,7 +382,7 @@ It is a reminder and not a rescue service, and says so: nothing is sent to anybo
   track, erased when he turns it off or says that he is back. The browser gives a position only
   while the app is open on the screen, so the place always has its time, and after 15 minutes the
   page says that it is old. Needs migration 018; without it only the map is missing.
-- A phone back at the shore (within 2 km of a harbour, or on land) after being more than 2 km out is
+- A phone back at the shore (within 2 km of a harbour, or on land) after being more than 4 km out is
   shown as "the phone is back near …" instead of "late", with the advice to call: a phone at the
   shore is not a person who is safe. The app then asks him whether he is back.
 - A trip is deleted a day after coming home, or a week

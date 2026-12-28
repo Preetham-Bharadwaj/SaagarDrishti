@@ -303,8 +303,13 @@ export async function comeLater(ownerKey: string, backBy: Date): Promise<FamilyT
   return toTrip(rows[0]);
 }
 
-/** Nearer than this to a harbour is at it; farther than this from land is out at sea. */
+/** Nearer than this to a harbour is at it. */
 const SHORE_M = 2_000;
+/**
+ * Farther than this from land and from every harbour is out at sea. Well beyond `SHORE_M`,
+ * so that a boat that is leaving, or a rough fix, is not taken for one that is back.
+ */
+const SEA_M = 4_000;
 
 /**
  * Where the phone is now. An older place than the one known changes nothing. The time is
@@ -328,7 +333,9 @@ export async function showPlace(
               seen.accurate AND ((SELECT name FROM harbour) IS NOT NULL OR EXISTS (
                 SELECT 1 FROM land_areas l WHERE ST_Intersects(l.geom, seen.g))) AS shore,
               seen.accurate AND NOT EXISTS (
-                SELECT 1 FROM land_areas l WHERE ST_DWithin(l.geom, seen.g, $7)) AS sea
+                SELECT 1 FROM land_areas l WHERE ST_DWithin(l.geom, seen.g, $8))
+              AND NOT EXISTS (
+                SELECT 1 FROM coastal_features f WHERE ST_DWithin(f.geom, seen.g, $8)) AS sea
          FROM seen
      )
      UPDATE family_trips t
@@ -348,6 +355,7 @@ export async function showPlace(
       fix.ageSeconds,
       FAMILY_RULES.accurateM,
       SHORE_M,
+      SEA_M,
     ],
   );
   return rows[0] ? toTrip(rows[0]) : ownTrip(ownerKey);
