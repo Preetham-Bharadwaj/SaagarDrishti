@@ -239,6 +239,12 @@ const EnvSchema = z.object({
   /** How often the background poller refreshes official alerts, in seconds. 0 disables it. */
   ALERT_POLL_INTERVAL_SECONDS: z.coerce.number().int().min(0).default(900),
 
+  /*
+   * Deletes chats nobody can open any more (`clearOldChats`). Off, they are only
+   * counted in the log, so that the number is seen before anything is gone.
+   */
+  DELETE_OLD_CHATS: booleanString.default(false),
+
   // --- Safety watch ----------------------------------------------------------
   // How often a phone with the watch running is checked, in seconds.
   SAFETY_CHECK_INTERVAL_SECONDS: z.coerce.number().int().min(30).max(600).default(45),
@@ -306,6 +312,7 @@ export const env = {
     secure: raw.NODE_ENV === 'production' || raw.COOKIE_SAMESITE === 'none',
   },
   adminToken: raw.ADMIN_TOKEN,
+  deleteOldChats: raw.DELETE_OLD_CHATS,
 
   auth: {
     /**

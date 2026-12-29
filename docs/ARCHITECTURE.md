@@ -91,6 +91,10 @@ by position, because INCOIS ids are not stable.
 A signed-out conversation belongs to the browser that started it, and a signed-in
 one to its account. Knowing a conversation's id gives no access to it. The two
 are never merged by guessing: signing in starts with the account's own chats.
+A signed-out browser's access ends after 30 days, and then nobody can open its
+chats. With `DELETE_OLD_CHATS=true` those are deleted once their last message is
+30 days old as well (`clearOldChats`); without it they are only counted in the
+log, once a day. Chats of an account are never touched.
 
 Zones and a route are remembered with the place they were worked out for. Once
 the place of a new question is known, whatever belongs to another harbour or

@@ -206,6 +206,61 @@ describe.skipIf(!usable)('conversation ownership', () => {
     expect((await query('SELECT 1 FROM chat_sessions WHERE id = $1', [old])).rows).toHaveLength(1);
   });
 
+  it('deletes only chats without an owner and without a message for a month', async () => {
+    const { clearOldChats } = await import('../src/services/visitorService');
+    const c = request.agent(app);
+    const chats = {
+      gone: await start(c),
+      recentMessage: await start(c),
+      justSignedOut: await start(c),
+      visitor: await start(c),
+      account: await start(c),
+    };
+    for (const id of [chats.gone, chats.recentMessage, chats.visitor]) await say(c, id);
+    const old = `now() - interval '31 days'`;
+    const { gone, recentMessage, justSignedOut, visitor, account } = chats;
+    const email = `t-${randomUUID()}@example.test`;
+    emails.push(email);
+    await query(
+      `WITH owner AS (INSERT INTO users (email, display_name, password_hash)
+                      VALUES ($1, 'Test', 'not used') RETURNING id)
+       UPDATE chat_sessions SET visitor_hash = NULL, user_id = owner.id FROM owner
+        WHERE chat_sessions.id = $2`,
+      [email, account],
+    );
+    await query(`UPDATE chat_messages SET created_at = ${old} WHERE session_id = ANY($1::uuid[])`, [
+      [gone, visitor],
+    ]);
+    await query(
+      `UPDATE chat_messages SET created_at = now() - interval '29 days' WHERE session_id = $1`,
+      [recentMessage],
+    );
+    await query(`UPDATE chat_sessions SET created_at = ${old} WHERE id = ANY($1::uuid[])`, [
+      [gone, recentMessage, visitor, account],
+    ]);
+    // As the database does it when the credential ends: `updated_at` becomes today.
+    await query('UPDATE chat_sessions SET visitor_hash = NULL WHERE id = ANY($1::uuid[])', [
+      [gone, recentMessage, justSignedOut],
+    ]);
+    const left = async (): Promise<string[]> => {
+      const { rows } = await query<{ id: string }>(
+        'SELECT id FROM chat_sessions WHERE id = ANY($1::uuid[])',
+        [Object.values(chats)],
+      );
+      return rows.map(({ id }) => id).sort();
+    };
+
+    // Counted first: nothing goes until it is switched on.
+    expect(await clearOldChats()).toMatchObject({ counted: 1, deleted: 0 });
+    expect(await left()).toEqual(Object.values(chats).sort());
+
+    expect((await clearOldChats(true)).deleted).toBe(1);
+    expect(await left()).toEqual([recentMessage, justSignedOut, visitor, account].sort());
+    expect(
+      (await query('SELECT 1 FROM chat_messages WHERE session_id = $1', [gone])).rows,
+    ).toHaveLength(0);
+  });
+
   it('ends with the credential', async () => {
     const c = request.agent(app);
     const id = await start(c);

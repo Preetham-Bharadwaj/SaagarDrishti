@@ -11,7 +11,7 @@ import { listActiveAlerts, refreshAlerts } from '../services/alertService';
 import { listFeatures } from '../services/geoService';
 import { purgeExpiredMonitors } from '../services/safetyMonitor';
 import { purgeFamilyTrips } from '../services/familyService';
-import { purgeExpiredCredentials } from '../services/visitorService';
+import { clearOldChats, purgeExpiredCredentials } from '../services/visitorService';
 import { logger } from '../utils/logger';
 
 /**
@@ -88,6 +88,10 @@ async function tick(): Promise<void> {
     if (pruned > 0) {
       logger.debug({ pruned }, 'Pruned expired cache entries');
     }
+    // By itself: housekeeping that fails must not have the warnings read again.
+    await clearOldChats().catch((error: unknown) =>
+      logger.warn({ err: error }, 'Old chats were not looked through'),
+    );
   } catch (error) {
     logger.error({ err: error }, 'Alert poll failed');
     // One lost connection must not leave the warnings unread for a quarter of an hour.
