@@ -2085,7 +2085,7 @@ export default function HomePage() {
           </div>
           {/* Under every panel: whoever is listened to can always see it and end it. */}
           {talking ? (
-            <div className="shrink-0 px-3 pt-1 pb-2">
+            <div className="shrink-0 px-3 pt-1 pb-2 lg:px-4">
               <VoicePanel
                 conversation={talk}
                 onEmergency={() => setEmergency(true)}

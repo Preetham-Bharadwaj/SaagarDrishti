@@ -132,7 +132,7 @@ export function TalkButton({
 
   return (
     // On a phone it stands beside the message box, as a round microphone.
-    <div className="mb-2 max-lg:contents">
+    <div className="mb-3 max-lg:contents">
       <button
         ref={button}
         type="button"

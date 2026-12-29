@@ -143,7 +143,16 @@ export const MapMarks = memo(function MapMarks({
           a.zone.rank - b.zone.rank,
       );
     const zoneGroups = groupPlaced(zoneItems, GROUP_RADIUS[detail]);
-    // The harbour being left from, and the boat, are never under a number.
+    const alertGroups = groupPlaced(
+      alerts
+        .flatMap((alert) =>
+          alert.centroid ? [{ id: alert.id, alert, ...xy(at(alert.centroid)) }] : [],
+        )
+        .sort((a, b) => SEVERITY.indexOf(b.alert.severity) - SEVERITY.indexOf(a.alert.severity)),
+      detail === 'country' ? 60 : 38,
+    );
+    // The harbour being left from, the boat and a warning are never under a number,
+    // nor a number under them: the number moves aside.
     const fixed = [
       ...harbours
         .filter(({ properties }) => keyHarbourIds.has(properties.id))
@@ -152,6 +161,7 @@ export const MapMarks = memo(function MapMarks({
         ),
       ...(position ? [at(position)] : []),
       ...(asked ? [at(asked.point)] : []),
+      ...alertGroups.map(({ lead }) => ({ x: lead.x, y: lead.y })),
     ];
     const zonePlaces = new Map<string, [number, number]>();
     for (const { lead, members } of zoneGroups) {
@@ -167,14 +177,6 @@ export const MapMarks = memo(function MapMarks({
       taken.push(boxAround(lead.x, lead.y, lead.id === selectedId ? 40 : alone ? 30 : 46));
     }
 
-    const alertGroups = groupPlaced(
-      alerts
-        .flatMap((alert) =>
-          alert.centroid ? [{ id: alert.id, alert, ...xy(at(alert.centroid)) }] : [],
-        )
-        .sort((a, b) => SEVERITY.indexOf(b.alert.severity) - SEVERITY.indexOf(a.alert.severity)),
-      detail === 'country' ? 60 : 38,
-    );
     for (const { lead } of alertGroups) taken.push(boxAround(lead.x, lead.y, 32));
 
     const harbourItems = harbours

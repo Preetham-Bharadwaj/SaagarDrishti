@@ -652,7 +652,7 @@ export function ChatPanel({
       {error ? (
         <p
           role="alert"
-          className="mx-3 mb-1 shrink-0 rounded-xl bg-danger-soft px-3 py-2 text-sm font-medium text-danger-ink"
+          className="mx-3 mb-1 shrink-0 rounded-xl bg-danger-soft px-3 py-2 text-sm font-medium text-danger-ink lg:mx-4"
         >
           {error}
         </p>
@@ -660,7 +660,7 @@ export function ChatPanel({
 
       <form
         onSubmit={handleSubmit}
-        className={`shrink-0 px-3 pt-1 pb-2 max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:items-end max-lg:gap-x-2 max-lg:pb-1.5 ${talking ? 'max-lg:hidden' : 'max-lg:grid'}`}
+        className={`shrink-0 px-3 pt-1 pb-2 lg:px-4 lg:pt-2 lg:pb-3 max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:items-end max-lg:gap-x-2 max-lg:pb-1.5 ${talking ? 'max-lg:hidden' : 'max-lg:grid'}`}
       >
         {talking ? null : talkButton}
         <div className="flex items-end gap-1.5 rounded-3xl border border-line bg-surface p-1.5 shadow-float focus-within:border-ocean max-lg:p-0.5 max-lg:shadow-soft">
@@ -701,7 +701,7 @@ export function ChatPanel({
           </button>
         </div>
         {/* Said once, here, and always in view, instead of under every answer. */}
-        <p className="mt-1.5 px-2 text-xs leading-snug text-muted max-lg:order-4 max-lg:col-span-2 max-lg:mt-1 max-lg:text-[11px] max-lg:leading-tight">
+        <p className="mt-1.5 px-2 text-xs leading-snug text-muted lg:mt-2 max-lg:order-4 max-lg:col-span-2 max-lg:mt-1 max-lg:text-[11px] max-lg:leading-tight">
           ⚠ {t('safetyDisclaimer')}
         </p>
       </form>

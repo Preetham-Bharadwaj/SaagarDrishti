@@ -2,6 +2,7 @@ import {
   rankPfz,
   SUPPORTED_LOCALES,
   type CommunityLayer,
+  type MarineAlert,
   type OceanField,
   type PfzAdvisory,
   type Position,
@@ -9,6 +10,7 @@ import {
   type WindField,
 } from '@saagardrishti/shared';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import L from 'leaflet';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LayerPanel, layerReadings } from '@/components/map/LayerPanel';
@@ -232,6 +234,32 @@ describe('what each zoom shows', () => {
     expect(all('.zone-group')).toHaveLength(1);
     expect(all('.zone-group')[0]?.textContent).toContain('3');
     expect(all('.map-word').some((word) => /\d km/.test(word.textContent ?? ''))).toBe(false);
+  });
+
+  it('moves a zone aside from a warning, so neither covers the other', () => {
+    const ranked = rankPfz([zone('z1', 0.4)], CHENNAI, []);
+    const warning: MarineAlert = {
+      id: 'w1',
+      kind: 'high_wave',
+      severity: 'severe',
+      headline: 'Test warning',
+      description: null,
+      areas: ['Test district'],
+      issuedBy: 'Test issuer',
+      issuedAt: null,
+      effectiveFrom: null,
+      expiresAt: null,
+      polygon: null,
+      centroid: ranked[0]!.point,
+      sourceId: 'test',
+      sourceUrl: null,
+    };
+    const { all } = map({ rankedPfz: ranked, alerts: [warning] });
+    const placeOf = (sign: string) => {
+      const marker = all(sign)[0]?.closest<HTMLElement>('.leaflet-marker-icon');
+      return L.DomUtil.getPosition(marker!);
+    };
+    expect(placeOf('.alert-mark').distanceTo(placeOf('.zone-mark'))).toBeGreaterThan(28);
   });
 
   it('fits nearby results without stretching to the other coast', () => {
