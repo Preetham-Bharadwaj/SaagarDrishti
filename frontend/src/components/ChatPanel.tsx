@@ -516,7 +516,7 @@ export function ChatPanel({
               {(mode === 'sea' ? WELCOME_SEA : WELCOME_SHORE).map(welcomeCard)}
             </div>
             <details className="group">
-              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm font-medium text-ocean">
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm font-medium text-ocean-dark">
                 {t('wMore')}
                 <span aria-hidden className="transition group-open:rotate-180">
                   ▾
