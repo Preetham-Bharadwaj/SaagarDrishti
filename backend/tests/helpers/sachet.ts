@@ -21,7 +21,7 @@ export interface TestEntry {
   raw?: string | number;
 }
 
-const BASE = 'https://sachet.test/FetchXMLFile?identifier=';
+const BASE = 'https://sachet.test.gov.in/FetchXMLFile?identifier=';
 /** Off Mangaluru, around 12.9 N 74.6 E. */
 export const COAST = '12.5,74.2 13.3,74.2 13.3,75.0 12.5,75.0 12.5,74.2';
 

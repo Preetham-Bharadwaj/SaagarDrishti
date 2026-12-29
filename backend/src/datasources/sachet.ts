@@ -214,6 +214,10 @@ interface RssFeed {
   unreadable: number;
 }
 
+/** A web address, or nothing: a link can also be a script, and this one is shown. */
+const webLink = (link: string | null): string | null =>
+  link && /^https?:\/\//i.test(link) ? link : null;
+
 function parseXmlRssItems(xml: string): RssFeed {
   const document = parser.parse(xml) as Record<string, unknown>;
   const rss = document.rss as { channel?: { item?: unknown } } | undefined;
@@ -223,7 +227,7 @@ function parseXmlRssItems(xml: string): RssFeed {
 
   const read = items.flatMap<RssItem>((item) => {
     const title = textOf(item?.title);
-    const link = textOf(item?.link);
+    const link = webLink(textOf(item?.link));
     if (!title && !link) {
       return [];
     }
@@ -255,7 +259,7 @@ function parseHtmlFeedItems(html: string): RssFeed {
     items.push({
       title: match[2]?.trim() || null,
       description: null,
-      link: match[1]?.trim().replace(/&amp;/g, '&') || null,
+      link: webLink(match[1]?.trim().replace(/&amp;/g, '&') ?? null),
       pubDate: match[3]?.trim() ?? null,
     });
   }
@@ -540,10 +544,17 @@ async function mapLimited<T, R>(
   return results;
 }
 
-const isCapLink = (link: string): boolean =>
+/**
+ * Details are fetched from the feed's own server or another government one. The
+ * list is outside text, and this server can reach addresses a stranger cannot.
+ */
+function isCapLink(link: string): boolean {
   // NDMA's real detail links are `FetchXMLFile?identifier=…`, with no `.xml`
   // extension; some other CAP publishers use a literal `.xml` link.
-  /\.xml(\?|$)/i.test(link) || /FetchXMLFile/i.test(link);
+  if (!/\.xml(\?|$)/i.test(link) && !/FetchXMLFile/i.test(link)) return false;
+  const host = URL.canParse(link) ? new URL(link).host : '';
+  return host === new URL(env.sources.sachetFeedUrl).host || /\.(gov|nic)\.in$/.test(host);
+}
 
 /**
  * Pulls the national alert feed and reads every entry in it.

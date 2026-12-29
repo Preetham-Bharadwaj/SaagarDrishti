@@ -46,6 +46,11 @@ function toHttpError(error: unknown): HttpError {
     return HttpError.databaseUnavailable();
   }
 
+  // A NUL character, which no text column can hold: only ever in a made-up request.
+  if (error instanceof DatabaseError && (error.code === '22021' || error.code === '22P05')) {
+    return HttpError.badRequest('The text contains an invalid character');
+  }
+
   // Lost on the way, no answer within the limit, or no connection to be had in time.
   if (
     connectionLost(error) ||

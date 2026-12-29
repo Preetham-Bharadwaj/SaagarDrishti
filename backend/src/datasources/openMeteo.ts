@@ -130,6 +130,13 @@ const WEATHER_VARIABLES = [
  */
 const OVER_SEA = { cell_selection: 'sea' } as const;
 
+/**
+ * How long an answer waits for these forecasts. They come in a second or two. A service
+ * that takes requests and never replies used to hold the answer past its own time limit,
+ * so that neither the backup nor the copy from before was ever reached.
+ */
+const PATIENCE_MS = 8_000;
+
 function cacheKey(prefix: string, location: GeoPoint, days: number): string {
   // Round to ~1 km so nearby requests share a cache entry.
   return `${prefix}:${location.latitude.toFixed(2)}:${location.longitude.toFixed(2)}:${days}`;
@@ -150,6 +157,8 @@ export async function fetchMarineForecast(
   return fetchJson<MarineForecast>({
     sourceId: 'open-meteo-marine',
     url,
+    places: 1,
+    patienceMs: PATIENCE_MS,
     cacheKey: cacheKey('om-marine-swell', location, forecastDays),
     ttlSeconds: 1800,
     parse: toMarineForecast,
@@ -359,6 +368,8 @@ async function fetchOpenMeteoWeather(
   return fetchJson<WeatherForecast>({
     sourceId: 'open-meteo-forecast',
     url,
+    places: 1,
+    patienceMs: PATIENCE_MS,
     cacheKey: cacheKey('om-weather-sea', location, forecastDays),
     ttlSeconds: 1800,
     parse: toWeatherForecast,
@@ -463,6 +474,8 @@ async function fetchMany<T>(
   if (missing.length > 0) {
     const outcome = await fetchJson<T[]>({
       sourceId: feed.sourceId,
+      places: missing.length,
+      patienceMs: PATIENCE_MS,
       url: buildUrl(feed.url, {
         latitude: missing.map(([, cell]) => cell.latitude).join(','),
         longitude: missing.map(([, cell]) => cell.longitude).join(','),

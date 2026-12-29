@@ -94,6 +94,9 @@ this repository was built. None requires an API key.
   until 00:00 UTC (5:30 am IST). On shared hosting that address is shared, so
   others can use it up. Seen on 26 December 2026 from a shared cloud address: HTTP
   429, "Daily API request limit exceeded. Please try again tomorrow."
+- One visitor may use 3,000 of them a day (`utils/forecastAllowance.ts`), so that
+  nobody can leave the others without a forecast. A ten-hour trip with the safety
+  watch on takes up to about 600.
 
 ### MET Norway — backup for wind and rain
 

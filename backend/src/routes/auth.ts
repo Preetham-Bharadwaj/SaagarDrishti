@@ -6,6 +6,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth';
+import { visitorLimiter } from '../middleware/rateLimiter';
 import { endVisitor } from '../middleware/requester';
 import {
   authenticate,
@@ -31,17 +32,11 @@ export const authRouter: Router = Router();
  * The global limit is sized for a chat UI; it would allow thousands of
  * password guesses an hour.
  */
-const credentialLimiter = rateLimit({
-  windowMs: 15 * 60_000,
-  limit: 10,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  handler: (_req, _res, next) => {
-    next(
-      new HttpError(429, 'RATE_LIMITED', 'Too many attempts. Wait fifteen minutes and try again.'),
-    );
-  },
-});
+const credentialLimiter = visitorLimiter(
+  15 * 60_000,
+  10,
+  'Too many attempts. Wait fifteen minutes and try again.',
+);
 
 /**
  * Wrong passwords for one account, from wherever they come: the limit above
@@ -111,15 +106,11 @@ const GoogleBody = z.object({
  * "Send me an email" endpoints: a tighter hourly limit on top of the per-
  * address gap in authService, so the form cannot be used to flood an inbox.
  */
-const emailLimiter = rateLimit({
-  windowMs: 60 * 60_000,
-  limit: 10,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  handler: (_req, _res, next) => {
-    next(new HttpError(429, 'RATE_LIMITED', 'Too many emails asked for. Try again in an hour.'));
-  },
-});
+const emailLimiter = visitorLimiter(
+  60 * 60_000,
+  10,
+  'Too many emails asked for. Try again in an hour.',
+);
 
 /** The same answer whether or not the address has an account. */
 const CHECK_EMAIL = {

@@ -93,6 +93,11 @@ describe.skipIf(!url)('a trip shared with the family', () => {
     await pool.end();
   });
 
+  it('refuses a character no database can keep', async () => {
+    const refused = await post('/trips', trip({ name: 'Ra\u0000vi' })).expect(400);
+    expect(refused.body.error.message).toMatch(/invalid character/);
+  });
+
   it('is seen with the link, and closed only from the phone that shared it', async () => {
     const made = await post('/trips', trip()).expect(201);
     const { viewKey, ownerKey } = made.body as { viewKey: string; ownerKey: string };

@@ -100,6 +100,8 @@ export async function fetchMetNorway(
   };
   const outcome = await fetchJson<WeatherForecast>({
     sourceId: 'met-norway',
+    places: 1,
+    timeoutMs: 8_000,
     url: buildUrl(env.sources.metNorwayUrl, { lat: point.latitude, lon: point.longitude }),
     headers: { 'User-Agent': `SaagarDrishti/1.0 ${contact}` },
     cacheKey: `met-norway:${point.latitude}:${point.longitude}`,

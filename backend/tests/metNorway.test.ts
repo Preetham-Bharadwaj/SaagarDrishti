@@ -139,6 +139,19 @@ describe('when it is asked', () => {
     expect([met().length, own().length]).toEqual([1, 1]);
   });
 
+  it('answers within one step of an answer when Open-Meteo never replies', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const silent = new Promise<Response>(() => undefined);
+    vi.stubGlobal('fetch', async (input: string | URL) =>
+      String(input).includes('met.no') ? new Response(JSON.stringify(reply())) : silent,
+    );
+    // A place no other test asks about: this request never ends.
+    const asked = fetchWeatherForecast({ latitude: 11.9, longitude: 74.9 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const first = await Promise.race([asked, new Promise((done) => setImmediate(done))]);
+    expect(first).toMatchObject({ ok: true, source: { id: 'met-norway' } });
+  });
+
   it('is off, and nothing is sent, without a contact', async () => {
     settings.contact = null;
     const { met } = serve(429, reply());

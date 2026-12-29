@@ -116,6 +116,10 @@ token either way. Supabase is the database only — its Auth is not used.
   reaches a server log; only its SHA-256 is stored; each works once and expires
   (24 hours, 1 hour). One email of a kind per address per minute, and ten an
   hour per caller.
+- **Limits** count the visitor, whom Vercel names first in `X-Forwarded-For`, and
+  not Vercel's own address, which strangers share. One sender has a total of ten
+  times that, for a caller who leaves the website out and makes up names
+  (`middleware/rateLimiter.ts`).
 - **Password reset** sets `sessions_valid_after`: every sign-in from before it
   stops working.
 - **Google**: the ID token is verified against Google's keys for this app's

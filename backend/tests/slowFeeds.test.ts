@@ -15,6 +15,7 @@ import { fetchJson } from '../src/datasources/httpClient';
 import { env } from '../src/config/env';
 import { query } from '../src/db/pool';
 import { referenceQuery } from '../src/db/referenceQuery';
+import { onAllowance } from '../src/utils/forecastAllowance';
 import { logger } from '../src/utils/logger';
 import { packJson, unpackJson } from '../src/utils/packed';
 
@@ -323,5 +324,32 @@ describe('the backup storm feed', () => {
     expect(fetched).toHaveBeenCalledTimes(1);
     await fetchGdacsCyclones(null, { background: true });
     expect(fetched).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the day of free forecasts', () => {
+  const ask = (key: string, places: number) => () =>
+    fetchJson({
+      sourceId: 'open-meteo-marine',
+      url: 'https://example.invalid/marine',
+      cacheKey: `share:${key}`,
+      places,
+      parse: () => 1,
+      persist: false,
+    });
+  const as = (name: string) => [{ key: name, places: 50 }];
+
+  it('is not used up by one visitor, whose next forecasts are unread and not made up', async () => {
+    const asked = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', asked);
+    expect((await onAllowance(as('greedy'), ask('a', 49))).ok).toBe(true);
+    const refused = await onAllowance(as('greedy'), ask('b', 2));
+    expect(refused).toMatchObject({ ok: false, source: { status: 'unavailable', reason: 'busy' } });
+    expect(asked).toHaveBeenCalledTimes(1);
+    // What is held costs nothing, and the same place is there for everybody else.
+    expect((await onAllowance(as('greedy'), ask('a', 49))).ok).toBe(true);
+    expect((await onAllowance(as('a boat'), ask('b', 2))).ok).toBe(true);
+    // The server's own reading ahead belongs to nobody.
+    expect((await ask('c', 5_000)()).ok).toBe(true);
   });
 });

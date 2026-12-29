@@ -4,6 +4,7 @@ import { cacheGet, cacheGetStale, cacheSet, recentFailure, rememberFailure } fro
 import { buildSourceRef, SOURCE_DEFINITIONS, type SourceId } from './sourceRegistry';
 import { env } from '../config/env';
 import { query } from '../db/pool';
+import { takeForecasts } from '../utils/forecastAllowance';
 import { logger } from '../utils/logger';
 import { noteTiming } from '../utils/turnTiming';
 
@@ -60,6 +61,8 @@ export interface FetchJsonOptions<T> {
    * answer at all. A source that answers, even with a refusal, is not asked there.
    */
   otherWay?: string | null;
+  /** For a source with a daily allowance: how many places this asks it about. */
+  places?: number;
   /** Uses only a copy already held: the source has just been found out of reach. */
   heldOnly?: boolean;
 }
@@ -227,6 +230,8 @@ const FAILED_MS = 45_000;
 /** How long a server that did not answer is left alone, when there is another way. */
 const DIRECT_MS = 10 * 60_000;
 const LOCKED = 'no credentials are configured';
+/** Worded as the refusal it stands in for: nobody's request goes out. */
+const ALLOWANCE_USED = "HTTP 429 this visitor's share of the day is used";
 /** A source that cannot be asked: its account is not set up. */
 export const isLockedError = (message: string): boolean => message === LOCKED;
 
@@ -328,6 +333,7 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
     locked = false,
     otherWay = null,
     heldOnly = false,
+    places = 0,
   } = options;
   const startedAt = Date.now();
 
@@ -359,9 +365,8 @@ async function fetchOnce<T>(options: FetchJsonOptions<T>): Promise<FetchOutcome<
     ? LOCKED
     : heldOnly
       ? 'not asked: the source is out of reach'
-      : cacheKey && !insist
-        ? recentFailure(cacheKey)
-        : null;
+      : ((cacheKey && !insist ? recentFailure(cacheKey) : null) ??
+        (places > 0 && !takeForecasts(places) ? ALLOWANCE_USED : null));
   const skip = failure !== null;
   let lastError = failure ?? 'Unknown error';
   let lastFailure: Failure = { status: null };

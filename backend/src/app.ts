@@ -7,7 +7,7 @@ import { env } from './config/env';
 import { optionalAuth } from './middleware/auth';
 import { errorHandler } from './middleware/errorHandler';
 import { notFound } from './middleware/notFound';
-import { rateLimiter } from './middleware/rateLimiter';
+import { countForecasts, rateLimiter } from './middleware/rateLimiter';
 import { sameOriginWrites } from './middleware/requester';
 import { requestLogger } from './middleware/requestLogger';
 import { apiRouter } from './routes';
@@ -76,6 +76,7 @@ export function createApp(): Express {
   app.use('/api', sameOriginWrites);
   // Attaches req.user when a valid token is present; anonymous use continues.
   app.use('/api', optionalAuth);
+  app.use('/api', countForecasts);
   app.use('/api/v1', apiRouter);
 
   app.use(notFound);

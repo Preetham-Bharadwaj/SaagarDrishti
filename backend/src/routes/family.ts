@@ -1,8 +1,8 @@
 import { FAMILY_RULES, SEA_ANSWERS } from '@saagardrishti/shared';
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 
+import { visitorLimiter } from '../middleware/rateLimiter';
 import {
   answerForecast,
   comeLater,
@@ -18,22 +18,17 @@ import {
   viewTrip,
 } from '../services/familyService';
 import { asyncRoute } from '../utils/asyncRoute';
-import { HttpError } from '../utils/httpError';
 import { parseOrThrow } from '../utils/validate';
 
 /** Keys travel in the body, never in an address: addresses are logged. */
 export const familyRouter: Router = Router();
 
 /** Only for new links: "I'm back safe" is never to be refused for this. */
-const shareLimiter = rateLimit({
-  windowMs: 60 * 60_000,
-  limit: 20,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  handler: (_req, _res, next) => {
-    next(new HttpError(429, 'RATE_LIMITED', 'Too many trips shared. Try again in an hour.'));
-  },
-});
+const shareLimiter = visitorLimiter(
+  60 * 60_000,
+  20,
+  'Too many trips shared. Try again in an hour.',
+);
 
 const BackBy = z
   .string()

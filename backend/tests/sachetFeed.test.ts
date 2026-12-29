@@ -27,6 +27,27 @@ const severe = (id: string, more: Partial<TestEntry> = {}): TestEntry => ({
 beforeEach(() => clearMemoryCache());
 afterEach(() => vi.unstubAllGlobals());
 
+describe('a link in the list', () => {
+  const listed = (link: string): string =>
+    `<item><title>High waves</title><link>${link}</link><pubDate>2026-12-29T05:00:00Z</pubDate></item>`;
+
+  it('is followed only to a government server, and the warning is kept without it', async () => {
+    const inside = 'http://169.254.169.254/latest/FetchXMLFile?identifier=x';
+    serveFeed([], listed(inside));
+    const { entries, unresolved } = await read();
+    const asked = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url));
+    expect(asked.some((url) => url.includes('169.254'))).toBe(false);
+    expect(unresolved).toBe(1);
+    expect(entries[0]?.alert).toMatchObject({ headline: 'High waves', severity: 'unknown' });
+  });
+
+  it('is a web address or nothing, never a page or script written into the link', async () => {
+    serveFeed([], listed('data:text/html,FetchXMLFile'));
+    const { entries } = await read();
+    expect(entries[0]?.alert).toMatchObject({ headline: 'High waves', sourceUrl: null });
+  });
+});
+
 describe('reading the whole warning feed', () => {
   it.each([13, 60, 100])('finds a severe warning at position %i', async (position) => {
     serveFeed([...filler(position - 1), severe('late'), ...filler(100 - position, 'g')]);
@@ -164,7 +185,7 @@ describe('when NDMA’s server does not answer this one', () => {
       }
       const own = 'https://sachet.ndma.gov.in/cap_public_website/';
       const reply = await inner(url.replace('https://site.example/relay/ndma/', own));
-      return new Response((await reply.text()).replaceAll('https://sachet.test/', own));
+      return new Response((await reply.text()).replaceAll('https://sachet.test.gov.in/', own));
     });
     return asked;
   };
