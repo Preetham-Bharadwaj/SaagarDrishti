@@ -75,11 +75,11 @@ export const SOURCE_DEFINITIONS = {
   },
   'noaa-chlorophyll': {
     name: 'NOAA CoastWatch satellite chlorophyll (NOAA-20 VIIRS)',
-    url: 'https://coastwatch.noaa.gov/erddap/griddap/noaacwN20VIIRSchlaDaily.html',
+    url: 'https://coastwatch.noaa.gov/thredds/catalog/socd/coastwatch/catalog_viirs_n20_global_chlora_daily.html',
   },
   'noaa-sst': {
     name: 'NOAA CoastWatch blended sea surface temperature',
-    url: 'https://coastwatch.noaa.gov/erddap/griddap/noaacwBLENDEDCsstDaily.html',
+    url: 'https://coastwatch.noaa.gov/thredds/catalog/socd/coastwatch/catalog_coastwatch_sst_blended_ghrsst_aggregated.html',
   },
   tide: {
     name: 'Open-Meteo sea-level model (tide estimate, not a tide table)',

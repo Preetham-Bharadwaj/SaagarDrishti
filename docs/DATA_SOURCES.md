@@ -340,15 +340,18 @@ issuer did not publish.
 
 ### Satellite chlorophyll and sea temperature: NOAA CoastWatch
 
-- Server: `https://coastwatch.noaa.gov/erddap` (`NOAA_ERDDAP_BASE`). No key; NOAA
-  lets the data be used and redistributed for free.
+- Servers: `https://coastwatch.noaa.gov/thredds` (`NOAA_THREDDS_BASE`) first, and
+  `https://coastwatch.noaa.gov/erddap` (`NOAA_ERDDAP_BASE`) when it does not answer.
+  Both belong to CoastWatch. No key; NOAA lets the data be used and redistributed
+  for free. On 31 December 2026 ERDDAP did not answer at all from our side, while
+  THREDDS gave ten images in about two seconds, the newest of 28 December.
 - Chlorophyll: `noaacwN20VIIRSchlaDaily`, mg/m³, 4 km, daily since August 2021.
 - Sea temperature: `noaacwBLENDEDCsstDaily`, °C, 5 km, daily since 2002. Used only
   for the comparison with earlier years; forecasts stay with Open-Meteo.
 - Checked on 19 December 2026: the newest chlorophyll image was of 16 December,
   and ten images together covered 343 of 361 grid points off Karnataka.
 
-The server is slow on some days (25 seconds for a page on 26 December 2026). An
+ERDDAP is slow on some days (25 seconds for a page on 26 December 2026). An
 answer waits 12 seconds for the latest images and then says that they could not
 be reached, which is not the same as cloud. What arrives later is kept for the
 next question.

@@ -229,6 +229,8 @@ const EnvSchema = z.object({
   INCOIS_CHLOROPHYLL_DATASET: z.string().min(1).optional(),
 
   /** NOAA CoastWatch's public server: satellite chlorophyll and sea temperature. No key. */
+  NOAA_THREDDS_BASE: z.string().url().default('https://coastwatch.noaa.gov/thredds'),
+  /** The same images from its other server, asked when the first does not answer. */
   NOAA_ERDDAP_BASE: z.string().url().default('https://coastwatch.noaa.gov/erddap'),
 
   // --- Fetching behaviour --------------------------------------------------
@@ -404,6 +406,7 @@ export const env = {
     incoisPfzLayer: raw.INCOIS_PFZ_LAYER,
     incoisErddapBase: raw.INCOIS_ERDDAP_BASE?.replace(/\/+$/, '') ?? null,
     incoisChlorophyllDataset: raw.INCOIS_CHLOROPHYLL_DATASET ?? null,
+    noaaThreddsBase: raw.NOAA_THREDDS_BASE.replace(/\/+$/, ''),
     noaaErddapBase: raw.NOAA_ERDDAP_BASE.replace(/\/+$/, ''),
   },
 

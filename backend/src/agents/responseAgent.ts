@@ -1640,7 +1640,12 @@ export async function composeAnswer(
     }
     return partlyEnglish
       ? finish([...own, `\n\n${localText(locale, 'details')}\n${uncovered.join('\n')}`])
-      : finish([uncovered.join('\n'), ...(said.keep.length > 0 ? ['\n\n', ...said.keep] : [])]);
+      : finish([
+          // "I can't say which fish is there" and the like stand before the list.
+          ...said.answer,
+          `${said.answer.length > 0 ? '\n\n' : ''}${uncovered.join('\n')}`,
+          ...(said.keep.length > 0 ? ['\n\n', ...said.keep] : []),
+        ]);
   };
   const fixed = (more: Partial<ComposedAnswer> = {}): ComposedAnswer => ({
     text: deterministic(),
