@@ -6,8 +6,10 @@ import { env } from '../config/env';
 import { roundTo } from '../utils/geo';
 
 /**
- * Satellite measurements of the sea from NOAA CoastWatch's public ERDDAP
- * server: free, no key, and free to reuse.
+ * Satellite measurements of the sea from NOAA CoastWatch: free, no key, and
+ * free to reuse. CoastWatch gives the same images out through two servers. Its
+ * THREDDS server is asked first, because it answers in a second or two; its
+ * ERDDAP server, which has days when it does not answer at all, is the backup.
  *
  * Both are grids of daily images. Cloud hides the sea from the chlorophyll
  * sensor on many days, so a value here is the middle of the clear readings in
@@ -32,6 +34,24 @@ interface Dataset {
   unit: OceanComparison['unit'];
   min: number;
   max: number;
+  grid: Grid;
+}
+
+/** The same images on the THREDDS server, which wants places in its grid, not degrees. */
+interface Grid {
+  path: string;
+  /** Names of its axes. */
+  time: string;
+  lat: string;
+  lon: string;
+  between: string;
+  firstLat: number;
+  firstLon: number;
+  stepDeg: number;
+  /** Seconds from 1970 to where its clock starts. */
+  clockStart: number;
+  /** What a stored number is multiplied by. */
+  scale: number;
 }
 
 const DATASETS: Readonly<Record<Measure, Dataset>> = {
@@ -46,6 +66,18 @@ const DATASETS: Readonly<Record<Measure, Dataset>> = {
     unit: 'mg/m³',
     min: 0.001,
     max: 100,
+    grid: {
+      path: 'CoastWatch/VIIRS/n20/chlora/DailyGlobal/WW00',
+      time: 'time_baseline',
+      lat: 'rows',
+      lon: 'cols',
+      between: '[0]',
+      firstLat: 89.75625,
+      firstLon: -180.01875,
+      stepDeg: 0.0375,
+      clockStart: 0,
+      scale: 1,
+    },
   },
   sst: {
     id: 'noaacwBLENDEDCsstDaily',
@@ -58,11 +90,26 @@ const DATASETS: Readonly<Record<Measure, Dataset>> = {
     unit: '°C',
     min: -2,
     max: 45,
+    grid: {
+      path: 'BlendedSST5kmNightAggGHRSSTLoM',
+      time: 'time',
+      lat: 'lat',
+      lon: 'lon',
+      between: '',
+      firstLat: -89.975,
+      firstLon: -179.975,
+      stepDeg: 0.05,
+      clockStart: Date.UTC(1981, 0, 1) / 1000,
+      // Hundredths of a degree above 273.15 K, which is 0 °C.
+      scale: 0.01,
+    },
   },
 };
 
 /** How long an answer waits for today's images. */
 const LATEST_PATIENCE_MS = 12_000;
+/** How long each of the two THREDDS requests is waited for before the backup is asked. */
+const GRID_PATIENCE_MS = 5_000;
 const IMAGES = 10;
 /** A value needs this many separate clear cells behind it. */
 const MIN_CELLS = 3;
@@ -106,11 +153,33 @@ export function parseSatelliteField(
     throw new Error('ERDDAP response lacks an expected column');
   }
 
+  return middleValues(
+    (table.rows as unknown[][]).map((row) => ({
+      date: String(row[time]).slice(0, 10),
+      latitude: Number(row[lat]),
+      longitude: Number(row[lon]),
+      reading: row[value],
+    })),
+    range,
+    days,
+  );
+}
+
+interface Reading {
+  date: string;
+  latitude: number;
+  longitude: number;
+  reading: unknown;
+}
+
+function middleValues(
+  all: readonly Reading[],
+  range: { min: number; max: number },
+  days?: { from: string; to: string },
+): SatelliteField {
   const readings = new Map<string, { point: GeoPoint; values: number[] }>();
   const dates = new Set<string>();
-  for (const row of table.rows as unknown[][]) {
-    const reading = row[value];
-    const date = String(row[time]).slice(0, 10);
+  for (const { date, latitude, longitude, reading } of all) {
     if (
       typeof reading !== 'number' ||
       !Number.isFinite(reading) ||
@@ -122,11 +191,8 @@ export function parseSatelliteField(
     ) {
       continue;
     }
-    const key = `${String(row[lat])},${String(row[lon])}`;
-    const cell = readings.get(key) ?? {
-      point: { latitude: Number(row[lat]), longitude: Number(row[lon]) },
-      values: [],
-    };
+    const key = `${latitude},${longitude}`;
+    const cell = readings.get(key) ?? { point: { latitude, longitude }, values: [] };
     cell.values.push(reading);
     readings.set(key, cell);
     dates.add(date);
@@ -138,6 +204,129 @@ export function parseSatelliteField(
     images: ordered.length,
     cells: [...readings.values()].map(({ point, values }) => ({ point, value: median(values) })),
   };
+}
+
+/** The blocks of numbers in an OPeNDAP text reply, by the name of each. */
+function opendapBlocks(raw: unknown): Map<string, number[]> {
+  const blocks = new Map<string, number[]>();
+  const body = String(raw).split(/^-{10,}$/m)[1];
+  if (body === undefined) throw new Error('Unexpected OPeNDAP response shape');
+  let current: number[] | null = null;
+  for (const line of body.split(/\r?\n/)) {
+    const heading = /^(?:\w+\.)?(\w+)(?:\[\d+\])+$/.exec(line.trim());
+    if (heading) {
+      current = [];
+      blocks.set(heading[1] as string, current);
+    } else if (line.trim() !== '') {
+      // A row of a grid starts with its place in it: "[0][3], NaN, 0.82".
+      const numbers = line.replace(/^(?:\[\d+\])+,/, '').split(',');
+      current?.push(...numbers.map((entry) => (entry.trim() === '' ? NaN : Number(entry))));
+    }
+  }
+  return blocks;
+}
+
+/** One middle value per grid cell, out of the THREDDS server's text. */
+export function parseGridField(
+  raw: unknown,
+  measure: Measure,
+  days?: { from: string; to: string },
+): SatelliteField {
+  const { variable, grid, ...range } = DATASETS[measure];
+  const blocks = opendapBlocks(raw);
+  const [values, times, lats, lons] = [variable, grid.time, grid.lat, grid.lon].map((name) =>
+    blocks.get(name),
+  );
+  if (!values || !times || !lats || !lons) {
+    throw new Error('OPeNDAP response lacks an expected part');
+  }
+  if (values.length !== times.length * lats.length * lons.length) {
+    throw new Error('OPeNDAP response is not whole');
+  }
+  const dates = times.map((seconds) => day((seconds + grid.clockStart) * 1000));
+  return middleValues(
+    values.map((value, index) => ({
+      date: dates[Math.floor(index / (lats.length * lons.length))] as string,
+      latitude: roundTo(lats[Math.floor(index / lons.length) % lats.length] as number, 5),
+      longitude: roundTo(lons[index % lons.length] as number, 5),
+      reading: roundTo(value * grid.scale, 5),
+    })),
+    range,
+    days,
+  );
+}
+
+interface Box {
+  south: number;
+  north: number;
+  west: number;
+  east: number;
+  stride: number;
+}
+
+/** The places of a box in the grid, as the server wants them. */
+export function gridBox(measure: Measure, { south, north, west, east, stride }: Box): string {
+  const { grid, northFirst } = DATASETS[measure];
+  const row = (lat: number): number =>
+    Math.round((northFirst ? grid.firstLat - lat : lat - grid.firstLat) / grid.stepDeg);
+  const column = (lon: number): number => Math.round((lon - grid.firstLon) / grid.stepDeg);
+  const [first, last] = northFirst ? [north, south] : [south, north];
+  return (
+    `${grid.between}[${row(first)}:${stride}:${row(last)}]` +
+    `[${column(west)}:${stride}:${column(east)}]`
+  );
+}
+
+/** The images from CoastWatch's THREDDS server. */
+async function fetchGridField(
+  measure: Measure,
+  box: Box,
+  cacheKey: string,
+  days?: { from: string; to: string },
+): Promise<FetchOutcome<SatelliteField>> {
+  const { sourceId, variable, grid, pastDayStep } = DATASETS[measure];
+  const base = `${env.sources.noaaThreddsBase}/dodsC/${grid.path}.ascii?`;
+  const waits = {
+    as: 'text',
+    timeoutMs: 20_000,
+    retries: 0,
+    patienceMs: GRID_PATIENCE_MS,
+  } as const;
+  // Which images there are. The list is long and quickly read again: not stored.
+  const images = await fetchJson<number[]>({
+    ...waits,
+    sourceId,
+    url: base + grid.time,
+    cacheKey: `noaa-images:${measure}`,
+    ttlSeconds: 21_600,
+    persist: false,
+    allowStale: false,
+    parse: (raw) => {
+      const times = opendapBlocks(raw).get(grid.time);
+      if (!times?.length) throw new Error('OPeNDAP response lists no images');
+      return times;
+    },
+  });
+  if (!images.ok) return images;
+
+  const dates = images.value.map((seconds) => day((seconds + grid.clockStart) * 1000));
+  const first = days
+    ? dates.findIndex((date) => date >= days.from)
+    : Math.max(0, dates.length - IMAGES);
+  const last = days ? dates.filter((date) => date <= days.to).length - 1 : dates.length - 1;
+  if (first === -1 || last < first) {
+    return { ...images, value: { from: '', to: '', images: 0, cells: [] } };
+  }
+  const step = days ? pastDayStep : 1;
+  const query = `${variable}[${first}:${step}:${last}]${gridBox(measure, box)}`;
+  return fetchJson<SatelliteField>({
+    ...waits,
+    sourceId,
+    url: base + encodeURIComponent(query),
+    cacheKey,
+    ttlSeconds: days ? 30 * 86_400 : 21_600,
+    parse: (raw) => parseGridField(raw, measure, days),
+  });
 }
 
 async function fetchField(
@@ -154,6 +343,18 @@ async function fetchField(
   const [south, north] = [lat - halfDeg, lat + halfDeg].map((value) => value.toFixed(3));
   const [west, east] = [lon - halfDeg, lon + halfDeg].map((value) => value.toFixed(3));
   const { days } = options;
+  const startedAt = Date.now();
+  const place = `${lat}:${lon}:${halfDeg}:${stride}:${days ? `${days.from}:${days.to}` : 'latest'}`;
+  const box = {
+    south: lat - halfDeg,
+    north: lat + halfDeg,
+    west: lon - halfDeg,
+    east: lon + halfDeg,
+    stride,
+  };
+  const grid = await fetchGridField(measure, box, `noaa-grid:${set.id}:${place}`, days);
+  if (grid.ok && grid.source.status === 'live') return grid;
+
   const query =
     `${set.variable}` +
     (days
@@ -163,10 +364,10 @@ async function fetchField(
     (set.northFirst ? `[(${north}):${stride}:(${south})]` : `[(${south}):${stride}:(${north})]`) +
     `[(${west}):${stride}:(${east})]`;
 
-  return fetchJson<SatelliteField>({
+  const backup = await fetchJson<SatelliteField>({
     sourceId: set.sourceId,
     url: `${env.sources.noaaErddapBase}/griddap/${set.id}.json?${encodeURIComponent(query)}`,
-    cacheKey: `noaa:${set.id}:${lat}:${lon}:${halfDeg}:${stride}:${days ? `${days.from}:${days.to}` : 'latest'}`,
+    cacheKey: `noaa:${set.id}:${place}`,
     // New images come once a day; images of earlier years do not change.
     ttlSeconds: days ? 30 * 86_400 : 21_600,
     // Earlier years are read slowly, and an answer can do without them. On its
@@ -174,9 +375,15 @@ async function fetchField(
     // before, and what still arrives is kept for the next question.
     ...(days
       ? { timeoutMs: 20_000, retries: 0 }
-      : { timeoutMs: 40_000, retries: 1, patienceMs: LATEST_PATIENCE_MS }),
+      : {
+          timeoutMs: 40_000,
+          retries: 1,
+          patienceMs: Math.max(1_000, LATEST_PATIENCE_MS - (Date.now() - startedAt)),
+        }),
     parse: (raw) => parseSatelliteField(raw, set.variable, set, days),
   });
+  // Neither answered now: a copy kept from the first is better than nothing.
+  return grid.ok && !backup.ok ? grid : backup;
 }
 
 const middleOf = (field: SatelliteField): number | null =>

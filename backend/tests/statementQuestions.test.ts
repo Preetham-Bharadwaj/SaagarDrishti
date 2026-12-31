@@ -370,6 +370,17 @@ describe('what a model leaves out of the sea and its plankton', () => {
     expect(text.match(/1\.43/g)).toHaveLength(1);
   });
 
+  it('still says that the kind of fish is not known, beside the list of areas', async () => {
+    const asked =
+      'Show me areas off the Karwar coast with high chlorophyll concentration and optimal sea surface temperature for mackerel today.';
+    const text = await answer(asked, {
+      ocean: { ...ocean, chlorophyllMgM3: 1.43, chlorophyllFrom: images },
+      oceanSurvey: survey(2.76, { chlorophyllFrom: images }),
+    });
+    expect(text).toContain(talk('en', 'limitSpecies'));
+    expect(text).toContain('2.76');
+  });
+
   it('needs no model when the pictures could not be reached', async () => {
     model.says = 'I cannot tell you which regions show high chlorophyll.';
     const text = await answer(REGIONS, {

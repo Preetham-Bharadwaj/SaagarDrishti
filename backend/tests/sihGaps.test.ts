@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { describeComparison, rankSurvey, tideLines } from '../src/agents/oceanDataAgent';
 import { avoidLines, buildBrief, renderBrief } from '../src/agents/responseAgent';
 import { forecastDaysFor, type AgentContext } from '../src/agents/types';
-import { parseSatelliteField } from '../src/datasources/satelliteOcean';
+import { gridBox, parseGridField, parseSatelliteField } from '../src/datasources/satelliteOcean';
 import { parseSeaLevel, tideEvents } from '../src/datasources/tide';
 import { detectCapabilities } from '../src/llm/capabilities';
 import { checkGrounding, foreignWords, respellMixedWords } from '../src/llm/grounding';
@@ -265,6 +265,59 @@ describe('satellite chlorophyll', () => {
     const field = parseSatelliteField(table([at('2025-11-30', 13, 0.2)]), 'chlor_a', range, days);
     expect(field.cells).toEqual([]);
     expect(() => parseSatelliteField({ error: 'x' }, 'chlor_a', range)).toThrow();
+  });
+
+  // The shape of a real reply of CoastWatch's THREDDS server, cut down to a few cells.
+  const gridReply = (rows: string[]) =>
+    `Dataset {
+} CoastWatch/VIIRS/n20/chlora/DailyGlobal/WW00;
+---------------------------------------------
+chlor_a.chlor_a[2][1][2][2]
+${rows.join('\n')}
+
+chlor_a.time_baseline[2]
+1.7983728E9, 1.7984592E9
+
+chlor_a.altitude[1]
+0.0
+
+chlor_a.rows[2]
+15.056249999999997, 14.981249999999998
+
+chlor_a.cols[2]
+73.48124999999997, 73.55624999999998
+`;
+  const gridRows = [
+    '[0][0][0], NaN, NaN',
+    '[0][0][1], NaN, 0.4',
+    '[1][0][0], 0.8254339, NaN',
+    '[1][0][1], NaN, 0.8',
+  ];
+
+  it("reads the other server's grid with its own dates and places", () => {
+    const field = parseGridField(gridReply(gridRows), 'chlorophyll');
+    expect(field).toMatchObject({ from: '2026-12-27', to: '2026-12-28', images: 2 });
+    expect(field.cells).toHaveLength(2);
+    expect(field.cells[0]?.point).toEqual({ latitude: 14.98125, longitude: 73.55625 });
+    expect(field.cells[0]?.value).toBeCloseTo(0.6);
+    expect(field.cells[1]).toEqual({
+      point: { latitude: 15.05625, longitude: 73.48125 },
+      value: 0.82543,
+    });
+    const days = { from: '2026-12-28', to: '2026-12-30' };
+    expect(parseGridField(gridReply(gridRows), 'chlorophyll', days).images).toBe(1);
+  });
+
+  it('refuses a grid that is not whole, and an error page', () => {
+    expect(() => parseGridField(gridReply(gridRows.slice(1)), 'chlorophyll')).toThrow('whole');
+    expect(() => parseGridField('<html>Bad request</html>', 'chlorophyll')).toThrow();
+  });
+
+  it('asks for the right part of each grid, whichever way it runs', () => {
+    const box = { south: 14.55, north: 15.05, west: 73.85, east: 74.35, stride: 2 };
+    expect(gridBox('chlorophyll', box)).toBe('[0][1992:2:2006][6770:2:6783]');
+    const beside = { south: 14.57, north: 15.07, west: 73.87, east: 74.37, stride: 2 };
+    expect(gridBox('sst', beside)).toBe('[2091:2:2101][5077:2:5087]');
   });
 
   it('states a comparison with earlier years without a cause', () => {
